@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { COLOR_FAMILIES, CREATE_GARMENT_OPTIONS } from '@/features/platform/platformData';
 import { calculateAtelierOrderPriceKzt, usePlatformStore } from '@/features/platform/platformStore';
@@ -16,6 +16,7 @@ import {
   type StandardSize,
 } from '@/features/platform/types';
 import { Notice } from '@/shared/ui/ui';
+import { fetchGeminiStatus, sendGeminiCreateChat, type GeminiStatus } from './createAiClient';
 import { ThreeGarmentViewer, type ViewDirectionIndex } from './ThreeGarmentViewer';
 import { DEFAULT_GARMENT_DETAILS, interpretDesignPrompt, pickMatchingFabric } from './promptParser';
 
@@ -152,6 +153,8 @@ export function CreateWizardPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [pendingPhotoUrl, setPendingPhotoUrl] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<GeminiStatus | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -159,6 +162,16 @@ export function CreateWizardPage() {
       text: 'Опишите идею текстом или прикрепите фото/эскиз — я разберу конструкцию, подберу оттенок ткани и обновлю 3D-модель. Для тонкой настройки используйте кнопки «Детали» и «Ткани» сверху.',
     },
   ]);
+
+  useEffect(() => {
+    let alive = true;
+    void fetchGeminiStatus().then((st) => {
+      if (alive) setAiStatus(st);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // "Готово" (Atelier selection & Kaspi payment) state
   const [selectedAtelierId, setSelectedAtelierId] = useState<string>('');
@@ -320,7 +333,7 @@ export function CreateWizardPage() {
     e.preventDefault();
     const text = chatInput.trim();
     const attached = pendingPhotoUrl;
-    if (!text && !attached) return;
+    if ((!text && !attached) || aiBusy) return;
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -328,14 +341,67 @@ export function CreateWizardPage() {
       text: text || 'Загружен референс-изображение для анализа основы дизайна.',
       imageUrl: attached ?? undefined,
     };
-    setMessages((prev) => [...prev, userMsg]);
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
     setChatInput('');
     setPendingPhotoUrl(null);
+    if (attached) setReferenceImageUrl(attached);
 
+    // 1. Live Gemini Multimodal API path (when backend GEMINI_API_KEY is configured)
+    if (aiStatus?.configured) {
+      setAiBusy(true);
+      try {
+        const res = await sendGeminiCreateChat({
+          message: text,
+          imageDataUrl: attached,
+          currentGarment: garmentType,
+          currentFabricName: selectedFabric.name,
+          history: nextHistory.slice(-6).map((m) => ({
+            role: m.sender === 'user' ? 'user' : 'assistant',
+            text: m.text,
+          })),
+        });
+
+        const nextGarment = res.garmentType ?? garmentType;
+        if (res.garmentType && res.garmentType !== garmentType) {
+          setGarmentType(res.garmentType);
+          setDetails({ ...DEFAULT_GARMENT_DETAILS[res.garmentType], ...res.detailsPatch });
+        } else {
+          setDetails((prev) => ({ ...prev, ...res.detailsPatch }));
+        }
+        if (res.colorFamily) setSelectedColorFamily(res.colorFamily);
+        const matchedFabric = pickMatchingFabric(fabrics, res.colorFamily, res.materialType);
+        if (matchedFabric) setFabricId(matchedFabric.id);
+        if (res.suggestedTitle) setProjectTitle(res.suggestedTitle);
+        else {
+          const label = CREATE_GARMENT_OPTIONS.find((g) => g.id === nextGarment)?.label ?? 'Изделие';
+          setProjectTitle(`${label} — ${matchedFabric?.shadeName ?? selectedFabric.shadeName}`);
+        }
+
+        const notesText = res.styleNotes.length > 0 ? `\n\n• ${res.styleNotes.join('\n• ')}` : '';
+        setMessages((prev) => [
+          ...prev,
+          { id: `a-${Date.now()}`, sender: 'assistant', text: `${res.reply}${notesText}` },
+        ]);
+      } catch (err) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            sender: 'assistant',
+            text: `Ошибка обращения к Gemini API: ${err instanceof Error ? err.message : 'неизвестная ошибка'}. Попробуйте ещё раз или настройте детали вручную.`,
+          },
+        ]);
+      } finally {
+        setAiBusy(false);
+      }
+      return;
+    }
+
+    // 2. Honest local fallback (no fake LLM): local keyword parser + real Canvas dominant color extraction
     const appliedNotes: string[] = [];
 
     if (attached) {
-      setReferenceImageUrl(attached);
       const sampled = await extractColorFamilyFromImage(attached);
       if (sampled) {
         setExtractedHex(sampled.hex);
@@ -373,8 +439,8 @@ export function CreateWizardPage() {
 
     const replyText =
       appliedNotes.length > 0
-        ? `Обновил 3D-модель по вашему запросу:\n• ${appliedNotes.join('\n• ')}\n\nПримечание: фотореалистичная серверная AI-генерация (OpenAI/Anthropic) сейчас не подключена на хостинге — параметры и оттенок разобраны локально. Вы можете уточнять детали в чате или через кнопки «Детали» и «Ткани».`
-        : 'Запрос получен. Укажите конкретные детали (например: длинное пурпурное пальто, карманы, капюшон, молния, шёлк) или откройте «Детали» и «Ткани».';
+        ? `Обновил 3D-модель по вашему запросу:\n• ${appliedNotes.join('\n• ')}\n\nПримечание: серверный Gemini AI (GEMINI_API_KEY) сейчас не подключён — параметры и оттенок фото разобраны локально.`
+        : 'Запрос получен. Укажите детали (например: длинное пурпурное пальто, карманы, капюшон, молния, шёлк) или откройте «Детали» и «Ткани».';
 
     setMessages((prev) => [
       ...prev,
@@ -1067,8 +1133,10 @@ export function CreateWizardPage() {
       <section aria-label="Диалог с AI и загрузка фото" className="mt-4 border border-gray-200 bg-paper">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-2.5 text-xs">
           <span className="font-semibold text-ink">AI-чат дизайна и референсы</span>
-          <span className="text-gray-600">
-            Локальный разбор описания и цвета фото активен · Серверный AI API не подключён
+          <span className={aiStatus?.configured ? 'font-medium text-emerald-700' : 'text-gray-600'}>
+            {aiStatus?.configured
+              ? `● Gemini AI подключён (${aiStatus.model} · текст + анализ фото)`
+              : 'Локальный разбор описания и цвета фото · Серверный Gemini API не подключён'}
           </span>
         </div>
 
@@ -1135,10 +1203,10 @@ export function CreateWizardPage() {
 
           <button
             type="submit"
-            disabled={!chatInput.trim() && !pendingPhotoUrl}
+            disabled={aiBusy || (!chatInput.trim() && !pendingPhotoUrl)}
             className="bg-brand-500 px-5 py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-brand-600 disabled:opacity-40"
           >
-            Отправить
+            {aiBusy ? 'Анализ…' : 'Отправить'}
           </button>
         </form>
       </section>
