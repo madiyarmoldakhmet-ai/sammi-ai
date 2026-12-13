@@ -4,21 +4,56 @@ const GARMENT_TYPES = ['tshirt', 'hoodie', 'shirt', 'trousers', 'jeans', 'skirt'
 const COLOR_FAMILIES = ['purple', 'black', 'milk', 'gray', 'blue', 'beige', 'emerald', 'burgundy'] as const;
 const MATERIAL_TYPES = ['Хлопок', 'Шерсть', 'Деним', 'Шёлк', 'Лён', 'Полиэстер'] as const;
 
+const POCKETS = ['none', 'patch', 'welt', 'kangaroo', 'cargo'] as const;
+const BUTTONS = ['none', 'minimal', 'horn', 'metal', 'concealed'] as const;
+const ZIPPERS = ['none', 'front_full', 'half_zip', 'hidden_side'] as const;
+const COLLARS = ['crew', 'classic', 'stand', 'lapel', 'v_neck', 'hood'] as const;
+const SLEEVES = ['short', 'long', 'dropped', 'sleeveless', 'raglan'] as const;
+const CUFFS = ['none', 'ribbed', 'buttoned', 'raw'] as const;
+const LENGTHS = ['cropped', 'regular', 'elongated', 'midi', 'maxi'] as const;
+const FITS = ['slim', 'regular', 'relaxed', 'oversized'] as const;
+const PATTERNS = ['solid', 'minimal_stripe', 'geometric', 'monogram'] as const;
+
+function safeEnum<T extends readonly [string, ...string[]]>(values: T) {
+  return z.unknown().transform((v): T[number] | undefined => {
+    if (typeof v !== 'string') return undefined;
+    return (values as readonly string[]).includes(v) ? (v as T[number]) : undefined;
+  });
+}
+
 export const DetailsPatchSchema = z
   .object({
-    pockets: z.enum(['none', 'patch', 'welt', 'kangaroo', 'cargo']).optional(),
-    buttons: z.enum(['none', 'minimal', 'horn', 'metal', 'concealed']).optional(),
-    zipper: z.enum(['none', 'front_full', 'half_zip', 'hidden_side']).optional(),
-    collar: z.enum(['crew', 'classic', 'stand', 'lapel', 'v_neck', 'hood']).optional(),
-    sleeves: z.enum(['short', 'long', 'dropped', 'sleeveless', 'raglan']).optional(),
-    cuffs: z.enum(['none', 'ribbed', 'buttoned', 'raw']).optional(),
-    hood: z.boolean().optional(),
-    length: z.enum(['cropped', 'regular', 'elongated', 'midi', 'maxi']).optional(),
-    fit: z.enum(['slim', 'regular', 'relaxed', 'oversized']).optional(),
-    printText: z.string().max(24).optional(),
-    pattern: z.enum(['solid', 'minimal_stripe', 'geometric', 'monogram']).optional(),
+    pockets: safeEnum(POCKETS),
+    buttons: safeEnum(BUTTONS),
+    zipper: safeEnum(ZIPPERS),
+    collar: safeEnum(COLLARS),
+    sleeves: safeEnum(SLEEVES),
+    cuffs: safeEnum(CUFFS),
+    hood: z.unknown().transform((v) => (typeof v === 'boolean' ? v : undefined)),
+    length: safeEnum(LENGTHS),
+    fit: safeEnum(FITS),
+    printText: z.unknown().transform((v) => (typeof v === 'string' ? v.slice(0, 24) : undefined)),
+    pattern: safeEnum(PATTERNS),
   })
-  .strict();
+  .transform((obj) => {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v !== undefined) clean[k] = v;
+    }
+    return clean as {
+      pockets?: (typeof POCKETS)[number];
+      buttons?: (typeof BUTTONS)[number];
+      zipper?: (typeof ZIPPERS)[number];
+      collar?: (typeof COLLARS)[number];
+      sleeves?: (typeof SLEEVES)[number];
+      cuffs?: (typeof CUFFS)[number];
+      hood?: boolean;
+      length?: (typeof LENGTHS)[number];
+      fit?: (typeof FITS)[number];
+      printText?: string;
+      pattern?: (typeof PATTERNS)[number];
+    };
+  });
 
 export const CreateChatRequestSchema = z.object({
   message: z.string().max(1500).default(''),
@@ -39,13 +74,24 @@ export const CreateChatRequestSchema = z.object({
 export type CreateChatRequest = z.infer<typeof CreateChatRequestSchema>;
 
 export const GeminiDesignResponseSchema = z.object({
-  reply: z.string().min(1).max(2000),
-  garmentType: z.enum(GARMENT_TYPES).optional(),
-  colorFamily: z.enum(COLOR_FAMILIES).optional(),
-  materialType: z.enum(MATERIAL_TYPES).optional(),
-  suggestedTitle: z.string().max(120).optional(),
-  detailsPatch: DetailsPatchSchema.default({}),
-  styleNotes: z.array(z.string().max(160)).max(6).default([]),
+  reply: z.unknown().transform((v) =>
+    typeof v === 'string' && v.trim() ? v.trim().slice(0, 2000) : 'Обновил параметры 3D-модели по вашему запросу.',
+  ),
+  garmentType: safeEnum(GARMENT_TYPES),
+  colorFamily: safeEnum(COLOR_FAMILIES),
+  materialType: safeEnum(MATERIAL_TYPES),
+  suggestedTitle: z.unknown().transform((v) =>
+    typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : undefined,
+  ),
+  detailsPatch: z.unknown().transform((v) => {
+    const parsed = DetailsPatchSchema.safeParse(v && typeof v === 'object' ? v : {});
+    return parsed.success ? parsed.data : {};
+  }),
+  styleNotes: z.unknown().transform((v) =>
+    Array.isArray(v)
+      ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 6)
+      : [],
+  ),
 });
 
 export type GeminiDesignResponse = z.infer<typeof GeminiDesignResponseSchema>;
@@ -177,9 +223,5 @@ export async function runGeminiCreateChat(
   }
 
   const jsonObj = extractJsonObject(text);
-  const parsed = GeminiDesignResponseSchema.safeParse(jsonObj);
-  if (!parsed.success) {
-    throw new Error(`Gemini response failed schema validation: ${parsed.error.issues[0]?.message ?? 'invalid'}`);
-  }
-  return parsed.data;
+  return GeminiDesignResponseSchema.parse(jsonObj);
 }
