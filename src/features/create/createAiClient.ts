@@ -41,7 +41,7 @@ export async function fetchGeminiStatus(): Promise<GeminiStatus | null> {
     return {
       configured: data.configured,
       provider: 'gemini',
-      model: data.model ?? 'gemini-2.5-flash',
+      model: data.model ?? 'gemini-3.5-flash-lite',
       supportsVision: data.supportsVision ?? true,
     };
   } catch {
@@ -69,7 +69,7 @@ export async function sendGeminiCreateChat(payload: {
   }
   return {
     provider: 'gemini',
-    model: data.model ?? 'gemini-2.5-flash',
+    model: data.model ?? 'gemini-3.5-flash-lite',
     reply: data.reply ?? 'Параметры обновлены.',
     garmentType: data.garmentType,
     colorFamily: data.colorFamily,

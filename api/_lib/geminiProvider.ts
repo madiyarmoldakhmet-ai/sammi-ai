@@ -60,7 +60,7 @@ export function readGeminiConfig(env: NodeJS.ProcessEnv = process.env): GeminiCo
   if (!apiKey) return null;
   return {
     apiKey,
-    model: env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+    model: env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
   };
 }
 

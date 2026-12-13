@@ -75,7 +75,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, {
       provider: 'gemini',
       configured: cfg !== null,
-      model: cfg?.model ?? 'gemini-2.5-flash',
+      model: cfg?.model ?? 'gemini-3.5-flash-lite',
       supportsVision: true,
     });
   }
