@@ -1,0 +1,282 @@
+export type BuyCategorySlug =
+  | 't-shirts'
+  | 'shirts'
+  | 'trousers'
+  | 'jeans'
+  | 'skirts'
+  | 'dresses'
+  | 'jackets'
+  | 'coats'
+  | 'hoodies';
+
+export interface BuyCategory {
+  slug: BuyCategorySlug;
+  name: string;
+  description: string;
+  image: string;
+}
+
+export interface ProductAnglePhoto {
+  url: string;
+  label: string;
+}
+
+export interface ReadyProduct {
+  id: string;
+  title: string;
+  category: BuyCategorySlug;
+  priceKzt: number;
+  description: string;
+  fabricComposition: string;
+  fabricCare: string;
+  manufacturerId: string;
+  manufacturerName: string;
+  manufacturerCity: string;
+  sizes: StandardSize[];
+  colors: { name: string; hex: string }[];
+  photos: ProductAnglePhoto[];
+  popular: boolean;
+  inStock: boolean;
+  stockCount: number;
+  createdAt: string;
+}
+
+export type StandardSize = 'XS' | 'S' | 'M' | 'L' | 'XL' | 'XXL';
+
+export const STANDARD_SIZES: readonly StandardSize[] = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+
+export interface CustomMeasurements {
+  heightCm?: number;
+  chestCm?: number;
+  waistCm?: number;
+  hipsCm?: number;
+  shoulderWidthCm?: number;
+  sleeveLengthCm?: number;
+  garmentLengthCm?: number;
+  inseamCm?: number;
+}
+
+export interface SizeSelection {
+  mode: 'standard' | 'custom' | 'skipped';
+  standardSize?: StandardSize;
+  custom?: CustomMeasurements;
+}
+
+export type ColorFamilyId =
+  | 'purple'
+  | 'black'
+  | 'milk'
+  | 'gray'
+  | 'blue'
+  | 'beige'
+  | 'emerald'
+  | 'burgundy';
+
+export type FabricMaterialType =
+  | 'Хлопок'
+  | 'Шерсть'
+  | 'Деним'
+  | 'Шёлк'
+  | 'Лён'
+  | 'Полиэстер';
+
+export interface FabricItem {
+  id: string;
+  name: string;
+  colorFamily: ColorFamilyId;
+  colorFamilyLabel: string;
+  shadeName: string;
+  hex: string;
+  secondaryHex: string;
+  materialType: FabricMaterialType;
+  composition: string;
+  weightGsm: number;
+  texturePattern: 'plain' | 'twill' | 'rib' | 'satin' | 'linen' | 'fleece' | 'boucle';
+  priceDeltaKzt: number;
+  notes: string;
+  active: boolean;
+}
+
+export type CreateGarmentType =
+  | 'tshirt'
+  | 'hoodie'
+  | 'shirt'
+  | 'trousers'
+  | 'jeans'
+  | 'skirt'
+  | 'dress'
+  | 'jacket'
+  | 'coat';
+
+export interface CreateGarmentDetails {
+  pockets: 'none' | 'patch' | 'welt' | 'kangaroo' | 'cargo';
+  buttons: 'none' | 'minimal' | 'horn' | 'metal' | 'concealed';
+  zipper: 'none' | 'front_full' | 'half_zip' | 'hidden_side';
+  collar: 'crew' | 'classic' | 'stand' | 'lapel' | 'v_neck' | 'hood';
+  sleeves: 'short' | 'long' | 'dropped' | 'sleeveless' | 'raglan';
+  cuffs: 'none' | 'ribbed' | 'buttoned' | 'raw';
+  hood: boolean;
+  length: 'cropped' | 'regular' | 'elongated' | 'midi' | 'maxi';
+  fit: 'slim' | 'regular' | 'relaxed' | 'oversized';
+  printText: string;
+  pattern: 'solid' | 'minimal_stripe' | 'geometric' | 'monogram';
+}
+
+export interface CustomDesignProject {
+  id: string;
+  title: string;
+  garmentType: CreateGarmentType;
+  prompt: string;
+  aiSummary: string;
+  aiStyleNotes: string[];
+  fabricId: string;
+  details: CreateGarmentDetails;
+  sizing: SizeSelection;
+  previewImageUrl?: string | null;
+  estimatedPriceKzt: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type OrderLifecycleStatus =
+  | 'pending_confirmation'
+  | 'confirmed'
+  | 'sent_to_production'
+  | 'in_production'
+  | 'ready'
+  | 'shipped'
+  | 'delivered';
+
+export const ORDER_LIFECYCLE_STEPS: readonly {
+  key: OrderLifecycleStatus;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { key: 'pending_confirmation', label: 'Ожидает подтверждения', shortLabel: 'Ожидает' },
+  { key: 'confirmed', label: 'Подтверждён', shortLabel: 'Подтверждён' },
+  { key: 'sent_to_production', label: 'Передан в производство', shortLabel: 'В работу' },
+  { key: 'in_production', label: 'Изготавливается', shortLabel: 'Шьётся' },
+  { key: 'ready', label: 'Готов', shortLabel: 'Готов' },
+  { key: 'shipped', label: 'Передан в доставку', shortLabel: 'В доставке' },
+  { key: 'delivered', label: 'Доставлен', shortLabel: 'Доставлен' },
+];
+
+export type PaymentMethod = 'kaspi_qr' | 'kaspi_pay' | 'card' | 'invoice';
+export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'refunded';
+
+export interface PaymentTransaction {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  provider: PaymentMethod;
+  amountKzt: number;
+  status: PaymentStatus;
+  reference: string;
+  createdAt: string;
+}
+
+export interface GuestCartItem {
+  key: string;
+  productId: string;
+  title: string;
+  size: StandardSize;
+  color: string;
+  priceKzt: number;
+  quantity: number;
+  photo: string;
+  manufacturerName: string;
+  manufacturerId: string;
+}
+
+export interface DeliveryAddress {
+  id: string;
+  label: string;
+  recipientName: string;
+  phone: string;
+  city: string;
+  streetAddress: string;
+  notes?: string;
+}
+
+export interface OrderRecord {
+  id: string;
+  orderNumber: string;
+  orderType: 'ready_made' | 'custom_design';
+  isGuestOrder: boolean;
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone: string;
+  deliveryCity: string;
+  deliveryAddress: string;
+  deliveryNotes?: string;
+  atelierId: string;
+  atelierName: string;
+  items?: {
+    productId: string;
+    title: string;
+    size: string;
+    color: string;
+    priceKzt: number;
+    quantity: number;
+    photo: string;
+  }[];
+  customDesign?: {
+    projectId: string;
+    title: string;
+    garmentType: CreateGarmentType;
+    prompt: string;
+    fabricName: string;
+    fabricShade: string;
+    fabricHex: string;
+    fabricComposition: string;
+    fabricMaterialType: FabricMaterialType;
+    details: CreateGarmentDetails;
+    sizing: SizeSelection;
+  };
+  subtotalKzt: number;
+  deliveryKzt: number;
+  totalKzt: number;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  fulfillmentStatus: OrderLifecycleStatus;
+  atelierDecision: 'pending' | 'accepted' | 'rejected';
+  atelierRejectionReason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AtelierOrganization {
+  id: string;
+  name: string;
+  type: 'atelier' | 'manufacturer' | 'designer';
+  city: string;
+  country: string;
+  description: string;
+  specializations: CreateGarmentType[];
+  turnaroundDays: string;
+  baseTailoringKzt: number;
+  rating: number;
+  completedOrders: number;
+  portfolio: { title: string; image: string; category: string }[];
+  contactEmail: string;
+  contactPhone: string;
+  verificationStatus: 'pending' | 'approved' | 'rejected';
+  rejectionNote?: string;
+}
+
+export interface PlatformUserSummary {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: 'buyer' | 'atelier' | 'admin';
+  city: string;
+  status: 'active' | 'blocked';
+  ordersCount: number;
+  createdAt: string;
+}
+
+export function formatKzt(amount: number): string {
+  if (!Number.isFinite(amount)) return '0 ₸';
+  return `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(Math.round(amount))} ₸`;
+}

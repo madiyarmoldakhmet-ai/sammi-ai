@@ -1,0 +1,217 @@
+import type {
+  ColorFamilyId,
+  CreateGarmentDetails,
+  CreateGarmentType,
+  FabricItem,
+  FabricMaterialType,
+} from '@/features/platform/types';
+
+export interface ParsedPromptResult {
+  garmentType?: CreateGarmentType;
+  colorFamily?: ColorFamilyId;
+  materialType?: FabricMaterialType;
+  detailsPatch: Partial<CreateGarmentDetails>;
+  summary: string;
+  styleNotes: string[];
+}
+
+export const DEFAULT_GARMENT_DETAILS: Record<CreateGarmentType, CreateGarmentDetails> = {
+  tshirt: {
+    pockets: 'none', buttons: 'none', zipper: 'none', collar: 'crew',
+    sleeves: 'short', cuffs: 'none', hood: false, length: 'regular', fit: 'relaxed',
+    printText: '', pattern: 'solid',
+  },
+  hoodie: {
+    pockets: 'kangaroo', buttons: 'none', zipper: 'none', collar: 'hood',
+    sleeves: 'dropped', cuffs: 'ribbed', hood: true, length: 'regular', fit: 'oversized',
+    printText: '', pattern: 'solid',
+  },
+  shirt: {
+    pockets: 'patch', buttons: 'minimal', zipper: 'none', collar: 'classic',
+    sleeves: 'long', cuffs: 'buttoned', hood: false, length: 'regular', fit: 'relaxed',
+    printText: '', pattern: 'solid',
+  },
+  trousers: {
+    pockets: 'welt', buttons: 'minimal', zipper: 'hidden_side', collar: 'crew',
+    sleeves: 'sleeveless', cuffs: 'none', hood: false, length: 'regular', fit: 'relaxed',
+    printText: '', pattern: 'solid',
+  },
+  jeans: {
+    pockets: 'patch', buttons: 'metal', zipper: 'front_full', collar: 'crew',
+    sleeves: 'sleeveless', cuffs: 'raw', hood: false, length: 'regular', fit: 'regular',
+    printText: '', pattern: 'solid',
+  },
+  skirt: {
+    pockets: 'none', buttons: 'none', zipper: 'hidden_side', collar: 'crew',
+    sleeves: 'sleeveless', cuffs: 'none', hood: false, length: 'midi', fit: 'regular',
+    printText: '', pattern: 'solid',
+  },
+  dress: {
+    pockets: 'none', buttons: 'concealed', zipper: 'hidden_side', collar: 'v_neck',
+    sleeves: 'short', cuffs: 'none', hood: false, length: 'midi', fit: 'regular',
+    printText: '', pattern: 'solid',
+  },
+  jacket: {
+    pockets: 'cargo', buttons: 'metal', zipper: 'front_full', collar: 'stand',
+    sleeves: 'long', cuffs: 'buttoned', hood: false, length: 'regular', fit: 'relaxed',
+    printText: '', pattern: 'solid',
+  },
+  coat: {
+    pockets: 'welt', buttons: 'horn', zipper: 'none', collar: 'lapel',
+    sleeves: 'long', cuffs: 'buttoned', hood: false, length: 'elongated', fit: 'oversized',
+    printText: '', pattern: 'solid',
+  },
+};
+
+export function interpretDesignPrompt(prompt: string, currentGarment: CreateGarmentType): ParsedPromptResult {
+  const q = prompt.toLowerCase();
+  const patch: Partial<CreateGarmentDetails> = {};
+  const notes: string[] = [];
+
+  let garmentType: CreateGarmentType | undefined;
+  if (/(пальто|тренч|coat|overcoat)/i.test(q)) garmentType = 'coat';
+  else if (/(куртк|бомбер|жакет|jacket)/i.test(q)) garmentType = 'jacket';
+  else if (/(худи|свитшот|толстовк|hoodie)/i.test(q)) garmentType = 'hoodie';
+  else if (/(рубашк|сорочк|shirt)/i.test(q)) garmentType = 'shirt';
+  else if (/(футболк|t-?shirt|tee)/i.test(q)) garmentType = 'tshirt';
+  else if (/(джинс|jeans)/i.test(q)) garmentType = 'jeans';
+  else if (/(брюк|штан|trouser|pant)/i.test(q)) garmentType = 'trousers';
+  else if (/(юбк|skirt)/i.test(q)) garmentType = 'skirt';
+  else if (/(плать|dress)/i.test(q)) garmentType = 'dress';
+
+  let colorFamily: ColorFamilyId | undefined;
+  if (/(фиолет|пурпур|аметист|слив|лаванд|purple|violet|plum)/i.test(q)) {
+    colorFamily = 'purple';
+    notes.push('Палитра: фиолетовые и пурпурные оттенки');
+  } else if (/(ч[её]рн|графит|обсидиан|black|charcoal)/i.test(q)) {
+    colorFamily = 'black';
+    notes.push('Палитра: глубокий чёрный / графит');
+  } else if (/(молоч|бел|айвори|сливоч|milk|ivory|white)/i.test(q)) {
+    colorFamily = 'milk';
+    notes.push('Палитра: молочный и белый');
+  } else if (/(сер|стальн|меланж|gr[ae]y)/i.test(q)) {
+    colorFamily = 'gray';
+    notes.push('Палитра: сдержанный серый');
+  } else if (/(син|индиго|голуб|blue|indigo)/i.test(q)) {
+    colorFamily = 'blue';
+    notes.push('Палитра: синий и индиго');
+  } else if (/(беж|песоч|крем|beige|sand)/i.test(q)) {
+    colorFamily = 'beige';
+    notes.push('Палитра: бежевый и песочный');
+  } else if (/(изумруд|зел[её]н|олив|emerald|green)/i.test(q)) {
+    colorFamily = 'emerald';
+    notes.push('Палитра: изумрудный');
+  } else if (/(борд|винн|burgundy|wine)/i.test(q)) {
+    colorFamily = 'burgundy';
+    notes.push('Палитра: бордовый');
+  }
+
+  let materialType: FabricMaterialType | undefined;
+  if (/(ш[её]лк|атлас|сатин|silk|satin)/i.test(q)) materialType = 'Шёлк';
+  else if (/(шерст|кашемир|фланел|драп|wool|cashmere)/i.test(q)) materialType = 'Шерсть';
+  else if (/(деним|джинс|denim)/i.test(q)) materialType = 'Деним';
+  else if (/(л[её]н|льнян|linen)/i.test(q)) materialType = 'Лён';
+  else if (/(полиэстер|техно|мембран|водоотталк|poly)/i.test(q)) materialType = 'Полиэстер';
+  else if (/(хлоп|футер|трикотаж|cotton|fleece)/i.test(q)) materialType = 'Хлопок';
+  if (materialType) notes.push(`Рекомендуемый материал: ${materialType}`);
+
+  // Fit
+  if (/(оверсайз|oversize|объ[её]мн|широк)/i.test(q)) {
+    patch.fit = 'oversized';
+    notes.push('Посадка: свободный oversize');
+  } else if (/(притален|облега|узк|slim)/i.test(q)) {
+    patch.fit = 'slim';
+    notes.push('Посадка: приталенный силуэт');
+  } else if (/(свободн|расслаб|relaxed)/i.test(q)) {
+    patch.fit = 'relaxed';
+    notes.push('Посадка: расслабленный крой');
+  }
+
+  // Length
+  if (/(укороч|кроп|crop|мини)/i.test(q)) {
+    patch.length = 'cropped';
+    notes.push('Длина: укороченная');
+  } else if (/(макси|в пол|длинн|удлин|maxi)/i.test(q)) {
+    patch.length = currentGarment === 'dress' || currentGarment === 'skirt' ? 'maxi' : 'elongated';
+    notes.push('Длина: удлинённая');
+  } else if (/(миди|midi)/i.test(q)) {
+    patch.length = 'midi';
+    notes.push('Длина: миди');
+  }
+
+  // Details
+  if (/(капюшон|hood)/i.test(q)) {
+    patch.hood = true;
+    patch.collar = 'hood';
+    notes.push('Деталь: объёмный капюшон');
+  }
+  if (/(молн|zip)/i.test(q)) {
+    patch.zipper = /(половин|half|на груди)/i.test(q) ? 'half_zip' : 'front_full';
+    notes.push('Застёжка: металлическая молния');
+  }
+  if (/(пуговиц|button)/i.test(q)) {
+    patch.buttons = /(скрыт|потайн)/i.test(q) ? 'concealed' : /(метал)/i.test(q) ? 'metal' : 'horn';
+    notes.push('Застёжка: акцентные пуговицы');
+  }
+  if (/(карман|pocket)/i.test(q)) {
+    if (/(карго|cargo)/i.test(q)) patch.pockets = 'cargo';
+    else if (/(кенгуру|kangaroo)/i.test(q)) patch.pockets = 'kangaroo';
+    else if (/(накладн|patch)/i.test(q)) patch.pockets = 'patch';
+    else patch.pockets = 'welt';
+    notes.push('Деталь: функциональные карманы');
+  }
+  if (/(воротник|стойк|лацкан|collar|lapel)/i.test(q)) {
+    if (/(стойк|stand)/i.test(q)) patch.collar = 'stand';
+    else if (/(лацкан|lapel)/i.test(q)) patch.collar = 'lapel';
+    else if (/(v-образ|вырез)/i.test(q)) patch.collar = 'v_neck';
+    else patch.collar = 'classic';
+    notes.push('Воротник: архитектурная линия горловины');
+  }
+  if (/(полоск|stripe)/i.test(q)) {
+    patch.pattern = 'minimal_stripe';
+    notes.push('Узор: минималистичная полоска');
+  } else if (/(геометр|узор|орнамент|geometric)/i.test(q)) {
+    patch.pattern = 'geometric';
+    notes.push('Узор: геометрический акцент');
+  }
+
+  const quotedPrint = /["«]([^"»]{2,24})["»]/.exec(prompt);
+  if (quotedPrint?.[1]) {
+    patch.printText = quotedPrint[1].trim();
+    notes.push(`Надпись / принт: «${patch.printText}»`);
+  }
+
+  if (notes.length === 0) {
+    notes.push('Минималистичный силуэт с чистыми швами SAMMI');
+  }
+
+  const finalGarment = garmentType ?? currentGarment;
+  return {
+    garmentType,
+    colorFamily,
+    materialType,
+    detailsPatch: patch,
+    summary: `Спецификация для «${finalGarment}» собрана из вашего описания (${notes.length} параметра учтено).`,
+    styleNotes: notes,
+  };
+}
+
+export function pickMatchingFabric(
+  fabrics: FabricItem[],
+  colorFamily?: ColorFamilyId,
+  materialType?: FabricMaterialType,
+): FabricItem | undefined {
+  if (colorFamily && materialType) {
+    const exact = fabrics.find((f) => f.active && f.colorFamily === colorFamily && f.materialType === materialType);
+    if (exact) return exact;
+  }
+  if (colorFamily) {
+    const byColor = fabrics.find((f) => f.active && f.colorFamily === colorFamily);
+    if (byColor) return byColor;
+  }
+  if (materialType) {
+    const byMat = fabrics.find((f) => f.active && f.materialType === materialType);
+    if (byMat) return byMat;
+  }
+  return undefined;
+}

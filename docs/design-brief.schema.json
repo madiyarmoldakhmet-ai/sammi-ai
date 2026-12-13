@@ -1,0 +1,345 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sammi.ai/schemas/design-brief-v1.json",
+  "title": "DesignBrief v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "summary",
+    "language",
+    "garment",
+    "colors",
+    "pockets",
+    "details",
+    "style",
+    "assetRefs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "language": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 12
+    },
+    "garment": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "tshirt",
+            "longsleeve",
+            "shirt",
+            "trousers",
+            "dress",
+            "hoodie",
+            "sweater",
+            "jacket",
+            "coat",
+            "skirt",
+            "shorts",
+            "other"
+          ]
+        },
+        "customName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        }
+      }
+    },
+    "fit": {
+      "enum": [
+        "slim",
+        "regular",
+        "relaxed",
+        "oversized"
+      ]
+    },
+    "silhouette": {
+      "enum": [
+        "straight",
+        "fitted",
+        "a-line",
+        "boxy",
+        "flared",
+        "tapered",
+        "wrap"
+      ]
+    },
+    "length": {
+      "enum": [
+        "cropped",
+        "short",
+        "regular",
+        "long",
+        "maxi"
+      ]
+    },
+    "colors": {
+      "type": "object",
+      "required": [
+        "primary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "primary": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "primaryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "secondary": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        }
+      }
+    },
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fabricId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      }
+    },
+    "neckline": {
+      "enum": [
+        "crew",
+        "v-neck",
+        "scoop",
+        "boat",
+        "turtleneck",
+        "square",
+        "none"
+      ]
+    },
+    "collar": {
+      "enum": [
+        "none",
+        "shirt",
+        "mandarin",
+        "round",
+        "hood"
+      ]
+    },
+    "sleeves": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "length": {
+          "enum": [
+            "sleeveless",
+            "short",
+            "three-quarter",
+            "long"
+          ]
+        },
+        "style": {
+          "enum": [
+            "set-in",
+            "raglan",
+            "puff",
+            "bell",
+            "cap",
+            "dropped"
+          ]
+        },
+        "cuffs": {
+          "type": "boolean"
+        }
+      }
+    },
+    "pockets": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "placement"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "patch",
+              "flap",
+              "welt"
+            ]
+          },
+          "placement": {
+            "enum": [
+              "chest-left",
+              "chest-right",
+              "hip-left",
+              "hip-right",
+              "back"
+            ]
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          }
+        }
+      }
+    },
+    "closure": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "none",
+            "buttons",
+            "zipper",
+            "snaps",
+            "lace-up"
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        }
+      }
+    },
+    "pattern": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "solid",
+            "stripes",
+            "checks",
+            "floral",
+            "polka-dots",
+            "graphic",
+            "other"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    },
+    "details": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": [
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "libraryId": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "placement": {
+            "enum": [
+              "chest",
+              "center",
+              "hem",
+              "back",
+              "sleeve"
+            ]
+          }
+        }
+      }
+    },
+    "style": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 30
+      }
+    },
+    "assetRefs": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "source": {
+            "enum": [
+              "builtin",
+              "user"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "maxLength": 30
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    }
+  }
+}

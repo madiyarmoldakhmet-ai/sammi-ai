@@ -1,0 +1,1 @@
+-- Intentionally empty: no fake users, businesses or products are seeded.
