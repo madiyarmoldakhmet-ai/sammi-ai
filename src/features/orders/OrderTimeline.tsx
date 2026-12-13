@@ -37,7 +37,9 @@ export function orderStatusLabel(status: OrderLifecycleStatus): string {
 export function paymentStatusLabel(status: string): string {
   switch (status) {
     case 'paid':
-      return 'Оплачен';
+      return 'Оплата подтверждена';
+    case 'pending_verification':
+      return 'Ожидает проверки перевода';
     case 'pending':
       return 'Ожидает оплаты';
     case 'refunded':
@@ -50,7 +52,7 @@ export function paymentStatusLabel(status: string): string {
 export function paymentMethodLabel(method: string): string {
   switch (method) {
     case 'kaspi_qr':
-      return 'Kaspi QR';
+      return 'Kaspi QR / Перевод';
     case 'kaspi_pay':
       return 'Kaspi Pay';
     case 'card':

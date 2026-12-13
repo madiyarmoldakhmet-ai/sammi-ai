@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { usePlatformStore } from '@/features/platform/platformStore';
-import { formatKzt, type StandardSize } from '@/features/platform/types';
+import { averageRating, formatKzt, type StandardSize } from '@/features/platform/types';
 import { Notice } from '@/shared/ui/ui';
 
 export function SammiProductPage() {
@@ -11,50 +11,63 @@ export function SammiProductPage() {
   const favorites = usePlatformStore((s) => s.favorites);
   const toggleFavorite = usePlatformStore((s) => s.toggleFavorite);
   const addToCart = usePlatformStore((s) => s.addToCart);
+  const addProductReview = usePlatformStore((s) => s.addProductReview);
 
-  const [photoIdx, setPhotoIdx] = useState(0);
   const [selectedSize, setSelectedSize] = useState<StandardSize | null>(null);
-  const [selectedColor, setSelectedColor] = useState<string | null>(null);
-  const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
+
+  // Real buyer review form
+  const [revAuthor, setRevAuthor] = useState('');
+  const [revRating, setRevRating] = useState(5);
+  const [revComment, setRevComment] = useState('');
 
   if (!product) {
     return (
       <main className="mx-auto max-w-4xl px-4 py-16 text-center">
         <h1 className="font-display text-4xl font-bold">Товар не найден</h1>
-        <p className="mt-3 text-gray-600">Возможно, изделие было снято с публикации.</p>
+        <p className="mt-3 text-gray-600">Возможно, изделие ещё не опубликовано или снято продавцом.</p>
         <Link to="/buy" className="mt-6 inline-block bg-ink px-6 py-3 text-sm text-paper">
-          Вернуться в каталог BUY
+          Вернуться в BUY
         </Link>
       </main>
     );
   }
 
   const size = selectedSize ?? product.sizes[0] ?? 'M';
-  const color = selectedColor ?? product.colors[0]?.name ?? 'Базовый';
   const isFav = favorites.includes(product.id);
   const categoryName = categories.find((c) => c.slug === product.category)?.name ?? 'Каталог';
-  const activePhoto = product.photos[Math.min(photoIdx, product.photos.length - 1)] ?? product.photos[0];
+  const avg = averageRating(product.reviews);
 
-  function handleAdd() {
+  function handleAddToCart() {
     if (!product) return;
     addToCart({
       productId: product.id,
       title: product.title,
       size,
-      color,
+      color: product.colors[0]?.name ?? 'Как на фото',
       priceKzt: product.priceKzt,
-      quantity,
+      quantity: 1,
       photo: product.photos[0]?.url ?? '/images/garment-hoodie.jpg',
       manufacturerName: product.manufacturerName,
       manufacturerId: product.manufacturerId,
+      kaspiPhone: product.kaspiPhone,
+      kaspiQrDataUrl: product.kaspiQrDataUrl,
     });
     setAdded(true);
   }
 
+  function handleSubmitReview(e: FormEvent) {
+    e.preventDefault();
+    if (!product || !revAuthor.trim() || !revComment.trim()) return;
+    addProductReview(product.id, revAuthor, revRating, revComment);
+    setRevAuthor('');
+    setRevComment('');
+    setRevRating(5);
+  }
+
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <nav aria-label="Навигация по разделу" className="mb-6 text-sm text-gray-600">
+      <nav aria-label="Навигация" className="mb-6 text-sm text-gray-600">
         <Link to="/buy" className="hover:text-brand-500">BUY</Link>
         {' / '}
         <Link to={`/buy?category=${product.category}`} className="hover:text-brand-500">{categoryName}</Link>
@@ -63,78 +76,38 @@ export function SammiProductPage() {
       </nav>
 
       <div className="grid gap-10 lg:grid-cols-12">
-        {/* Multi-angle photo gallery */}
-        <section aria-label="Фотографии изделия" className="space-y-3 lg:col-span-6">
+        <section className="lg:col-span-6">
           <div className="aspect-[3/4] overflow-hidden border border-gray-200 bg-paper">
             <img
-              src={activePhoto?.url}
-              alt={`${product.title} — ${activePhoto?.label ?? ''}`}
+              src={product.photos[0]?.url}
+              alt={product.title}
               {...({ fetchpriority: 'high' } as Record<string, string>)}
               className="h-full w-full object-cover"
             />
           </div>
-          {product.photos.length > 1 ? (
-            <div className="flex gap-3">
-              {product.photos.map((ph, idx) => (
-                <button
-                  key={`${ph.url}-${idx}`}
-                  type="button"
-                  onClick={() => setPhotoIdx(idx)}
-                  className={`flex items-center gap-2 border p-1.5 text-xs ${
-                    idx === photoIdx ? 'border-brand-500 bg-brand-50' : 'border-gray-200 bg-paper'
-                  }`}
-                >
-                  <img src={ph.url} alt="" className="h-14 w-11 object-cover" />
-                  <span className="pr-2">{ph.label}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
         </section>
 
-        {/* Details & Purchase */}
         <section className="space-y-6 lg:col-span-6">
           <div className="space-y-2 border-b border-gray-200 pb-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-500">
-              {product.manufacturerName} · {product.manufacturerCity}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
+              <span className="font-semibold uppercase tracking-[0.14em] text-brand-500">
+                {product.manufacturerName} · {product.manufacturerCity}
+              </span>
+              <span>{avg ? `★ ${avg} (${product.reviews.length} отзывов)` : 'Пока нет отзывов'}</span>
+            </div>
             <h1 className="font-display text-4xl font-bold leading-tight">{product.title}</h1>
-            <p className="text-2xl font-semibold text-ink">{formatKzt(product.priceKzt)}</p>
+            <p className="text-2xl font-bold text-ink">{formatKzt(product.priceKzt)}</p>
           </div>
 
           <p className="text-sm leading-relaxed text-gray-800">{product.description}</p>
 
-          {/* Color picker */}
           <fieldset className="space-y-2">
-            <legend className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">
-              Цвет: <span className="text-ink">{color}</span>
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              {product.colors.map((c) => (
-                <button
-                  key={c.name}
-                  type="button"
-                  onClick={() => { setSelectedColor(c.name); setAdded(false); }}
-                  className={`inline-flex items-center gap-2 border px-3.5 py-2 text-sm ${
-                    color === c.name ? 'border-brand-500 bg-brand-50 text-brand-600 font-medium' : 'border-gray-200 bg-paper'
-                  }`}
-                >
-                  <span className="h-4 w-4 rounded-full border border-gray-300" style={{ backgroundColor: c.hex }} />
-                  {c.name}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          {/* Size picker */}
-          <fieldset className="space-y-2">
-            <legend className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">Размер</legend>
+            <legend className="text-xs font-semibold uppercase tracking-wider text-gray-600">Выберите размер</legend>
             <div className="flex flex-wrap gap-2">
               {product.sizes.map((sz) => (
                 <button
                   key={sz}
                   type="button"
-                  aria-pressed={size === sz}
                   onClick={() => { setSelectedSize(sz); setAdded(false); }}
                   className={`min-w-[3rem] border px-4 py-2.5 text-sm font-semibold ${
                     size === sz ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-paper hover:border-ink'
@@ -146,65 +119,91 @@ export function SammiProductPage() {
             </div>
           </fieldset>
 
-          {/* Quantity & Actions */}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <div className="flex items-center border border-gray-200 bg-paper">
-              <button type="button" onClick={() => setQuantity((q) => Math.max(1, q - 1))} className="px-4 py-3 text-base">−</button>
-              <span className="min-w-10 text-center text-sm font-semibold">{quantity}</span>
-              <button type="button" onClick={() => setQuantity((q) => Math.min(product.stockCount, q + 1))} className="px-4 py-3 text-base">+</button>
-            </div>
+          <div className="flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={handleAdd}
-              className="flex-1 bg-brand-500 px-6 py-3.5 text-sm font-semibold uppercase tracking-[0.14em] text-paper transition-colors hover:bg-brand-600"
+              onClick={handleAddToCart}
+              className="flex-1 bg-brand-500 px-6 py-3.5 text-sm font-semibold uppercase tracking-[0.14em] text-paper hover:bg-brand-600"
             >
-              Добавить в корзину
+              Купить · {formatKzt(product.priceKzt)}
             </button>
             <button
               type="button"
               onClick={() => toggleFavorite(product.id)}
-              aria-pressed={isFav}
-              className={`border px-4 py-3.5 text-sm ${
-                isFav ? 'border-brand-500 bg-brand-50 text-brand-600' : 'border-gray-200 bg-paper hover:border-ink'
-              }`}
+              className={`border px-4 py-3.5 text-sm ${isFav ? 'border-brand-500 bg-brand-50 text-brand-600' : 'border-gray-200 bg-paper'}`}
             >
-              {isFav ? '♥ В избранном' : '♡ В избранное'}
+              {isFav ? '♥' : '♡'}
             </button>
           </div>
 
           {added ? (
             <Notice kind="success">
-              Добавлено в корзину ({size}, {color}).{' '}
+              Товар добавлен в корзину (размер {size}).{' '}
               <Link to="/cart" className="font-semibold text-brand-600 underline underline-offset-4">
-                Перейти к оформлению без регистрации →
+                Перейти к вводу телефона и оплате через Kaspi →
               </Link>
             </Notice>
           ) : null}
 
-          {/* Fabric, Manufacturer & Delivery details */}
-          <div className="space-y-4 border-t border-gray-200 pt-6 text-sm">
+          <div className="space-y-3 border-t border-gray-200 pt-5 text-sm">
             <div className="border border-gray-200 bg-paper p-4">
-              <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">Ткань и состав</h2>
-              <p className="mt-1.5 font-medium text-ink">{product.fabricComposition}</p>
-              <p className="mt-1 text-xs text-gray-600">Уход: {product.fabricCare}</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">Состав ткани</p>
+              <p className="mt-1 font-medium">{product.fabricComposition}</p>
             </div>
 
             <div className="border border-gray-200 bg-paper p-4">
-              <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">Производитель</h2>
-              <p className="mt-1.5 font-medium text-ink">{product.manufacturerName}</p>
-              <p className="mt-1 text-xs text-gray-600">
-                Город: {product.manufacturerCity} · Проверенный партнёр SAMMI · В наличии {product.stockCount} шт.
-              </p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">Продавец</p>
+              <p className="mt-1 font-medium">{product.manufacturerName} ({product.manufacturerCity})</p>
+              <div className="mt-2 flex flex-wrap gap-3 text-xs">
+                {product.instagramUrl ? (
+                  <a href={product.instagramUrl} target="_blank" rel="noreferrer" className="text-brand-600 underline">
+                    Instagram продавца ↗
+                  </a>
+                ) : null}
+                {product.tiktokUrl ? (
+                  <a href={product.tiktokUrl} target="_blank" rel="noreferrer" className="text-brand-600 underline">
+                    TikTok продавца ↗
+                  </a>
+                ) : null}
+                {!product.instagramUrl && !product.tiktokUrl ? (
+                  <span className="text-gray-600">Соцсети не указаны продавцом</span>
+                ) : null}
+              </div>
             </div>
+          </div>
 
-            <div className="border border-gray-200 bg-paper p-4">
-              <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">Доставка и оплата</h2>
-              <ul className="mt-1.5 space-y-1 text-xs text-gray-600">
-                <li>• Курьером по Алматы и Астане — 1–2 рабочих дня.</li>
-                <li>• По всему Казахстану — 3–5 рабочих дней (бесплатно при заказе от 50 000 ₸).</li>
-                <li>• Оплата через Kaspi QR, Kaspi Pay или банковскую карту.</li>
+          {/* Real Reviews */}
+          <div className="space-y-4 border-t border-gray-200 pt-5">
+            <h2 className="font-display text-2xl font-bold">Отзывы покупателей ({product.reviews.length})</h2>
+            {product.reviews.length === 0 ? (
+              <p className="text-xs text-gray-600">Реальных отзывов пока нет. Оставьте первый отзыв ниже.</p>
+            ) : (
+              <ul className="space-y-3">
+                {product.reviews.map((r) => (
+                  <li key={r.id} className="border border-gray-200 bg-paper p-3.5 text-sm">
+                    <div className="flex justify-between text-xs">
+                      <span className="font-semibold">{r.author}</span>
+                      <span className="text-brand-600">{'★'.repeat(r.rating)}</span>
+                    </div>
+                    <p className="mt-1 text-xs text-gray-800">{r.comment}</p>
+                  </li>
+                ))}
               </ul>
-            </div>
+            )}
+
+            <form onSubmit={handleSubmitReview} className="space-y-2.5 border border-gray-200 bg-paper p-4 text-xs">
+              <p className="font-semibold">Оставить отзыв</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input required placeholder="Ваше имя" value={revAuthor} onChange={(e) => setRevAuthor(e.target.value)} className="border border-gray-200 bg-milk px-3 py-2" />
+                <select value={revRating} onChange={(e) => setRevRating(Number(e.target.value))} className="border border-gray-200 bg-milk px-3 py-2">
+                  {[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>Оценка: {n} ★</option>)}
+                </select>
+              </div>
+              <textarea required rows={2} placeholder="Ваш честный отзыв о качестве и посадке" value={revComment} onChange={(e) => setRevComment(e.target.value)} className="w-full border border-gray-200 bg-milk px-3 py-2" />
+              <button type="submit" className="bg-ink px-4 py-2 font-semibold text-paper hover:bg-brand-500">
+                Опубликовать отзыв
+              </button>
+            </form>
           </div>
         </section>
       </div>

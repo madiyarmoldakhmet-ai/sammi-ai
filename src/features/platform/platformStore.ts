@@ -26,6 +26,7 @@ import type {
   PaymentTransaction,
   PlatformUserSummary,
   ReadyProduct,
+  RegisteredCreateUser,
   StandardSize,
 } from './types';
 
@@ -51,9 +52,15 @@ export interface PlatformStoreState {
   savedDesigns: CustomDesignProject[];
   addresses: DeliveryAddress[];
   buyerProfile: BuyerProfileState;
+  registeredUser: RegisteredCreateUser | null;
   activeAtelierId: string;
 
-  // Cart actions (guest-friendly, no registration required)
+  // Registration & first-entry sizing for CREATE
+  registerCreateUser: (args: { contact: string; nickname: string }) => void;
+  markSizePromptSeen: () => void;
+  signOutCreateUser: () => void;
+
+  // Cart actions (BUY)
   addToCart: (item: Omit<GuestCartItem, 'key'>) => void;
   updateCartQty: (key: string, quantity: number) => void;
   removeFromCart: (key: string) => void;
@@ -72,7 +79,11 @@ export interface PlatformStoreState {
   addAddress: (addr: Omit<DeliveryAddress, 'id'>) => void;
   removeAddress: (id: string) => void;
 
-  // Orders & Payments
+  // Reviews (real user-submitted only)
+  addProductReview: (productId: string, author: string, rating: number, comment: string) => void;
+  addAtelierReview: (atelierId: string, author: string, rating: number, comment: string) => void;
+
+  // Orders & Honest Kaspi Payment Confirmation (marked pending_verification until seller/admin verifies)
   createReadyMadeOrder: (args: {
     buyerName: string;
     buyerEmail: string;
@@ -98,24 +109,28 @@ export interface PlatformStoreState {
     isGuestOrder: boolean;
   }) => OrderRecord;
 
-  confirmDemoPayment: (orderId: string) => void;
+  markKaspiTransferSent: (orderId: string) => void;
+  verifyPaymentReceived: (orderId: string) => void;
 
-  // Atelier actions
+  // Atelier & Seller actions
   setActiveAtelierId: (atelierId: string) => void;
-  registerAtelierApplication: (app: Omit<AtelierOrganization, 'id' | 'rating' | 'completedOrders' | 'verificationStatus'>) => AtelierOrganization;
+  registerAtelierApplication: (
+    app: Omit<AtelierOrganization, 'id' | 'reviews' | 'completedOrders' | 'verificationStatus'>,
+  ) => AtelierOrganization;
+  sellerPublishProduct: (product: Omit<ReadyProduct, 'id' | 'createdAt' | 'reviews'>) => ReadyProduct;
   atelierDecideOrder: (orderId: string, decision: 'accepted' | 'rejected', reason?: string) => void;
   updateOrderFulfillmentStatus: (orderId: string, status: OrderLifecycleStatus) => void;
 
   // Admin actions
   adminVerifyAtelier: (atelierId: string, status: 'approved' | 'rejected', note?: string) => void;
-  adminAddProduct: (product: Omit<ReadyProduct, 'id' | 'createdAt'>) => void;
+  adminAddProduct: (product: Omit<ReadyProduct, 'id' | 'createdAt' | 'reviews'>) => void;
   adminDeleteProduct: (productId: string) => void;
   adminAddFabric: (fabric: Omit<FabricItem, 'id'>) => void;
   adminDeleteFabric: (fabricId: string) => void;
   adminAddCategory: (name: string, slug: BuyCategorySlug, description: string) => void;
   adminToggleUserStatus: (userId: string) => void;
   adminUpdatePaymentStatus: (paymentId: string, status: PaymentStatus) => void;
-  resetDemoData: () => void;
+  resetAllData: () => void;
 }
 
 function generateOrderNumber(): string {
@@ -131,39 +146,24 @@ function generateId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-const DEFAULT_BUYER_PROFILE: BuyerProfileState = {
-  name: 'Алина Нурланова',
-  email: 'alina@example.kz',
-  phone: '+7 (701) 345-67-89',
-  city: 'Алматы',
+const EMPTY_BUYER_PROFILE: BuyerProfileState = {
+  name: '',
+  email: '',
+  phone: '',
+  city: '',
   savedStandardSize: 'M',
-  savedMeasurements: {
-    heightCm: 170,
-    chestCm: 90,
-    waistCm: 68,
-    hipsCm: 96,
-    shoulderWidthCm: 40,
-    sleeveLengthCm: 60,
-  },
+  savedMeasurements: {},
 };
 
-const DEFAULT_ADDRESSES: DeliveryAddress[] = [
-  {
-    id: 'addr-1',
-    label: 'Дом (Алматы)',
-    recipientName: 'Алина Нурланова',
-    phone: '+7 (701) 345-67-89',
-    city: 'Алматы',
-    streetAddress: 'пр. Достык, 114, кв. 42',
-    notes: 'Домофон 42',
-  },
-];
-
-export function estimateDesignPriceKzt(garmentType: CustomDesignProject['garmentType'], fabric: FabricItem, hasPrint: boolean, atelier?: AtelierOrganization): number {
+export function calculateAtelierOrderPriceKzt(
+  garmentType: CustomDesignProject['garmentType'],
+  fabric: FabricItem,
+  hasPrint: boolean,
+  atelier: AtelierOrganization,
+): number {
   const base = CREATE_GARMENT_OPTIONS.find((g) => g.id === garmentType)?.basePriceKzt ?? 30000;
   const printExtra = hasPrint ? 4500 : 0;
-  const tailoring = atelier ? atelier.baseTailoringKzt : 11000;
-  return base + fabric.priceDeltaKzt + printExtra + tailoring;
+  return base + fabric.priceDeltaKzt + printExtra + atelier.baseTailoringKzt;
 }
 
 export const usePlatformStore = create<PlatformStoreState>()(
@@ -177,11 +177,55 @@ export const usePlatformStore = create<PlatformStoreState>()(
       payments: SEED_PAYMENTS,
       users: SEED_USERS,
       cart: [],
-      favorites: ['prod-amethyst-hoodie', 'prod-ivory-coat'],
+      favorites: [],
       savedDesigns: [],
-      addresses: DEFAULT_ADDRESSES,
-      buyerProfile: DEFAULT_BUYER_PROFILE,
-      activeAtelierId: SEED_ATELIERS[0]!.id,
+      addresses: [],
+      buyerProfile: EMPTY_BUYER_PROFILE,
+      registeredUser: null,
+      activeAtelierId: '',
+
+      registerCreateUser: ({ contact, nickname }) => {
+        const now = new Date().toISOString();
+        const isEmail = contact.includes('@');
+        const id = generateId('usr');
+        const reg: RegisteredCreateUser = {
+          id,
+          contact: contact.trim(),
+          nickname: nickname.trim(),
+          hasSeenSizePrompt: false,
+          createdAt: now,
+        };
+        set((s) => ({
+          registeredUser: reg,
+          buyerProfile: {
+            ...s.buyerProfile,
+            name: s.buyerProfile.name || nickname.trim(),
+            email: isEmail ? contact.trim() : s.buyerProfile.email,
+            phone: !isEmail ? contact.trim() : s.buyerProfile.phone,
+          },
+          users: [
+            {
+              id,
+              name: nickname.trim(),
+              email: isEmail ? contact.trim() : '—',
+              phone: !isEmail ? contact.trim() : '—',
+              role: 'buyer',
+              city: s.buyerProfile.city || '—',
+              status: 'active',
+              ordersCount: 0,
+              createdAt: now,
+            },
+            ...s.users,
+          ],
+        }));
+      },
+
+      markSizePromptSeen: () =>
+        set((s) => ({
+          registeredUser: s.registeredUser ? { ...s.registeredUser, hasSeenSizePrompt: true } : null,
+        })),
+
+      signOutCreateUser: () => set({ registeredUser: null }),
 
       addToCart: (item) =>
         set((state) => {
@@ -189,7 +233,9 @@ export const usePlatformStore = create<PlatformStoreState>()(
           const existing = state.cart.find((c) => c.key === key);
           if (existing) {
             return {
-              cart: state.cart.map((c) => (c.key === key ? { ...c, quantity: Math.min(20, c.quantity + item.quantity) } : c)),
+              cart: state.cart.map((c) =>
+                c.key === key ? { ...c, quantity: Math.min(20, c.quantity + item.quantity) } : c,
+              ),
             };
           }
           return { cart: [...state.cart, { ...item, key }] };
@@ -197,7 +243,10 @@ export const usePlatformStore = create<PlatformStoreState>()(
 
       updateCartQty: (key, quantity) =>
         set((state) => ({
-          cart: quantity <= 0 ? state.cart.filter((c) => c.key !== key) : state.cart.map((c) => (c.key === key ? { ...c, quantity: Math.min(20, quantity) } : c)),
+          cart:
+            quantity <= 0
+              ? state.cart.filter((c) => c.key !== key)
+              : state.cart.map((c) => (c.key === key ? { ...c, quantity: Math.min(20, quantity) } : c)),
         })),
 
       removeFromCart: (key) => set((state) => ({ cart: state.cart.filter((c) => c.key !== key) })),
@@ -243,10 +292,52 @@ export const usePlatformStore = create<PlatformStoreState>()(
       removeAddress: (id) =>
         set((state) => ({ addresses: state.addresses.filter((a) => a.id !== id) })),
 
+      addProductReview: (productId, author, rating, comment) =>
+        set((s) => ({
+          products: s.products.map((p) =>
+            p.id === productId
+              ? {
+                  ...p,
+                  reviews: [
+                    {
+                      id: generateId('rev'),
+                      author: author.trim(),
+                      rating: Math.max(1, Math.min(5, Math.round(rating))),
+                      comment: comment.trim(),
+                      createdAt: new Date().toISOString(),
+                    },
+                    ...p.reviews,
+                  ],
+                }
+              : p,
+          ),
+        })),
+
+      addAtelierReview: (atelierId, author, rating, comment) =>
+        set((s) => ({
+          ateliers: s.ateliers.map((a) =>
+            a.id === atelierId
+              ? {
+                  ...a,
+                  reviews: [
+                    {
+                      id: generateId('rev'),
+                      author: author.trim(),
+                      rating: Math.max(1, Math.min(5, Math.round(rating))),
+                      comment: comment.trim(),
+                      createdAt: new Date().toISOString(),
+                    },
+                    ...a.reviews,
+                  ],
+                }
+              : a,
+          ),
+        })),
+
       createReadyMadeOrder: (args) => {
         const state = get();
         const subtotalKzt = state.cart.reduce((sum, line) => sum + line.priceKzt * line.quantity, 0);
-        const deliveryKzt = subtotalKzt >= 50000 ? 0 : 2500;
+        const deliveryKzt = 0;
         const totalKzt = subtotalKzt + deliveryKzt;
         const now = new Date().toISOString();
         const firstLine = state.cart[0];
@@ -261,8 +352,10 @@ export const usePlatformStore = create<PlatformStoreState>()(
           deliveryCity: args.deliveryCity,
           deliveryAddress: args.deliveryAddress,
           deliveryNotes: args.deliveryNotes,
-          atelierId: firstLine?.manufacturerId ?? 'atelier-nomad-studio',
-          atelierName: firstLine?.manufacturerName ?? 'SAMMI Partner',
+          atelierId: firstLine?.manufacturerId ?? '',
+          atelierName: firstLine?.manufacturerName ?? 'Продавец SAMMI',
+          kaspiPhone: firstLine?.kaspiPhone,
+          kaspiQrDataUrl: firstLine?.kaspiQrDataUrl,
           items: state.cart.map((c) => ({
             productId: c.productId,
             title: c.title,
@@ -289,7 +382,8 @@ export const usePlatformStore = create<PlatformStoreState>()(
           provider: args.paymentMethod,
           amountKzt: totalKzt,
           status: 'pending',
-          reference: `${args.paymentMethod.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`,
+          reference: `KASPI-${order.orderNumber}`,
+          kaspiRecipient: firstLine?.kaspiPhone,
           createdAt: now,
         };
         set((s) => ({
@@ -302,13 +396,13 @@ export const usePlatformStore = create<PlatformStoreState>()(
 
       createCustomDesignOrder: (args) => {
         const now = new Date().toISOString();
-        const subtotalKzt = estimateDesignPriceKzt(
+        const subtotalKzt = calculateAtelierOrderPriceKzt(
           args.project.garmentType,
           args.fabric,
           args.project.details.printText.trim().length > 0,
           args.atelier,
         );
-        const deliveryKzt = subtotalKzt >= 50000 ? 0 : 2500;
+        const deliveryKzt = 0;
         const totalKzt = subtotalKzt + deliveryKzt;
         const order: OrderRecord = {
           id: generateId('ord'),
@@ -323,6 +417,8 @@ export const usePlatformStore = create<PlatformStoreState>()(
           deliveryNotes: args.deliveryNotes,
           atelierId: args.atelier.id,
           atelierName: args.atelier.name,
+          kaspiPhone: args.atelier.kaspiPhone || args.atelier.contactPhone,
+          kaspiQrDataUrl: args.atelier.kaspiQrDataUrl,
           customDesign: {
             projectId: args.project.id,
             title: args.project.title,
@@ -335,6 +431,7 @@ export const usePlatformStore = create<PlatformStoreState>()(
             fabricMaterialType: args.fabric.materialType,
             details: args.project.details,
             sizing: args.project.sizing,
+            referenceImageUrl: args.project.referenceImageUrl,
           },
           subtotalKzt,
           deliveryKzt,
@@ -353,7 +450,8 @@ export const usePlatformStore = create<PlatformStoreState>()(
           provider: args.paymentMethod,
           amountKzt: totalKzt,
           status: 'pending',
-          reference: `${args.paymentMethod.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`,
+          reference: `KASPI-${order.orderNumber}`,
+          kaspiRecipient: args.atelier.kaspiPhone || args.atelier.contactPhone,
           createdAt: now,
         };
         set((s) => ({
@@ -366,7 +464,15 @@ export const usePlatformStore = create<PlatformStoreState>()(
         return order;
       },
 
-      confirmDemoPayment: (orderId) =>
+      markKaspiTransferSent: (orderId) =>
+        set((s) => ({
+          orders: s.orders.map((o) =>
+            o.id === orderId ? { ...o, paymentStatus: 'pending_verification', updatedAt: new Date().toISOString() } : o,
+          ),
+          payments: s.payments.map((p) => (p.orderId === orderId ? { ...p, status: 'pending_verification' } : p)),
+        })),
+
+      verifyPaymentReceived: (orderId) =>
         set((s) => ({
           orders: s.orders.map((o) =>
             o.id === orderId ? { ...o, paymentStatus: 'paid', updatedAt: new Date().toISOString() } : o,
@@ -380,11 +486,25 @@ export const usePlatformStore = create<PlatformStoreState>()(
         const created: AtelierOrganization = {
           ...app,
           id: generateId('atelier'),
-          rating: 5.0,
+          reviews: [],
           completedOrders: 0,
           verificationStatus: 'pending',
         };
-        set((s) => ({ ateliers: [created, ...s.ateliers] }));
+        set((s) => ({
+          ateliers: [created, ...s.ateliers],
+          activeAtelierId: s.activeAtelierId || created.id,
+        }));
+        return created;
+      },
+
+      sellerPublishProduct: (product) => {
+        const created: ReadyProduct = {
+          ...product,
+          id: generateId('prod'),
+          reviews: [],
+          createdAt: new Date().toISOString(),
+        };
+        set((s) => ({ products: [created, ...s.products] }));
         return created;
       },
 
@@ -396,7 +516,10 @@ export const usePlatformStore = create<PlatformStoreState>()(
                   ...o,
                   atelierDecision: decision,
                   atelierRejectionReason: decision === 'rejected' ? reason : undefined,
-                  fulfillmentStatus: decision === 'accepted' && o.fulfillmentStatus === 'pending_confirmation' ? 'confirmed' : o.fulfillmentStatus,
+                  fulfillmentStatus:
+                    decision === 'accepted' && o.fulfillmentStatus === 'pending_confirmation'
+                      ? 'confirmed'
+                      : o.fulfillmentStatus,
                   updatedAt: new Date().toISOString(),
                 }
               : o,
@@ -430,6 +553,7 @@ export const usePlatformStore = create<PlatformStoreState>()(
             {
               ...product,
               id: generateId('prod'),
+              reviews: [],
               createdAt: new Date().toISOString(),
             },
             ...s.products,
@@ -469,31 +593,34 @@ export const usePlatformStore = create<PlatformStoreState>()(
             payments: s.payments.map((p) => (p.id === paymentId ? { ...p, status } : p)),
             orders: target
               ? s.orders.map((o) =>
-                  o.id === target.orderId ? { ...o, paymentStatus: status, updatedAt: new Date().toISOString() } : o,
+                  o.id === target.orderId
+                    ? { ...o, paymentStatus: status, updatedAt: new Date().toISOString() }
+                    : o,
                 )
               : s.orders,
           };
         }),
 
-      resetDemoData: () =>
+      resetAllData: () =>
         set({
           categories: BUY_CATEGORIES,
-          products: SEED_PRODUCTS,
+          products: [],
           fabrics: SEED_FABRICS,
-          ateliers: SEED_ATELIERS,
-          orders: SEED_ORDERS,
-          payments: SEED_PAYMENTS,
-          users: SEED_USERS,
+          ateliers: [],
+          orders: [],
+          payments: [],
+          users: [],
           cart: [],
-          favorites: ['prod-amethyst-hoodie', 'prod-ivory-coat'],
+          favorites: [],
           savedDesigns: [],
-          addresses: DEFAULT_ADDRESSES,
-          buyerProfile: DEFAULT_BUYER_PROFILE,
-          activeAtelierId: SEED_ATELIERS[0]!.id,
+          addresses: [],
+          buyerProfile: EMPTY_BUYER_PROFILE,
+          registeredUser: null,
+          activeAtelierId: '',
         }),
     }),
     {
-      name: 'sammi-platform-store-v1',
+      name: 'sammi-platform-store-v2',
     },
   ),
 );

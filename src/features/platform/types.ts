@@ -21,6 +21,14 @@ export interface ProductAnglePhoto {
   label: string;
 }
 
+export interface ReviewItem {
+  id: string;
+  author: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
 export interface ReadyProduct {
   id: string;
   title: string;
@@ -32,9 +40,15 @@ export interface ReadyProduct {
   manufacturerId: string;
   manufacturerName: string;
   manufacturerCity: string;
+  sellerPhone?: string;
+  kaspiPhone?: string;
+  kaspiQrDataUrl?: string;
+  instagramUrl?: string;
+  tiktokUrl?: string;
   sizes: StandardSize[];
   colors: { name: string; hex: string }[];
   photos: ProductAnglePhoto[];
+  reviews: ReviewItem[];
   popular: boolean;
   inStock: boolean;
   stockCount: number;
@@ -132,8 +146,8 @@ export interface CustomDesignProject {
   fabricId: string;
   details: CreateGarmentDetails;
   sizing: SizeSelection;
+  referenceImageUrl?: string | null;
   previewImageUrl?: string | null;
-  estimatedPriceKzt: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -162,7 +176,7 @@ export const ORDER_LIFECYCLE_STEPS: readonly {
 ];
 
 export type PaymentMethod = 'kaspi_qr' | 'kaspi_pay' | 'card' | 'invoice';
-export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'refunded';
+export type PaymentStatus = 'unpaid' | 'pending' | 'pending_verification' | 'paid' | 'refunded';
 
 export interface PaymentTransaction {
   id: string;
@@ -172,6 +186,7 @@ export interface PaymentTransaction {
   amountKzt: number;
   status: PaymentStatus;
   reference: string;
+  kaspiRecipient?: string;
   createdAt: string;
 }
 
@@ -186,6 +201,8 @@ export interface GuestCartItem {
   photo: string;
   manufacturerName: string;
   manufacturerId: string;
+  kaspiPhone?: string;
+  kaspiQrDataUrl?: string;
 }
 
 export interface DeliveryAddress {
@@ -211,6 +228,8 @@ export interface OrderRecord {
   deliveryNotes?: string;
   atelierId: string;
   atelierName: string;
+  kaspiPhone?: string;
+  kaspiQrDataUrl?: string;
   items?: {
     productId: string;
     title: string;
@@ -232,6 +251,7 @@ export interface OrderRecord {
     fabricMaterialType: FabricMaterialType;
     details: CreateGarmentDetails;
     sizing: SizeSelection;
+    referenceImageUrl?: string | null;
   };
   subtotalKzt: number;
   deliveryKzt: number;
@@ -255,11 +275,15 @@ export interface AtelierOrganization {
   specializations: CreateGarmentType[];
   turnaroundDays: string;
   baseTailoringKzt: number;
-  rating: number;
+  reviews: ReviewItem[];
   completedOrders: number;
   portfolio: { title: string; image: string; category: string }[];
   contactEmail: string;
   contactPhone: string;
+  kaspiPhone?: string;
+  kaspiQrDataUrl?: string;
+  instagramUrl?: string;
+  tiktokUrl?: string;
   verificationStatus: 'pending' | 'approved' | 'rejected';
   rejectionNote?: string;
 }
@@ -276,7 +300,21 @@ export interface PlatformUserSummary {
   createdAt: string;
 }
 
+export interface RegisteredCreateUser {
+  id: string;
+  contact: string;
+  nickname: string;
+  hasSeenSizePrompt: boolean;
+  createdAt: string;
+}
+
 export function formatKzt(amount: number): string {
   if (!Number.isFinite(amount)) return '0 ₸';
   return `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(Math.round(amount))} ₸`;
+}
+
+export function averageRating(reviews: ReviewItem[]): number | null {
+  if (reviews.length === 0) return null;
+  const sum = reviews.reduce((acc, r) => acc + r.rating, 0);
+  return Math.round((sum / reviews.length) * 10) / 10;
 }

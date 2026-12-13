@@ -16,6 +16,8 @@ export function SammiAccountPage() {
   const { user, signOut } = useAuth();
 
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
+  const registeredUser = usePlatformStore((s) => s.registeredUser);
+  const signOutCreateUser = usePlatformStore((s) => s.signOutCreateUser);
   const updateBuyerProfile = usePlatformStore((s) => s.updateBuyerProfile);
   const saveMeasurements = usePlatformStore((s) => s.saveMeasurements);
   const products = usePlatformStore((s) => s.products);
@@ -25,25 +27,22 @@ export function SammiAccountPage() {
   const deleteDesignProject = usePlatformStore((s) => s.deleteDesignProject);
   const fabrics = usePlatformStore((s) => s.fabrics);
   const orders = usePlatformStore((s) => s.orders);
-  const confirmDemoPayment = usePlatformStore((s) => s.confirmDemoPayment);
+  const markKaspiTransferSent = usePlatformStore((s) => s.markKaspiTransferSent);
   const addresses = usePlatformStore((s) => s.addresses);
   const addAddress = usePlatformStore((s) => s.addAddress);
   const removeAddress = usePlatformStore((s) => s.removeAddress);
 
-  // Profile form state
-  const [name, setName] = useState(buyerProfile.name);
+  const [name, setName] = useState(buyerProfile.name || registeredUser?.nickname || '');
   const [email, setEmail] = useState(user?.email ?? buyerProfile.email);
   const [phone, setPhone] = useState(buyerProfile.phone);
   const [city, setCity] = useState(buyerProfile.city);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Measurements form state
   const [stdSize, setStdSize] = useState<StandardSize>(buyerProfile.savedStandardSize);
   const [measures, setMeasures] = useState<CustomMeasurements>(buyerProfile.savedMeasurements);
 
-  // New address form
-  const [addrLabel, setAddrLabel] = useState('Офис');
-  const [addrCity, setAddrCity] = useState(buyerProfile.city);
+  const [addrLabel, setAddrLabel] = useState('Дом');
+  const [addrCity, setAddrCity] = useState(buyerProfile.city || 'Алматы');
   const [addrStreet, setAddrStreet] = useState('');
   const [addrPhone, setAddrPhone] = useState(buyerProfile.phone);
 
@@ -71,13 +70,13 @@ export function SammiAccountPage() {
     if (!addrStreet.trim()) return;
     addAddress({
       label: addrLabel.trim() || 'Адрес',
-      recipientName: buyerProfile.name,
-      phone: addrPhone.trim() || buyerProfile.phone,
+      recipientName: buyerProfile.name || registeredUser?.nickname || 'Получатель',
+      phone: addrPhone.trim() || buyerProfile.phone || '—',
       city: addrCity.trim() || 'Алматы',
       streetAddress: addrStreet.trim(),
     });
     setAddrStreet('');
-    setNotice('Новый адрес доставки добавлен.');
+    setNotice('Адрес доставки сохранён.');
   }
 
   return (
@@ -85,26 +84,34 @@ export function SammiAccountPage() {
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-gray-200 pb-6">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">Личный кабинет покупателя</p>
-          <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">{buyerProfile.name}</h1>
-          <p className="mt-1 text-sm text-gray-600">{user?.email ?? buyerProfile.email} · {buyerProfile.city}</p>
+          <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">
+            {registeredUser?.nickname || buyerProfile.name || 'Ваш профиль'}
+          </h1>
+          <p className="mt-1 text-sm text-gray-600">
+            {registeredUser?.contact || user?.email || buyerProfile.email || 'Профиль не заполнен'}
+          </p>
         </div>
         <div className="flex flex-wrap gap-3">
           <Link to="/create" className="bg-brand-500 px-5 py-2.5 text-sm font-semibold text-paper hover:bg-brand-600">
-            Новый дизайн (CREATE)
+            Открыть CREATE
           </Link>
-          {isSupabaseConfigured && user ? (
+          {registeredUser ? (
             <button
               type="button"
-              onClick={() => void signOut()}
+              onClick={() => signOutCreateUser()}
               className="border border-gray-300 px-4 py-2.5 text-sm hover:border-ink"
             >
+              Выйти из профиля CREATE
+            </button>
+          ) : null}
+          {isSupabaseConfigured && user ? (
+            <button type="button" onClick={() => void signOut()} className="border border-gray-300 px-4 py-2.5 text-sm">
               Выйти
             </button>
           ) : null}
         </div>
       </div>
 
-      {/* Tabs */}
       <nav aria-label="Разделы личного кабинета" className="mt-6 flex flex-wrap gap-2 border-b border-gray-200 pb-4">
         {[
           { id: 'orders', label: `Заказы (${orders.length})` },
@@ -118,7 +125,7 @@ export function SammiAccountPage() {
             key={t.id}
             type="button"
             onClick={() => setTab(t.id as AccountTab)}
-            className={`border px-4 py-2.5 text-sm font-medium transition-colors ${
+            className={`border px-4 py-2.5 text-sm font-medium ${
               activeTab === t.id ? 'border-brand-500 bg-brand-50 text-brand-600' : 'border-gray-200 bg-paper hover:border-ink'
             }`}
           >
@@ -134,7 +141,7 @@ export function SammiAccountPage() {
         <section className="mt-6 space-y-5">
           {orders.length === 0 ? (
             <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
-              Заказов пока нет. Оформите готовое изделие в BUY или создайте свой дизайн в CREATE.
+              У вас пока нет заказов. Создайте изделие в CREATE или выберите готовый товар в BUY.
             </div>
           ) : (
             orders.map((order) => (
@@ -151,7 +158,7 @@ export function SammiAccountPage() {
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-gray-600">
-                      Ателье / продавец: <strong>{order.atelierName}</strong> · Доставка: {order.deliveryCity}, {order.deliveryAddress}
+                      Исполнитель: <strong>{order.atelierName}</strong> · {order.deliveryCity}
                     </p>
                   </div>
                   <div className="text-right">
@@ -160,27 +167,15 @@ export function SammiAccountPage() {
                   </div>
                 </div>
 
-                {order.customDesign ? (
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-milk p-3.5 text-xs">
-                    <div>
-                      <p className="font-semibold text-ink">{order.customDesign.title}</p>
-                      <p className="text-gray-600">
-                        Ткань: {order.customDesign.fabricName} ({order.customDesign.fabricShade}) · {order.customDesign.fabricComposition}
-                      </p>
-                    </div>
-                    <span className="h-6 w-6 rounded-full border border-gray-300" style={{ backgroundColor: order.customDesign.fabricHex }} />
-                  </div>
-                ) : null}
-
                 <OrderTimeline status={order.fulfillmentStatus} />
 
-                {order.paymentStatus !== 'paid' ? (
+                {order.paymentStatus === 'pending' ? (
                   <button
                     type="button"
-                    onClick={() => confirmDemoPayment(order.id)}
+                    onClick={() => markKaspiTransferSent(order.id)}
                     className="bg-brand-500 px-4 py-2 text-xs font-semibold text-paper hover:bg-brand-600"
                   >
-                    Оплатить через Kaspi ({formatKzt(order.totalKzt)})
+                    Я оплатил(а) через Kaspi — отправить на проверку
                   </button>
                 ) : null}
               </article>
@@ -189,14 +184,14 @@ export function SammiAccountPage() {
         </section>
       ) : null}
 
-      {/* SAVED DESIGNS */}
+      {/* SAVED DESIGNS (NO FAKE PRICE ESTIMATES) */}
       {activeTab === 'designs' ? (
         <section className="mt-6">
           {savedDesigns.length === 0 ? (
             <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
-              <p>У вас пока нет сохранённых дизайнов.</p>
+              <p>Сохранённых дизайнов пока нет.</p>
               <Link to="/create" className="mt-4 inline-block bg-brand-500 px-5 py-2.5 text-sm font-semibold text-paper">
-                Создать первый дизайн →
+                Открыть CREATE →
               </Link>
             </div>
           ) : (
@@ -216,17 +211,11 @@ export function SammiAccountPage() {
                       <p className="text-xs text-gray-600">
                         Размер: {d.sizing.mode === 'standard' ? d.sizing.standardSize : d.sizing.mode === 'custom' ? 'Индивидуальные мерки' : 'Не указан'}
                       </p>
-                      <p className="pt-1 text-sm font-semibold">{formatKzt(d.estimatedPriceKzt)}</p>
+                      <p className="text-[11px] text-gray-600">Стоимость рассчитывается при выборе ателье</p>
                     </div>
                     <div className="mt-4 flex gap-2 border-t border-gray-100 pt-3">
-                      <Link to="/create" className="flex-1 bg-ink py-2 text-center text-xs font-medium text-paper hover:bg-brand-500">
-                        Доработать
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => deleteDesignProject(d.id)}
-                        className="border border-gray-200 px-3 py-2 text-xs text-gray-600 hover:border-danger hover:text-danger"
-                      >
+                      <Link to="/create" className="flex-1 bg-ink py-2 text-center text-xs font-medium text-paper">Открыть в CREATE</Link>
+                      <button type="button" onClick={() => deleteDesignProject(d.id)} className="border border-gray-200 px-3 py-2 text-xs text-danger">
                         Удалить
                       </button>
                     </div>
@@ -243,7 +232,7 @@ export function SammiAccountPage() {
         <section className="mt-6">
           {favoriteProducts.length === 0 ? (
             <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
-              В избранном пока пусто. <Link to="/buy" className="text-brand-600 underline">Перейти в каталог BUY</Link>
+              Избранных товаров пока нет.
             </div>
           ) : (
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -255,11 +244,9 @@ export function SammiAccountPage() {
                   <div className="space-y-2 p-4">
                     <h2 className="text-sm font-medium">{p.title}</h2>
                     <p className="text-sm font-semibold">{formatKzt(p.priceKzt)}</p>
-                    <div className="flex gap-2 pt-1">
+                    <div className="flex gap-2">
                       <Link to={`/buy/product/${p.id}`} className="flex-1 bg-ink py-2 text-center text-xs text-paper">Купить</Link>
-                      <button type="button" onClick={() => toggleFavorite(p.id)} className="border border-gray-200 px-3 py-2 text-xs text-gray-600">
-                        Убрать
-                      </button>
+                      <button type="button" onClick={() => toggleFavorite(p.id)} className="border border-gray-200 px-3 py-2 text-xs">Убрать</button>
                     </div>
                   </div>
                 </article>
@@ -269,27 +256,21 @@ export function SammiAccountPage() {
         </section>
       ) : null}
 
-      {/* SIZES & MEASUREMENTS */}
+      {/* SIZES */}
       {activeTab === 'sizes' ? (
         <form onSubmit={handleSaveMeasures} className="mt-6 max-w-2xl space-y-6 border border-gray-200 bg-paper p-6">
-          <div>
-            <h2 className="font-display text-2xl font-bold">Сохранённые размеры и мерки</h2>
-            <p className="mt-1 text-sm text-gray-600">Эти параметры автоматически подставляются в AI-конструкторе CREATE.</p>
-          </div>
-          <div>
-            <p className="mb-2 text-sm font-medium">Стандартный размер</p>
-            <div className="grid grid-cols-6 gap-2">
-              {STANDARD_SIZES.map((sz) => (
-                <button
-                  key={sz}
-                  type="button"
-                  onClick={() => setStdSize(sz)}
-                  className={`border py-2.5 text-sm font-semibold ${stdSize === sz ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
-                >
-                  {sz}
-                </button>
-              ))}
-            </div>
+          <h2 className="font-display text-2xl font-bold">Сохранённые размеры и мерки</h2>
+          <div className="grid grid-cols-6 gap-2">
+            {STANDARD_SIZES.map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                onClick={() => setStdSize(sz)}
+                className={`border py-2.5 text-sm font-semibold ${stdSize === sz ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
+              >
+                {sz}
+              </button>
+            ))}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {[
@@ -300,7 +281,7 @@ export function SammiAccountPage() {
               { key: 'shoulderWidthCm', label: 'Ширина плеч (см)' },
               { key: 'sleeveLengthCm', label: 'Длина рукава (см)' },
               { key: 'garmentLengthCm', label: 'Длина изделия (см)' },
-              { key: 'inseamCm', label: 'Длина ноги / шов (см)' },
+              { key: 'inseamCm', label: 'Длина ноги (см)' },
             ].map((f) => (
               <label key={f.key} className="space-y-1 text-sm">
                 <span className="font-medium">{f.label}</span>
@@ -316,7 +297,7 @@ export function SammiAccountPage() {
               </label>
             ))}
           </div>
-          <button type="submit" className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600">
+          <button type="submit" className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper">
             Сохранить размеры
           </button>
         </form>
@@ -326,40 +307,28 @@ export function SammiAccountPage() {
       {activeTab === 'addresses' ? (
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <div className="space-y-3">
-            {addresses.map((a) => (
-              <div key={a.id} className="flex items-start justify-between gap-4 border border-gray-200 bg-paper p-5 text-sm">
-                <div>
-                  <p className="font-semibold">{a.label}</p>
-                  <p className="mt-1 text-gray-800">{a.city}, {a.streetAddress}</p>
-                  <p className="text-xs text-gray-600">{a.recipientName} · {a.phone}</p>
+            {addresses.length === 0 ? (
+              <div className="border border-gray-200 bg-paper p-6 text-sm text-gray-600">Сохранённых адресов пока нет.</div>
+            ) : (
+              addresses.map((a) => (
+                <div key={a.id} className="flex items-start justify-between gap-4 border border-gray-200 bg-paper p-5 text-sm">
+                  <div>
+                    <p className="font-semibold">{a.label}</p>
+                    <p className="mt-1">{a.city}, {a.streetAddress}</p>
+                    <p className="text-xs text-gray-600">{a.phone}</p>
+                  </div>
+                  <button type="button" onClick={() => removeAddress(a.id)} className="text-xs text-danger underline">Удалить</button>
                 </div>
-                <button type="button" onClick={() => removeAddress(a.id)} className="text-xs text-gray-600 underline hover:text-danger">
-                  Удалить
-                </button>
-              </div>
-            ))}
+              ))
+            )}
           </div>
           <form onSubmit={handleAddAddress} className="space-y-4 border border-gray-200 bg-paper p-6 text-sm">
-            <h2 className="font-display text-2xl font-bold">Добавить адрес доставки</h2>
-            <div>
-              <label htmlFor="ad-lbl" className="block font-medium">Название (Дом / Офис)</label>
-              <input id="ad-lbl" value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
-            </div>
-            <div>
-              <label htmlFor="ad-city" className="block font-medium">Город</label>
-              <input id="ad-city" autoComplete="address-level2" value={addrCity} onChange={(e) => setAddrCity(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
-            </div>
-            <div>
-              <label htmlFor="ad-str" className="block font-medium">Улица, дом, квартира</label>
-              <textarea id="ad-str" rows={2} autoComplete="street-address" required value={addrStreet} onChange={(e) => setAddrStreet(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
-            </div>
-            <div>
-              <label htmlFor="ad-tel" className="block font-medium">Телефон получателя</label>
-              <input id="ad-tel" type="tel" autoComplete="tel" value={addrPhone} onChange={(e) => setAddrPhone(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
-            </div>
-            <button type="submit" className="bg-ink px-6 py-3 text-sm font-medium text-paper hover:bg-brand-500">
-              Сохранить адрес
-            </button>
+            <h2 className="font-display text-2xl font-bold">Добавить адрес</h2>
+            <input value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} placeholder="Дом / Офис" className="w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
+            <input autoComplete="address-level2" value={addrCity} onChange={(e) => setAddrCity(e.target.value)} placeholder="Город" className="w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
+            <textarea rows={2} required autoComplete="street-address" value={addrStreet} onChange={(e) => setAddrStreet(e.target.value)} placeholder="Улица, дом, квартира" className="w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
+            <input type="tel" autoComplete="tel" value={addrPhone} onChange={(e) => setAddrPhone(e.target.value)} placeholder="Телефон" className="w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
+            <button type="submit" className="bg-ink px-6 py-3 text-sm font-medium text-paper">Сохранить адрес</button>
           </form>
         </div>
       ) : null}
@@ -368,25 +337,11 @@ export function SammiAccountPage() {
       {activeTab === 'profile' ? (
         <form onSubmit={handleSaveProfile} className="mt-6 max-w-xl space-y-4 border border-gray-200 bg-paper p-6 text-sm">
           <h2 className="font-display text-2xl font-bold">Личные данные</h2>
-          <div>
-            <label htmlFor="pr-name" className="block font-medium">Имя и фамилия</label>
-            <input id="pr-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
-          </div>
-          <div>
-            <label htmlFor="pr-email" className="block font-medium">Email</label>
-            <input id="pr-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
-          </div>
-          <div>
-            <label htmlFor="pr-phone" className="block font-medium">Телефон</label>
-            <input id="pr-phone" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
-          </div>
-          <div>
-            <label htmlFor="pr-city" className="block font-medium">Город</label>
-            <input id="pr-city" autoComplete="address-level2" value={city} onChange={(e) => setCity(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
-          </div>
-          <button type="submit" className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600">
-            Сохранить изменения
-          </button>
+          <input autoComplete="name" placeholder="Имя" value={name} onChange={(e) => setName(e.target.value)} className="w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
+          <input type="email" autoComplete="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
+          <input type="tel" autoComplete="tel" placeholder="Телефон" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
+          <input autoComplete="address-level2" placeholder="Город" value={city} onChange={(e) => setCity(e.target.value)} className="w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
+          <button type="submit" className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper">Сохранить</button>
         </form>
       ) : null}
     </main>
