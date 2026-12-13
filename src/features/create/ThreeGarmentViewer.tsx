@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { CreateGarmentDetails, CreateGarmentType, FabricItem } from '@/features/platform/types';
+import { GarmentModelPreview, type PreviewAngle } from './GarmentModelPreview';
 
 export type ViewDirectionIndex = 0 | 1 | 2 | 3; // 0: Front, 1: Right, 2: Back, 3: Left
 
@@ -420,11 +421,11 @@ export function ThreeGarmentViewer({
   const targetRotRef = useRef<number>(0);
   const currentRotRef = useRef<number>(0);
   const [webglFailed, setWebglFailed] = useState(false);
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
 
   // Rotate +90° clockwise smoothly whenever directionIndex advances
   useEffect(() => {
     const desired = -(directionIndex * (Math.PI / 2));
-    // Always step smoothly clockwise by adjusting target relative to current angle
     let next = desired;
     while (next > currentRotRef.current + 0.01) {
       next -= Math.PI * 2;
@@ -432,14 +433,15 @@ export function ThreeGarmentViewer({
     targetRotRef.current = next;
   }, [directionIndex]);
 
-  // Mount Three.js scene once
+  // Mount Three.js scene whenever 3D mode is active
   useEffect(() => {
+    if (viewMode !== '3d' || webglFailed) return;
     const host = containerRef.current;
     if (!host) return;
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' });
     } catch {
       setWebglFailed(true);
       return;
@@ -449,8 +451,18 @@ export function ThreeGarmentViewer({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
+    // CRITICAL FOR MOBILE (2x/3x DPR iPhones): always constrain CSS size to 100% of container
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglFailed(true);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
 
     const scene = new THREE.Scene();
 
@@ -519,11 +531,12 @@ export function ThreeGarmentViewer({
     return () => {
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.dispose();
       pivotRef.current = null;
       garmentHolderRef.current = null;
     };
-  }, []);
+  }, [viewMode, webglFailed]);
 
   // Rebuild only the garment mesh whenever garmentType, fabric, or details change
   useEffect(() => {
@@ -548,28 +561,69 @@ export function ThreeGarmentViewer({
       });
       texture.dispose();
     };
-  }, [garmentType, fabric, details]);
+  }, [garmentType, fabric, details, viewMode, webglFailed]);
+
+  const fallbackAngle: PreviewAngle =
+    directionIndex === 0 ? 'front' : directionIndex === 2 ? 'back' : 'side';
+  const use2d = webglFailed || viewMode === '2d';
 
   return (
-    <div className="relative flex h-full min-h-[420px] flex-col items-center justify-between overflow-hidden border border-gray-200 bg-gradient-to-b from-[#FAF9F6] via-[#F6F5F1] to-[#ECEAE4]">
-      {/* Current view angle indicator */}
-      <div className="pointer-events-none absolute left-4 top-4 z-10 flex flex-wrap items-center gap-2">
-        <span className="border border-gray-200 bg-paper/95 px-3 py-1 text-xs font-semibold text-ink">
-          {DIRECTION_LABELS[directionIndex]}
-        </span>
-        <span className="inline-flex items-center gap-1.5 border border-gray-200 bg-paper/95 px-2.5 py-1 text-xs text-gray-800">
-          <span
-            className="h-2.5 w-2.5 rounded-full border border-gray-300"
-            style={{ backgroundColor: fabric.hex }}
-          />
-          {fabric.name}
-        </span>
+    <div className="relative flex h-full min-h-[380px] flex-col items-center justify-between overflow-hidden border border-gray-200 bg-gradient-to-b from-[#FAF9F6] via-[#F6F5F1] to-[#ECEAE4]">
+      {/* Current view angle indicator & 3D/2D switch */}
+      <div className="absolute left-3 right-3 top-3 z-10 flex flex-wrap items-center justify-between gap-2">
+        <div className="pointer-events-none flex flex-wrap items-center gap-1.5">
+          <span className="border border-gray-200 bg-paper/95 px-2.5 py-1 text-xs font-semibold text-ink">
+            {DIRECTION_LABELS[directionIndex]}
+          </span>
+          <span className="inline-flex items-center gap-1.5 border border-gray-200 bg-paper/95 px-2.5 py-1 text-xs text-gray-800">
+            <span
+              className="h-2.5 w-2.5 rounded-full border border-gray-300"
+              style={{ backgroundColor: fabric.hex }}
+            />
+            {fabric.name}
+          </span>
+        </div>
+
+        {!webglFailed ? (
+          <div className="flex border border-gray-200 bg-paper/95 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setViewMode('3d')}
+              className={`px-2.5 py-1 ${viewMode === '3d' ? 'bg-ink text-paper' : 'text-gray-600'}`}
+            >
+              3D
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('2d')}
+              className={`px-2.5 py-1 ${viewMode === '2d' ? 'bg-ink text-paper' : 'text-gray-600'}`}
+            >
+              2D
+            </button>
+          </div>
+        ) : null}
       </div>
 
-      {webglFailed ? (
-        <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-sm text-gray-600">
-          <p className="font-medium text-ink">3D WebGL недоступен в этом браузере.</p>
-          <p className="mt-1 text-xs">Откройте страницу в браузере с поддержкой WebGL для плавного вращения 3D-модели.</p>
+      {use2d ? (
+        <div
+          onClick={onRotateClockwise}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onRotateClockwise();
+            }
+          }}
+          style={{ touchAction: 'manipulation' }}
+          className="w-full cursor-pointer pt-10"
+        >
+          <GarmentModelPreview
+            garmentType={garmentType}
+            fabric={fabric}
+            details={details}
+            angle={fallbackAngle}
+          />
         </div>
       ) : (
         <div
@@ -583,8 +637,9 @@ export function ThreeGarmentViewer({
               onRotateClockwise();
             }
           }}
+          style={{ touchAction: 'manipulation' }}
           aria-label="Нажмите на модель, чтобы плавно повернуть её на 90° по часовой стрелке"
-          className="h-[440px] w-full cursor-pointer sm:h-[500px]"
+          className="h-[380px] w-full cursor-pointer sm:h-[480px]"
         />
       )}
 
