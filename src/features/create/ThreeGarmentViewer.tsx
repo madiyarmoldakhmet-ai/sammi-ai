@@ -606,6 +606,7 @@ export function ThreeGarmentViewer({
 
       {use2d ? (
         <div
+          key="view-2d"
           onClick={onRotateClockwise}
           role="button"
           tabIndex={0}
@@ -627,6 +628,7 @@ export function ThreeGarmentViewer({
         </div>
       ) : (
         <div
+          key="view-3d"
           ref={containerRef}
           onClick={onRotateClockwise}
           role="button"
