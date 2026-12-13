@@ -16,7 +16,13 @@ import {
   type StandardSize,
 } from '@/features/platform/types';
 import { Notice } from '@/shared/ui/ui';
-import { fetchGeminiStatus, sendGeminiCreateChat, type GeminiStatus } from './createAiClient';
+import {
+  fetchGeminiStatus,
+  getSavedBrowserGeminiKey,
+  sendGeminiCreateChat,
+  setSavedBrowserGeminiKey,
+  type GeminiStatus,
+} from './createAiClient';
 import { ThreeGarmentViewer, type ViewDirectionIndex } from './ThreeGarmentViewer';
 import { DEFAULT_GARMENT_DETAILS, interpretDesignPrompt, pickMatchingFabric } from './promptParser';
 
@@ -155,6 +161,8 @@ export function CreateWizardPage() {
   const [pendingPhotoUrl, setPendingPhotoUrl] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<GeminiStatus | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
+  const [showKeyInput, setShowKeyInput] = useState(false);
+  const [geminiKeyInput, setGeminiKeyInput] = useState(() => getSavedBrowserGeminiKey());
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -351,16 +359,19 @@ export function CreateWizardPage() {
     if (aiStatus?.configured) {
       setAiBusy(true);
       try {
-        const res = await sendGeminiCreateChat({
-          message: text,
-          imageDataUrl: attached,
-          currentGarment: garmentType,
-          currentFabricName: selectedFabric.name,
-          history: nextHistory.slice(-6).map((m) => ({
-            role: m.sender === 'user' ? 'user' : 'assistant',
-            text: m.text,
-          })),
-        });
+        const res = await sendGeminiCreateChat(
+          {
+            message: text,
+            imageDataUrl: attached,
+            currentGarment: garmentType,
+            currentFabricName: selectedFabric.name,
+            history: nextHistory.slice(-6).map((m) => ({
+              role: m.sender === 'user' ? 'user' : 'assistant',
+              text: m.text,
+            })),
+          },
+          aiStatus.mode,
+        );
 
         const nextGarment = res.garmentType ?? garmentType;
         if (res.garmentType && res.garmentType !== garmentType) {
@@ -1133,12 +1144,46 @@ export function CreateWizardPage() {
       <section aria-label="Диалог с AI и загрузка фото" className="mt-4 border border-gray-200 bg-paper">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-2.5 text-xs">
           <span className="font-semibold text-ink">AI-чат дизайна и референсы</span>
-          <span className={aiStatus?.configured ? 'font-medium text-emerald-700' : 'text-gray-600'}>
-            {aiStatus?.configured
-              ? `● Gemini AI подключён (${aiStatus.model} · текст + анализ фото)`
-              : 'Локальный разбор описания и цвета фото · Серверный Gemini API не подключён'}
-          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className={aiStatus?.configured ? 'font-medium text-emerald-700' : 'text-gray-600'}>
+              {aiStatus?.configured
+                ? `● Gemini AI подключён (${aiStatus.model} · текст + фото)`
+                : 'Gemini AI не подключён'}
+            </span>
+            {aiStatus?.mode !== 'server' ? (
+              <button
+                type="button"
+                onClick={() => setShowKeyInput((v) => !v)}
+                className="border border-brand-500/40 bg-brand-50 px-2.5 py-1 text-[11px] font-semibold text-brand-600 hover:bg-brand-100"
+              >
+                {aiStatus?.configured ? 'Изменить ключ Gemini' : 'Подключить Gemini API'}
+              </button>
+            ) : null}
+          </div>
         </div>
+
+        {showKeyInput ? (
+          <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 bg-milk px-4 py-2.5 text-xs">
+            <input
+              type="password"
+              value={geminiKeyInput}
+              onChange={(e) => setGeminiKeyInput(e.target.value)}
+              placeholder="Вставьте бесплатный GEMINI_API_KEY из aistudio.google.com"
+              className="min-w-[220px] flex-1 border border-gray-200 bg-paper px-3 py-1.5 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setSavedBrowserGeminiKey(geminiKeyInput);
+                setShowKeyInput(false);
+                void fetchGeminiStatus().then(setAiStatus);
+              }}
+              className="bg-ink px-3 py-1.5 font-semibold text-paper hover:bg-brand-500"
+            >
+              Сохранить в браузере
+            </button>
+          </div>
+        ) : null}
 
         {/* Conversation history */}
         <div className="max-h-48 space-y-2.5 overflow-y-auto px-4 py-3 text-sm">
