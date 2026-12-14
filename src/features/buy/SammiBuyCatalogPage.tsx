@@ -109,7 +109,12 @@ export function SammiBuyCatalogPage() {
       tiktokUrl: tiktokUrl.trim() || undefined,
       sizes: sizes.length > 0 ? sizes : ['M'],
       colors: [{ name: 'Как на фото', hex: '#18181B' }],
-      photos: [{ url: photoDataUrl || '/images/garment-hoodie.jpg', label: 'Основное фото' }],
+      photos: [
+        {
+          url: photoDataUrl || categories.find((c) => c.slug === category)?.image || '/images/garment-coat.jpg',
+          label: 'Основное фото',
+        },
+      ],
       popular: false,
       inStock: true,
       stockCount: 10,

@@ -9,6 +9,7 @@ interface Props {
   angle: PreviewAngle;
   aiGeneratedImageUrl?: string | null;
   showAiRender?: boolean;
+  hideBadges?: boolean;
 }
 
 const REFERENCE_MODEL_BY_GARMENT: Record<CreateGarmentType, string> = {
@@ -49,6 +50,7 @@ export function GarmentModelPreview({
   angle,
   aiGeneratedImageUrl,
   showAiRender = false,
+  hideBadges = false,
 }: Props) {
   if (showAiRender && aiGeneratedImageUrl) {
     return (
@@ -115,18 +117,20 @@ export function GarmentModelPreview({
       </div>
 
       {/* Angle & fabric pill */}
-      <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2">
-        <span className="bg-paper/95 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink border border-gray-200">
-          {angle === 'front' ? 'Спереди' : angle === 'back' ? 'Сзади' : 'Сбоку'}
-        </span>
-        <span className="inline-flex items-center gap-1.5 bg-paper/95 px-2.5 py-1 text-[11px] font-medium text-gray-800 border border-gray-200">
-          <span
-            className="h-2.5 w-2.5 rounded-full border border-gray-300"
-            style={{ backgroundColor: fabric.hex }}
-          />
-          {fabric.materialType} · {fabric.shadeName}
-        </span>
-      </div>
+      {!hideBadges ? (
+        <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2">
+          <span className="bg-paper/95 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink border border-gray-200">
+            {angle === 'front' ? 'Спереди' : angle === 'back' ? 'Сзади' : 'Сбоку'}
+          </span>
+          <span className="inline-flex items-center gap-1.5 bg-paper/95 px-2.5 py-1 text-[11px] font-medium text-gray-800 border border-gray-200">
+            <span
+              className="h-2.5 w-2.5 rounded-full border border-gray-300"
+              style={{ backgroundColor: fabric.hex }}
+            />
+            {fabric.materialType} · {fabric.shadeName}
+          </span>
+        </div>
+      ) : null}
 
       <svg
         viewBox="0 0 300 440"

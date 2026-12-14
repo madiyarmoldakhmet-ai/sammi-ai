@@ -93,7 +93,17 @@ export function SammiProductPage() {
               <span className="font-semibold uppercase tracking-[0.14em] text-brand-500">
                 {product.manufacturerName} · {product.manufacturerCity}
               </span>
-              <span>{avg ? `★ ${avg} (${product.reviews.length} отзывов)` : 'Пока нет отзывов'}</span>
+              <span>
+                {avg
+                  ? `★ ${avg} (${product.reviews.length} ${
+                      product.reviews.length % 10 === 1 && product.reviews.length % 100 !== 11
+                        ? 'отзыв'
+                        : product.reviews.length % 10 >= 2 && product.reviews.length % 10 <= 4 && (product.reviews.length % 100 < 10 || product.reviews.length % 100 >= 20)
+                          ? 'отзыва'
+                          : 'отзывов'
+                    })`
+                  : 'Пока нет отзывов'}
+              </span>
             </div>
             <h1 className="font-display text-4xl font-bold leading-tight">{product.title}</h1>
             <p className="text-2xl font-bold text-ink">{formatKzt(product.priceKzt)}</p>

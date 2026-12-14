@@ -378,18 +378,18 @@ function buildTailoredGarmentGroup(
     body.castShadow = true;
     group.add(body);
 
-    // Sculpted shoulder pads / drape
-    const shoulder = new THREE.Mesh(new THREE.CapsuleGeometry(0.056 * fitScale, 0.34 * fitScale, 12, 24), fabricMat);
+    // Sculpted shoulder pads / drape connecting torso seamlessly to sleeves
+    const shoulder = new THREE.Mesh(new THREE.CapsuleGeometry(0.068 * fitScale, 0.36 * fitScale, 12, 24), fabricMat);
     shoulder.rotation.z = Math.PI / 2;
-    shoulder.position.set(0, 1.345, 0);
-    shoulder.scale.set(1, 0.92, 0.74);
+    shoulder.position.set(0, 1.355, 0);
+    shoulder.scale.set(1, 0.94, 0.78);
     group.add(shoulder);
 
-    // Tailored sleeves
+    // Tailored sleeves snug against shoulder deltoid
     if (details.sleeves !== 'sleeveless') {
       const isShort = details.sleeves === 'short';
-      const sleeveLen = isShort ? 0.24 : 0.55;
-      const sleeveTopR = (details.fit === 'oversized' || details.sleeves === 'dropped' ? 0.074 : 0.058) * fitScale;
+      const sleeveLen = isShort ? 0.25 : 0.56;
+      const sleeveTopR = (details.fit === 'oversized' || details.sleeves === 'dropped' ? 0.076 : 0.062) * fitScale;
       const sleeveBotR = sleeveTopR * (details.cuffs === 'ribbed' ? 0.68 : 0.82);
 
       for (const side of [-1, 1]) {
@@ -397,8 +397,8 @@ function buildTailoredGarmentGroup(
           new THREE.CylinderGeometry(sleeveTopR, sleeveBotR, sleeveLen, 26),
           fabricMat,
         );
-        const yPos = isShort ? 1.22 : 1.065;
-        const xPos = side * (0.228 * fitScale + (isShort ? 0.005 : 0.028));
+        const yPos = isShort ? 1.235 : 1.085;
+        const xPos = side * (0.205 * fitScale + (isShort ? 0.006 : 0.022));
         sleeve.position.set(xPos, yPos, 0.008);
         sleeve.rotation.z = side * 0.105;
         sleeve.castShadow = true;
@@ -652,12 +652,13 @@ export function ThreeGarmentViewer({
 
   return (
     <div className="relative flex h-full min-h-[380px] flex-col items-center justify-between overflow-hidden border border-gray-200 bg-gradient-to-b from-[#FAF9F6] via-[#F6F5F1] to-[#ECEAE4]">
-      <div className="absolute left-3 right-3 top-3 z-10 flex flex-wrap items-center justify-between gap-2">
-        <div className="pointer-events-none flex flex-wrap items-center gap-1.5">
-          <span className="border border-gray-200 bg-paper/95 px-2.5 py-1 text-xs font-semibold text-ink">
+      {/* Dedicated non-overlapping top header bar for angle, fabric, and 3D/2D toggle */}
+      <div className="z-10 flex w-full flex-wrap items-center justify-between gap-2 border-b border-gray-200/70 bg-paper/90 px-3 py-2 backdrop-blur-sm">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="border border-gray-200 bg-milk px-2.5 py-1 text-xs font-semibold text-ink">
             {DIRECTION_LABELS[directionIndex]}
           </span>
-          <span className="inline-flex items-center gap-1.5 border border-gray-200 bg-paper/95 px-2.5 py-1 text-xs text-gray-800">
+          <span className="inline-flex items-center gap-1.5 border border-gray-200 bg-milk px-2.5 py-1 text-xs text-gray-800">
             <span
               className="h-2.5 w-2.5 rounded-full border border-gray-300"
               style={{ backgroundColor: fabric.hex }}
@@ -667,7 +668,7 @@ export function ThreeGarmentViewer({
         </div>
 
         {!webglFailed ? (
-          <div className="flex border border-gray-200 bg-paper/95 text-[11px] font-semibold">
+          <div className="flex border border-gray-200 bg-milk text-[11px] font-semibold">
             <button
               type="button"
               onClick={() => setViewMode('3d')}
@@ -699,13 +700,14 @@ export function ThreeGarmentViewer({
             }
           }}
           style={{ touchAction: 'manipulation' }}
-          className="w-full cursor-pointer pt-10"
+          className="w-full cursor-pointer"
         >
           <GarmentModelPreview
             garmentType={garmentType}
             fabric={fabric}
             details={details}
             angle={fallbackAngle}
+            hideBadges
           />
         </div>
       ) : (

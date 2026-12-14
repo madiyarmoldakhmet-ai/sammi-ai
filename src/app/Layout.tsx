@@ -32,12 +32,12 @@ export function Layout() {
   return (
     <div className="flex min-h-dvh flex-col bg-milk text-ink">
       <header className="sticky top-0 z-40 border-b border-gray-200/80 bg-milk/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-          <Link to="/" className="group flex shrink-0 items-center gap-2.5">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 sm:py-4 lg:px-8">
+          <Link to="/" className="group flex shrink-0 items-center gap-2">
             <span className="flex h-7 w-7 items-center justify-center bg-ink text-xs font-semibold tracking-widest text-paper transition-colors group-hover:bg-brand-500">
               S
             </span>
-            <span className="font-display text-2xl font-bold tracking-[0.14em] text-ink">
+            <span className="font-display text-xl font-bold tracking-[0.12em] text-ink sm:text-2xl sm:tracking-[0.14em]">
               SAMMI
             </span>
             <span className="hidden text-[11px] font-medium uppercase tracking-[0.2em] text-gray-600 sm:inline">
@@ -65,7 +65,7 @@ export function Layout() {
             ))}
           </nav>
 
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-4">
             <Link
               to="/account?tab=favorites"
               aria-label={`Избранное (${favoritesCount})`}
@@ -81,11 +81,11 @@ export function Layout() {
 
             <Link
               to="/cart"
-              className="inline-flex items-center gap-2 border border-gray-200 bg-paper px-3.5 py-2 text-sm font-medium transition-colors hover:border-ink"
+              className="inline-flex items-center gap-1.5 border border-gray-200 bg-paper px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-ink sm:gap-2 sm:px-3.5 sm:py-2 sm:text-sm"
             >
               <span>Корзина</span>
               <span
-                className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold ${
+                className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold sm:text-xs ${
                   cartCount > 0 ? 'bg-brand-500 text-paper' : 'bg-gray-100 text-gray-600'
                 }`}
               >
@@ -105,7 +105,7 @@ export function Layout() {
               aria-expanded={menuOpen}
               aria-controls={menuId}
               onClick={() => setMenuOpen((v) => !v)}
-              className="inline-flex items-center gap-2 border border-gray-200 bg-paper px-3 py-2 text-sm font-medium md:hidden"
+              className="inline-flex items-center gap-1.5 border border-gray-200 bg-paper px-2.5 py-1.5 text-xs font-medium md:hidden"
             >
               <span aria-hidden="true">{menuOpen ? '✕' : '☰'}</span>
               <span>Меню</span>

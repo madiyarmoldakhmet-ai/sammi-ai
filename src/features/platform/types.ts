@@ -167,7 +167,7 @@ export const ORDER_LIFECYCLE_STEPS: readonly {
   shortLabel: string;
 }[] = [
   { key: 'pending_confirmation', label: 'Ожидает подтверждения', shortLabel: 'Ожидает' },
-  { key: 'confirmed', label: 'Подтверждён', shortLabel: 'Подтверждён' },
+  { key: 'confirmed', label: 'Подтверждён', shortLabel: 'Принят' },
   { key: 'sent_to_production', label: 'Передан в производство', shortLabel: 'В работу' },
   { key: 'in_production', label: 'Изготавливается', shortLabel: 'Шьётся' },
   { key: 'ready', label: 'Готов', shortLabel: 'Готов' },

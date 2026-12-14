@@ -141,6 +141,7 @@ export function CreateWizardPage() {
   const [customMeasurements, setCustomMeasurements] = useState<CustomMeasurements>(buyerProfile.savedMeasurements);
 
   // Unified workspace state
+  const [projectId] = useState(() => `design-${Date.now().toString(36)}`);
   const [activePanel, setActivePanel] = useState<SidePanel>('none');
   const [directionIndex, setDirectionIndex] = useState<ViewDirectionIndex>(0);
   const [garmentType, setGarmentType] = useState<CreateGarmentType>('coat');
@@ -469,7 +470,7 @@ export function CreateWizardPage() {
     const now = new Date().toISOString();
     const gLabel = CREATE_GARMENT_OPTIONS.find((g) => g.id === garmentType)?.label ?? 'Изделие';
     return {
-      id: `design-${Date.now().toString(36)}`,
+      id: projectId,
       title: projectTitle.trim() || `SAMMI ${gLabel}`,
       garmentType,
       prompt: messages.filter((m) => m.sender === 'user').map((m) => m.text).join(' | ') || gLabel,
