@@ -23,10 +23,10 @@ import {
   setSavedBrowserGeminiKey,
   type GeminiStatus,
 } from './createAiClient';
-import { ThreeGarmentViewer, type ViewDirectionIndex } from './ThreeGarmentViewer';
+import { ThreeGarmentViewer, type BodyType, type ViewDirectionIndex } from './ThreeGarmentViewer';
 import { DEFAULT_GARMENT_DETAILS, interpretDesignPrompt, pickMatchingFabric } from './promptParser';
 
-type SidePanel = 'none' | 'details' | 'fabrics' | 'done';
+type SidePanel = 'none' | 'details' | 'fabrics' | 'body' | 'done';
 
 interface ChatMessage {
   id: string;
@@ -144,6 +144,9 @@ export function CreateWizardPage() {
   const [projectId] = useState(() => `design-${Date.now().toString(36)}`);
   const [activePanel, setActivePanel] = useState<SidePanel>('none');
   const [directionIndex, setDirectionIndex] = useState<ViewDirectionIndex>(0);
+  const [bodyType, setBodyType] = useState<BodyType>('female');
+  const [heightCm, setHeightCm] = useState<number>(buyerProfile.savedMeasurements.heightCm ?? 168);
+  const [weightKg, setWeightKg] = useState<number>(56);
   const [garmentType, setGarmentType] = useState<CreateGarmentType>('coat');
   const [projectTitle, setProjectTitle] = useState('Мой дизайн SAMMI');
   const [fabricId, setFabricId] = useState<string>(fabrics[0]?.id ?? 'fab-violet-cotton');
@@ -685,6 +688,19 @@ export function CreateWizardPage() {
 
           <button
             type="button"
+            onClick={() => setActivePanel((p) => (p === 'body' ? 'none' : 'body'))}
+            aria-expanded={activePanel === 'body'}
+            className={`border px-4 py-2.5 text-xs font-semibold transition-colors ${
+              activePanel === 'body'
+                ? 'border-ink bg-ink text-paper'
+                : 'border-gray-200 bg-milk text-gray-800 hover:border-ink'
+            }`}
+          >
+            Фигура · {heightCm} см / {weightKg} кг
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowSizeModal(true)}
             className="border border-gray-200 bg-milk px-3.5 py-2.5 text-xs font-medium text-gray-800 hover:border-ink"
           >
@@ -721,6 +737,9 @@ export function CreateWizardPage() {
               details={details}
               directionIndex={directionIndex}
               onRotateClockwise={handleRotateClockwise}
+              bodyType={bodyType}
+              heightCm={heightCm}
+              weightKg={weightKg}
             />
 
             {referenceImageUrl ? (
@@ -984,6 +1003,135 @@ export function CreateWizardPage() {
                       </button>
                     );
                   })}
+                </div>
+              </div>
+            ) : null}
+
+            {/* PANEL: BODY & MEASUREMENTS (howheight.com-inspired live 3D reshaping) */}
+            {activePanel === 'body' ? (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                  <h2 className="font-display text-2xl font-bold">Настроить фигуру</h2>
+                  <button type="button" onClick={() => setActivePanel('none')} className="text-xs text-gray-600 hover:text-ink">
+                    Скрыть ✕
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">Тип фигуры</p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'female', label: '♀ Женский' },
+                        { id: 'male', label: '♂ Мужской' },
+                        { id: 'neutral', label: '○ Нейтральный' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setBodyType(opt.id)}
+                        className={`border px-2 py-2.5 text-xs font-semibold transition-colors ${
+                          bodyType === opt.id
+                            ? 'border-ink bg-ink text-paper'
+                            : 'border-gray-200 bg-milk text-ink hover:border-ink'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-4 border-t border-gray-100 pt-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-gray-600">Основные размеры</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBodyType('female');
+                        setHeightCm(168);
+                        setWeightKg(56);
+                        setCustomMeasurements((prev) => ({ ...prev, heightCm: 168 }));
+                      }}
+                      className="text-xs text-brand-600 hover:underline"
+                    >
+                      Сбросить
+                    </button>
+                  </div>
+
+                  <label className="block space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-ink">Рост</span>
+                      <span className="font-mono text-sm font-bold text-ink">{heightCm.toFixed(1)} см</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={145}
+                      max={205}
+                      step={0.5}
+                      value={heightCm}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setHeightCm(val);
+                        setCustomMeasurements((prev) => ({ ...prev, heightCm: Math.round(val) }));
+                      }}
+                      className="w-full accent-brand-500"
+                    />
+                    <div className="flex justify-between text-[10px] text-gray-500">
+                      <span>145 см</span>
+                      <span>175 см</span>
+                      <span>205 см</span>
+                    </div>
+                  </label>
+
+                  <label className="block space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-ink">Вес</span>
+                      <span className="font-mono text-sm font-bold text-ink">{weightKg.toFixed(1)} кг</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={40}
+                      max={130}
+                      step={0.5}
+                      value={weightKg}
+                      onChange={(e) => setWeightKg(Number(e.target.value))}
+                      className="w-full accent-brand-500"
+                    />
+                    <div className="flex justify-between text-[10px] text-gray-500">
+                      <span>40 кг</span>
+                      <span>85 кг</span>
+                      <span>130 кг</span>
+                    </div>
+                  </label>
+                </div>
+
+                <div className="space-y-2 border-t border-gray-100 pt-4">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">Стандартный размер</p>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {STANDARD_SIZES.map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => {
+                          setSizeMode('standard');
+                          setStandardSize(sz);
+                          saveMeasurements(sz, { ...customMeasurements, heightCm: Math.round(heightCm) });
+                        }}
+                        className={`border py-2 text-xs font-semibold ${
+                          sizeMode === 'standard' && standardSize === sz
+                            ? 'border-ink bg-ink text-paper'
+                            : 'border-gray-200 bg-milk hover:border-ink'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-gray-600">
+                    Параметры фигуры меняют 3D-модель в реальном времени и сохраняются в заказе для ателье.
+                  </p>
                 </div>
               </div>
             ) : null}
