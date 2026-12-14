@@ -911,9 +911,9 @@ export function buildShrinkwrappedGarment(
       const bottomBodyR = yMinRef[segIdx]!;
 
       // Extra smooth anatomical clearance over high-curvature pelvis/glutes & clavicles/scapulae
-      const hipZone = Math.exp(-Math.pow((y - (env.hipsY - 0.02)) / 0.14, 2));
-      const upperZone = Math.exp(-Math.pow((y - (env.shoulderY - 0.02)) / 0.10, 2));
-      const zoneMargin = hipZone * 0.008 + upperZone * 0.005;
+      const hipZone = isBottom ? 0 : Math.exp(-Math.pow((y - (env.hipsY - 0.02)) / 0.14, 2));
+      const upperZone = isBottom ? 0 : Math.exp(-Math.pow((y - (env.shoulderY - 0.02)) / 0.10, 2));
+      const zoneMargin = hipZone * 0.007 + upperZone * 0.005;
 
       let r: number;
       if (y >= env.yMin) {
@@ -923,7 +923,6 @@ export function buildShrinkwrappedGarment(
           bodyR,
           THREE.MathUtils.lerp(bodyR, Math.max(chestR * 0.96, hipR * 0.98), drapeFromChest * belowChest),
         );
-        // Never shrink ease aggressively at the neckline/clavicles (keep >= 85% of baseEase!)
         const topFactor = THREE.MathUtils.clamp((yTopBack - y) / 0.08, 0.85, 1.0);
         r = relaxedBody + baseEase * topFactor + zoneMargin;
       } else {
@@ -932,6 +931,24 @@ export function buildShrinkwrappedGarment(
         const flaredR = startR * (1 + hemFlare * belowHipFrac);
         const pleat = Math.sin(theta * 10) * pleatAmp * belowHipFrac;
         r = flaredR + pleat;
+      }
+
+      // On tops (T-shirt, Shirt, Dress, Coat, Jacket), smoothly slope the trapezius inward to hug the real neck base!
+      if (!isBottom && yTopBack > env.shoulderY) {
+        const frontMask = Math.pow(Math.max(0, Math.cos(theta)), 1.6);
+        const yTopAtAngle = yTopBack - neckDropFront * frontMask;
+        const shoulderSlopeStart = env.shoulderY - 0.015;
+        if (y > shoulderSlopeStart) {
+          const tSlope = THREE.MathUtils.clamp(
+            (y - shoulderSlopeStart) / Math.max(0.03, yTopAtAngle - shoulderSlopeStart),
+            0,
+            1,
+          );
+          // Smooth S-curve across trapezius into snug circular neck base (~8.6cm radius)
+          const smoothT = tSlope * tSlope * (3 - 2 * tSlope);
+          const targetNeckR = 0.084 + Math.abs(Math.sin(theta)) * 0.014 + Math.max(0, Math.cos(theta)) * 0.010;
+          r = THREE.MathUtils.lerp(r, Math.min(r, targetNeckR), smoothT);
+        }
       }
 
       const heightFrac = THREE.MathUtils.clamp((yTopBack - y) / Math.max(0.2, yTopBack - yBottom), 0, 1);
@@ -1145,37 +1162,81 @@ export function buildShrinkwrappedGarment(
       group.add(mesh);
       group.add(buildTrimBand(sampleR, waistTopY + 0.004, 0, 0.036, 0.003, 56, trimMat));
     } else {
-      // Trousers & Jeans: crisp pelvis wrap + sleek tapered anatomical legs (NO saddlebag puffiness!)
+      // Trousers & Jeans: streamlined pelvis-to-leg transition (NO hip saddlebags, NO horizontal shelf, NO crotch gap!)
       const isJeans = garmentType === 'jeans';
-      const ease = (isJeans ? 0.015 : 0.018) + fitAdd;
+      const ease = (isJeans ? 0.012 : 0.014) + fitAdd;
 
-      const { mesh: pelvisMesh, sampleR } = buildContouredTorsoMesh({
-        yBottom: env.hipsY - 0.13,
-        yTopBack: waistTopY,
-        neckDropFront: 0,
-        baseEase: ease,
-        drapeFromChest: 0.0,
-        hemFlare: 0.0,
-        pleatAmp: 0.0,
-        foldAmp: 0.0012,
-        rings: 24,
-        segs: 56,
-      });
-      group.add(pelvisMesh);
-      group.add(buildTrimBand(sampleR, waistTopY + 0.004, 0, 0.032, 0.0025, 56, trimMat));
+      // Pelvis wrap with smooth bottom taper right into the upper thighs + closed crotch gusset
+      const pelvisBottomY = env.hipsY - 0.15;
+      const pelvisRings = 24;
+      const pelvisSegs = 56;
+      const pPos: number[] = [];
+      const pUvs: number[] = [];
+      const pIdx: number[] = [];
+
+      const waistSampleR = (y: number, theta: number) => sampleTorsoBodyR(env, y, theta) + ease;
+
+      for (let i = 0; i <= pelvisRings; i++) {
+        const v = i / pelvisRings;
+        const y = THREE.MathUtils.lerp(pelvisBottomY, waistTopY, v);
+        // Gently pull the bottom 30% of the pelvis wrap inward into the leg columns so there is ZERO stepped shelf!
+        const lowerBlend = v < 0.32 ? 1 - v / 0.32 : 0;
+        const rowR = new Float32Array(pelvisSegs);
+        for (let j = 0; j < pelvisSegs; j++) {
+          const theta = (j / pelvisSegs) * Math.PI * 2 - Math.PI;
+          const bodyR = sampleTorsoBodyR(env, y, theta);
+          // Slight horizontal smoothing on outer hips + gentle inward tuck at very bottom edge
+          const hipTuck = lowerBlend * (0.014 + Math.abs(Math.sin(theta)) * 0.008);
+          rowR[j] = Math.max(bodyR + 0.005, bodyR + ease - hipTuck);
+        }
+        smoothRadiusRing(rowR, 5, true);
+        for (let j = 0; j <= pelvisSegs; j++) {
+          const u = j / pelvisSegs;
+          const theta = u * Math.PI * 2 - Math.PI;
+          const r = rowR[j % pelvisSegs]!;
+          pPos.push(Math.sin(theta) * r, y, Math.cos(theta) * r);
+          pUvs.push(u, v);
+        }
+      }
+
+      const st = pelvisSegs + 1;
+      for (let i = 0; i < pelvisRings; i++) {
+        for (let j = 0; j < pelvisSegs; j++) {
+          const a = i * st + j;
+          const b = a + 1;
+          const c = (i + 1) * st + j;
+          const d = c + 1;
+          pIdx.push(a, b, c, b, d, c);
+        }
+      }
+      // Close bottom inseam cap cleanly to eliminate any 180-degree triangular inner-thigh gap
+      const centerIdx = pPos.length / 3;
+      pPos.push(0, pelvisBottomY + 0.025, 0);
+      pUvs.push(0.5, 0);
+      for (let j = 0; j < pelvisSegs; j++) {
+        pIdx.push(centerIdx, j + 1, j);
+      }
+
+      const pelvisGeom = new THREE.BufferGeometry();
+      pelvisGeom.setAttribute('position', new THREE.Float32BufferAttribute(pPos, 3));
+      pelvisGeom.setAttribute('uv', new THREE.Float32BufferAttribute(pUvs, 2));
+      pelvisGeom.setIndex(pIdx);
+      pelvisGeom.computeVertexNormals();
+      group.add(new THREE.Mesh(pelvisGeom, fabricMat));
+      group.add(buildTrimBand(waistSampleR, waistTopY + 0.004, 0, 0.032, 0.0025, 56, trimMat));
 
       const legEndT = details.length === 'cropped' ? 0.78 : 0.98;
-      const straightness = isJeans ? 0.16 : 0.30;
+      const straightness = isJeans ? 0.18 : 0.34;
 
-      // Start legs slightly inside pelvis wrap (t = 0.03) with matching ease for a clean trouser line!
+      // Start leg tubes cleanly inside the pelvis (t = -0.02) matching hip fullness so hip -> thigh is one continuous line!
       for (const leg of [env.leftLeg, env.rightLeg]) {
         group.add(
           buildShrinkwrappedLimbMesh(
             leg,
-            0.03,
+            -0.02,
             legEndT,
-            ease - 0.002,
-            ease + (isJeans ? 0.002 : 0.010),
+            ease + 0.006,
+            ease + (isJeans ? 0.003 : 0.011),
             straightness,
             0.0018,
             28,
@@ -1237,10 +1298,10 @@ export function buildShrinkwrappedGarment(
     yTopBack,
     neckDropFront,
     baseEase,
-    drapeFromChest: isTshirt ? 0.48 : isHoodie ? 0.65 : isCoat || isJacket ? 0.72 : isDress ? 0.15 : 0.40,
-    hemFlare: isDress ? 0.44 : isCoat ? 0.22 : 0.0,
+    drapeFromChest: isTshirt ? 0.50 : isHoodie ? 0.68 : isCoat ? 0.88 : isJacket ? 0.78 : isDress ? 0.18 : 0.42,
+    hemFlare: isDress ? 0.44 : isCoat ? 0.24 : 0.0,
     pleatAmp: isDress ? 0.016 : isCoat ? 0.005 : 0.0,
-    foldAmp: isTshirt || isShirt ? 0.0018 : 0.0026,
+    foldAmp: isTshirt || isShirt ? 0.0018 : 0.0024,
     rings: isCoat || isDress ? 56 : 44,
     segs: 64,
   });
