@@ -7,7 +7,6 @@ export interface LimbEnvelope {
   end: THREE.Vector3;
   rings: number;
   segs: number;
-  /** radii[ring * segs + seg] along the 2-segment limb centerline */
   radii: Float32Array;
 }
 
@@ -16,7 +15,7 @@ export interface BodyEnvelope {
   yMax: number;
   rings: number;
   segs: number;
-  /** Exact outermost radial distance of xbot's torso/pelvis at (ring, angleIdx) from (0, y, 0) */
+  /** C1-smooth, max-clamped outermost radial envelope of xbot.glb torso & pelvis */
   torsoR: Float32Array;
   neckY: number;
   shoulderY: number;
@@ -29,8 +28,8 @@ export interface BodyEnvelope {
   rightLeg: LimbEnvelope;
 }
 
-const TORSO_RINGS = 68;
-const TORSO_SEGS = 64;
+const TORSO_RINGS = 56;
+const TORSO_SEGS = 56;
 const LIMB_RINGS = 28;
 const LIMB_SEGS = 28;
 
@@ -50,13 +49,11 @@ export function buildFabricPbrMaps(
   fabric: FabricItem,
   details: CreateGarmentDetails,
 ): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
-  // 1. Albedo + print/pattern map
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
-  // 2. Micro-weave height/bump map (grayscale)
   const bumpCanvas = document.createElement('canvas');
   bumpCanvas.width = 256;
   bumpCanvas.height = 256;
@@ -72,12 +69,11 @@ export function buildFabricPbrMaps(
     const light = isLightHex(fabric.hex);
     const lineTone = light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.09)';
 
-    // Subtle organic vertical shading variation
     for (let x = 0; x < 512; x += 48) {
       const fold = ctx.createLinearGradient(x, 0, x + 48, 0);
-      fold.addColorStop(0, 'rgba(0,0,0,0.035)');
-      fold.addColorStop(0.5, 'rgba(255,255,255,0.04)');
-      fold.addColorStop(1, 'rgba(0,0,0,0.035)');
+      fold.addColorStop(0, 'rgba(0,0,0,0.032)');
+      fold.addColorStop(0.5, 'rgba(255,255,255,0.038)');
+      fold.addColorStop(1, 'rgba(0,0,0,0.032)');
       ctx.fillStyle = fold;
       ctx.fillRect(x, 0, 48, 512);
     }
@@ -121,14 +117,12 @@ export function buildFabricPbrMaps(
         }
       }
     } else {
-      // Fine cotton jersey knit micro-grain
       ctx.fillStyle = lineTone;
       for (let x = 0; x < 512; x += 4) {
         ctx.fillRect(x, 0, 1, 512);
       }
     }
 
-    // Center-front print / pattern placed cleanly around u = 0.5 (front chest)
     if (details.pattern === 'minimal_stripe') {
       ctx.fillStyle = light ? 'rgba(12,12,15,0.28)' : 'rgba(255,255,255,0.28)';
       ctx.fillRect(0, 220, 512, 8);
@@ -181,7 +175,6 @@ export function buildFabricPbrMaps(
         }
       }
     } else {
-      // Fine woven threads
       bCtx.strokeStyle = '#9c9c9c';
       bCtx.lineWidth = 1;
       for (let i = 0; i < 256; i += 4) {
@@ -213,30 +206,38 @@ export function buildFabricPbrMaps(
 }
 
 /**
- * Smoothly fills missing cells and runs 2D circular Gaussian/Laplacian smoothing on a polar height-field.
+ * Builds a C1-smooth, outer-guaranteed (zero poke-through!) envelope from raw max samples:
+ * 1. Fills any unpopulated cells from angular/vertical neighbors
+ * 2. Performs 3x3 morphological max dilation (ensures convex coverage across triangle spans)
+ * 3. Runs multi-pass Gaussian smoothing while strictly clamping >= rawMax so cloth NEVER dips inside the body!
  */
-function smoothEnvelopeGrid(grid: Float32Array, rings: number, segs: number, iterations: number, minVal: number) {
-  // 1. Fill empty cells from angular neighbors
+function buildOuterGuaranteedEnvelope(
+  grid: Float32Array,
+  rings: number,
+  segs: number,
+  smoothPasses: number,
+  minVal: number,
+) {
+  // 1. Fill missing angular cells
   for (let r = 0; r < rings; r++) {
-    let rowSum = 0;
-    let rowCount = 0;
+    let sum = 0;
+    let cnt = 0;
     for (let s = 0; s < segs; s++) {
       const v = grid[r * segs + s]!;
       if (v > 0) {
-        rowSum += v;
-        rowCount++;
+        sum += v;
+        cnt++;
       }
     }
-    const rowAvg = rowCount > 0 ? rowSum / rowCount : minVal;
+    const rowAvg = cnt > 0 ? sum / cnt : minVal;
     for (let s = 0; s < segs; s++) {
       if (grid[r * segs + s]! <= 0) {
-        // Search nearest populated angular neighbor
         let found = rowAvg;
-        for (let d = 1; d <= 6; d++) {
+        for (let d = 1; d <= 8; d++) {
           const left = grid[r * segs + ((s - d + segs) % segs)]!;
           const right = grid[r * segs + ((s + d) % segs)]!;
           if (left > 0 && right > 0) {
-            found = (left + right) * 0.5;
+            found = Math.max(left, right);
             break;
           }
           if (left > 0) {
@@ -253,7 +254,7 @@ function smoothEnvelopeGrid(grid: Float32Array, rings: number, segs: number, ite
     }
   }
 
-  // 2. Fill any completely empty top/bottom rows from adjacent vertical rows
+  // Fill completely missing top/bottom rows
   for (let r = 1; r < rings; r++) {
     for (let s = 0; s < segs; s++) {
       if (grid[r * segs + s]! <= minVal * 0.5 && grid[(r - 1) * segs + s]! > minVal * 0.5) {
@@ -269,21 +270,40 @@ function smoothEnvelopeGrid(grid: Float32Array, rings: number, segs: number, ite
     }
   }
 
-  // 3. Conservative outer-preserving Laplacian smoothing (never shrinks below real body surface!)
+  // Keep hard lower bound = raw outer body max
+  const hardFloor = new Float32Array(grid);
+
+  // 2. Mild 3x3 morphological max dilation (covers curvature between triangle vertices!)
+  const dilated = new Float32Array(grid.length);
+  for (let r = 0; r < rings; r++) {
+    const r0 = Math.max(0, r - 1);
+    const r1 = Math.min(rings - 1, r + 1);
+    for (let s = 0; s < segs; s++) {
+      const s0 = (s - 1 + segs) % segs;
+      const s1 = (s + 1) % segs;
+      let m = grid[r * segs + s]!;
+      m = Math.max(m, grid[r * segs + s0]!, grid[r * segs + s1]!);
+      m = Math.max(m, grid[r0 * segs + s]!, grid[r1 * segs + s]!);
+      // Blend 70% dilated max + 30% center for smooth expansion without bloating
+      dilated[r * segs + s] = Math.max(hardFloor[r * segs + s]!, m * 0.72 + grid[r * segs + s]! * 0.28);
+    }
+  }
+  grid.set(dilated);
+
+  // 3. Multi-pass Gaussian smoothing, clamped >= hardFloor so cloth NEVER dips inside any vertex!
   const tmp = new Float32Array(grid.length);
-  for (let iter = 0; iter < iterations; iter++) {
+  for (let pass = 0; pass < smoothPasses; pass++) {
     for (let r = 0; r < rings; r++) {
       const rUp = Math.min(rings - 1, r + 1);
       const rDn = Math.max(0, r - 1);
       for (let s = 0; s < segs; s++) {
         const sL = (s - 1 + segs) % segs;
         const sR = (s + 1) % segs;
-        const c = grid[r * segs + s]!;
         const avg =
-          c * 0.4 +
-          (grid[r * segs + sL]! + grid[r * segs + sR]! + grid[rUp * segs + s]! + grid[rDn * segs + s]!) * 0.15;
-        // Never shrink inward dramatically into body — keep smooth outer cloth hull!
-        tmp[r * segs + s] = Math.max(avg, c * 0.985);
+          grid[r * segs + s]! * 0.36 +
+          (grid[r * segs + sL]! + grid[r * segs + sR]!) * 0.20 +
+          (grid[rUp * segs + s]! + grid[rDn * segs + s]!) * 0.12;
+        tmp[r * segs + s] = Math.max(avg, hardFloor[r * segs + s]!);
       }
     }
     grid.set(tmp);
@@ -291,7 +311,7 @@ function smoothEnvelopeGrid(grid: Float32Array, rings: number, segs: number, ite
 }
 
 /**
- * Evaluates a point and orthogonal frame (right, forward) along a 2-segment limb centerline (start -> mid -> end).
+ * Evaluates a point and orthogonal frame (uAxis, vAxis) along a 2-segment limb centerline.
  */
 function sampleLimbCenterline(
   start: THREE.Vector3,
@@ -316,7 +336,6 @@ function sampleLimbCenterline(
     tangent.subVectors(end, mid).normalize();
   }
 
-  // Smooth tangent near the elbow/knee joint so there is zero crease pinch
   const blendDist = Math.abs(t - split);
   if (blendDist < 0.12) {
     const t1 = new THREE.Vector3().subVectors(mid, start).normalize();
@@ -334,12 +353,10 @@ function sampleLimbCenterline(
 }
 
 /**
- * Poses Mixamo xbot.glb into a clean, 100% symmetrical fashion-studio A-pose (arms ~17 deg away from hips
- * like CLO3D / Blender garment avatars, zero contrapposto torso lean) and bakes its exact posed vertex
- * surface into a fast shrinkwrap BodyEnvelope.
+ * Poses Mixamo xbot.glb into a symmetrical editorial A-pose and bakes its exact outer triangle surface
+ * (vertices + triangle edge midpoints!) into C1-smooth, outer-guaranteed BodyEnvelopes.
  */
 export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope {
-  // 1. Colon-agnostic Mixamo bone lookup
   const bones = new Map<string, THREE.Object3D>();
   model.traverse((node) => {
     if (node.name) {
@@ -355,15 +372,14 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
     return undefined;
   };
 
-  // Apply clean symmetric fashion A-pose quaternions (calibrated directly from xbot.glb Mixamo rig!)
   const setQuat = (suffix: string, x: number, y: number, z: number, w: number) => {
     const b = findBone(suffix);
     if (b) b.quaternion.set(x, y, z, w).normalize();
   };
 
+  // Symmetrical editorial fashion A-pose (arms gently angled ~17 deg from hips)
   setQuat('mixamorigleftshoulder', 0.02, -0.09, -0.08, 0.99);
   setQuat('mixamorigrightshoulder', 0.02, 0.09, 0.08, 0.99);
-  // Arms gently lowered ~70 deg from T-pose (leaving ~16-18 deg clean studio gap beside hips!)
   setQuat('mixamorigleftarm', 0.03, -0.04, -0.515, 0.855);
   setQuat('mixamorigrightarm', 0.03, 0.04, 0.515, 0.855);
   setQuat('mixamorigleftforearm', 0.0, -0.08, 0.04, 0.996);
@@ -371,7 +387,6 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
 
   model.updateMatrixWorld(true);
 
-  // 2. Compute exact posed bounding box using skinned vertices so height = 1.70 resting cleanly on y = 0
   const skinnedMeshes: THREE.SkinnedMesh[] = [];
   model.traverse((node) => {
     if (node instanceof THREE.SkinnedMesh) {
@@ -436,8 +451,9 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
   const rightAnkle = getBonePos('mixamorigrightfoot', new THREE.Vector3(-0.098, 0.09, 0));
 
   const shoulderY = (leftShoulder.y + rightShoulder.y) * 0.5;
-  const yMin = hipsPos.y - 0.14; // ~0.76 (mid-glute / upper thigh junction)
-  const yMax = neckPos.y + 0.02; // ~1.42 (base of neck)
+  // Extend yMin below full glute/upper-thigh curve (~0.71m) so coats/dresses/skirts/trousers clear hips cleanly!
+  const yMin = hipsPos.y - 0.19;
+  const yMax = neckPos.y + 0.025;
 
   const torsoR = new Float32Array(TORSO_RINGS * TORSO_SEGS);
   const leftArmR = new Float32Array(LIMB_RINGS * LIMB_SEGS);
@@ -445,7 +461,6 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
   const leftLegR = new Float32Array(LIMB_RINGS * LIMB_SEGS);
   const rightLegR = new Float32Array(LIMB_RINGS * LIMB_SEGS);
 
-  // Classify each skeleton bone index into anatomical body region
   type Region = 'torso' | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg' | 'other';
   const classifyBoneName = (rawName: string): Region => {
     const n = rawName.replace(/[^a-z0-9]/gi, '').toLowerCase();
@@ -455,6 +470,19 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
     if (n.includes('rightupleg') || n.includes('rightleg')) return 'rightLeg';
     if (n.includes('hips') || n.includes('spine') || n.includes('neck') || n.includes('shoulder')) return 'torso';
     return 'other';
+  };
+
+  const recordTorsoPoint = (x: number, y: number, z: number) => {
+    if (y < yMin || y > yMax) return;
+    const rad = Math.hypot(x, z);
+    if (rad > 0.275) return;
+    const tY = (y - yMin) / (yMax - yMin);
+    const ring = Math.min(TORSO_RINGS - 1, Math.max(0, Math.round(tY * (TORSO_RINGS - 1))));
+    const theta = Math.atan2(x, z);
+    const normT = (theta + Math.PI) / (Math.PI * 2);
+    const seg = ((Math.round(normT * TORSO_SEGS) % TORSO_SEGS) + TORSO_SEGS) % TORSO_SEGS;
+    const idx = ring * TORSO_SEGS + seg;
+    if (rad > torsoR[idx]!) torsoR[idx] = rad;
   };
 
   const recordLimbSample = (
@@ -479,29 +507,31 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
     const d2 = p.distanceTo(pt2);
 
     const t = d1 <= d2 ? (proj1 * l1) / total : (l1 + proj2 * l2) / total;
-    const ring = Math.min(LIMB_RINGS - 1, Math.max(0, Math.floor(t * (LIMB_RINGS - 1))));
+    const ring = Math.min(LIMB_RINGS - 1, Math.max(0, Math.round(t * (LIMB_RINGS - 1))));
     const frame = sampleLimbCenterline(start, mid, end, t);
     const rel = new THREE.Vector3().subVectors(p, frame.center);
     const u = rel.dot(frame.uAxis);
     const v = rel.dot(frame.vAxis);
     const rad = Math.hypot(u, v);
-    if (rad > 0.22) return; // ignore stray far vertices
+    if (rad > 0.22) return;
     const phi = Math.atan2(v, u);
     const normPhi = (phi + Math.PI) / (Math.PI * 2);
-    const seg = Math.min(LIMB_SEGS - 1, Math.max(0, Math.floor(normPhi * LIMB_SEGS)));
+    const seg = ((Math.round(normPhi * LIMB_SEGS) % LIMB_SEGS) + LIMB_SEGS) % LIMB_SEGS;
     const idx = ring * LIMB_SEGS + seg;
     if (rad > grid[idx]!) grid[idx] = rad;
   };
 
-  // 3. Project ALL 28,374 posed xbot.glb vertices into our shrinkwrap envelopes (< 10ms!)
+  // Bake posed vertices + triangle edge midpoints so NO triangle span is ever missed!
   for (const sm of skinnedMeshes) {
     const posAttr = sm.geometry.getAttribute('position');
     const skinIdx = sm.geometry.getAttribute('skinIndex');
     const skinW = sm.geometry.getAttribute('skinWeight');
     const boneRegions: Region[] = sm.skeleton.bones.map((b) => classifyBoneName(b.name));
 
+    const bakedCoords = new Float32Array(posAttr.count * 3);
+    const vertIsTorso = new Uint8Array(posAttr.count);
+
     for (let i = 0; i < posAttr.count; i++) {
-      // Dominant bone determines anatomical zone cleanly
       let bestW = -1;
       let bestBone = 0;
       for (let k = 0; k < 4; k++) {
@@ -526,31 +556,24 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
         }
       }
       const region = boneRegions[bestBone] ?? 'other';
-      if (region === 'other') continue;
 
       tmpV.fromBufferAttribute(posAttr, i);
       sm.applyBoneTransform(i, tmpV);
       tmpV.applyMatrix4(sm.matrixWorld);
+      bakedCoords[i * 3] = tmpV.x;
+      bakedCoords[i * 3 + 1] = tmpV.y;
+      bakedCoords[i * 3 + 2] = tmpV.z;
 
-      // Include upper-hip/thigh junction in torso envelope so shirts/dresses/trousers never clip pelvis!
-      if (
+      if (region === 'other') continue;
+
+      const belongsToTorsoShell =
         region === 'torso' ||
         ((region === 'leftLeg' || region === 'rightLeg') && tmpV.y >= yMin) ||
-        ((region === 'leftArm' || region === 'rightArm') && tmpV.y >= shoulderY - 0.08 && Math.abs(tmpV.x) <= 0.205)
-      ) {
-        if (tmpV.y >= yMin && tmpV.y <= yMax) {
-          const tY = (tmpV.y - yMin) / (yMax - yMin);
-          const ring = Math.min(TORSO_RINGS - 1, Math.max(0, Math.floor(tY * (TORSO_RINGS - 1))));
-          const rad = Math.hypot(tmpV.x, tmpV.z);
-          // Filter out far extended arm vertices from torso ring
-          if (rad <= 0.255) {
-            const theta = Math.atan2(tmpV.x, tmpV.z); // 0 = front (+Z), +-PI = back (-Z)
-            const normT = (theta + Math.PI) / (Math.PI * 2);
-            const seg = Math.min(TORSO_SEGS - 1, Math.max(0, Math.floor(normT * TORSO_SEGS)));
-            const idx = ring * TORSO_SEGS + seg;
-            if (rad > torsoR[idx]!) torsoR[idx] = rad;
-          }
-        }
+        ((region === 'leftArm' || region === 'rightArm') && tmpV.y >= shoulderY - 0.10 && Math.abs(tmpV.x) <= 0.215);
+
+      if (belongsToTorsoShell) {
+        vertIsTorso[i] = 1;
+        recordTorsoPoint(tmpV.x, tmpV.y, tmpV.z);
       }
 
       if (region === 'leftArm') recordLimbSample(tmpV, leftShoulder, leftElbow, leftWrist, leftArmR);
@@ -558,14 +581,39 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
       else if (region === 'leftLeg') recordLimbSample(tmpV, leftHip, leftKnee, leftAnkle, leftLegR);
       else if (region === 'rightLeg') recordLimbSample(tmpV, rightHip, rightKnee, rightAnkle, rightLegR);
     }
+
+    // Sample triangle centroids & edge midpoints for torso/pelvis triangles (fills curved hip/chest spans!)
+    const indexAttr = sm.geometry.getIndex();
+    if (indexAttr) {
+      for (let t = 0; t < indexAttr.count; t += 3) {
+        const i0 = indexAttr.getX(t);
+        const i1 = indexAttr.getX(t + 1);
+        const i2 = indexAttr.getX(t + 2);
+        if (!vertIsTorso[i0] && !vertIsTorso[i1] && !vertIsTorso[i2]) continue;
+
+        const x0 = bakedCoords[i0 * 3]!;
+        const y0 = bakedCoords[i0 * 3 + 1]!;
+        const z0 = bakedCoords[i0 * 3 + 2]!;
+        const x1 = bakedCoords[i1 * 3]!;
+        const y1 = bakedCoords[i1 * 3 + 1]!;
+        const z1 = bakedCoords[i1 * 3 + 2]!;
+        const x2 = bakedCoords[i2 * 3]!;
+        const y2 = bakedCoords[i2 * 3 + 1]!;
+        const z2 = bakedCoords[i2 * 3 + 2]!;
+
+        recordTorsoPoint((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+        recordTorsoPoint((x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5);
+        recordTorsoPoint((x2 + x0) * 0.5, (y2 + y0) * 0.5, (z2 + z0) * 0.5);
+        recordTorsoPoint((x0 + x1 + x2) / 3, (y0 + y1 + y2) / 3, (z0 + z1 + z2) / 3);
+      }
+    }
   }
 
-  // Smooth envelopes so cloth drapes silkily without robotic plate ridges
-  smoothEnvelopeGrid(torsoR, TORSO_RINGS, TORSO_SEGS, 4, 0.08);
-  smoothEnvelopeGrid(leftArmR, LIMB_RINGS, LIMB_SEGS, 3, 0.036);
-  smoothEnvelopeGrid(rightArmR, LIMB_RINGS, LIMB_SEGS, 3, 0.036);
-  smoothEnvelopeGrid(leftLegR, LIMB_RINGS, LIMB_SEGS, 3, 0.045);
-  smoothEnvelopeGrid(rightLegR, LIMB_RINGS, LIMB_SEGS, 3, 0.045);
+  buildOuterGuaranteedEnvelope(torsoR, TORSO_RINGS, TORSO_SEGS, 6, 0.085);
+  buildOuterGuaranteedEnvelope(leftArmR, LIMB_RINGS, LIMB_SEGS, 4, 0.038);
+  buildOuterGuaranteedEnvelope(rightArmR, LIMB_RINGS, LIMB_SEGS, 4, 0.038);
+  buildOuterGuaranteedEnvelope(leftLegR, LIMB_RINGS, LIMB_SEGS, 4, 0.048);
+  buildOuterGuaranteedEnvelope(rightLegR, LIMB_RINGS, LIMB_SEGS, 4, 0.048);
 
   return {
     yMin,
@@ -585,9 +633,6 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
   };
 }
 
-/**
- * Bilinearly samples the baked body torso surface radius at any height `y` and angle `theta` (0 = front +Z).
- */
 function sampleTorsoBodyR(env: BodyEnvelope, y: number, theta: number): number {
   const clampedY = THREE.MathUtils.clamp(y, env.yMin, env.yMax);
   const fR = ((clampedY - env.yMin) / (env.yMax - env.yMin)) * (env.rings - 1);
@@ -595,7 +640,6 @@ function sampleTorsoBodyR(env: BodyEnvelope, y: number, theta: number): number {
   const r1 = Math.min(env.rings - 1, r0 + 1);
   const ty = fR - r0;
 
-  // Normalize theta to [-PI, PI]
   let a = theta;
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
@@ -635,9 +679,25 @@ function sampleLimbBodyR(limb: LimbEnvelope, t: number, phi: number): number {
 }
 
 /**
- * Builds a smooth, continuous, Solidify-thickened shrinkwrapped limb cloth mesh (sleeve or trouser leg)
- * following the exact posed bone curve and body surface envelope — ZERO shoulder balls, ZERO clipping!
+ * Circular angular low-pass filter on a ring of radii so borders (necklines, hems, waistbands)
+ * are razor-crisp, smooth, designer-grade curves with ZERO jagged teeth!
  */
+function smoothRadiusRing(radii: Float32Array, passes: number, preserveMax = true) {
+  const n = radii.length;
+  const floor = new Float32Array(radii);
+  const tmp = new Float32Array(n);
+  for (let p = 0; p < passes; p++) {
+    for (let j = 0; j < n; j++) {
+      const l = radii[(j - 1 + n) % n]!;
+      const c = radii[j]!;
+      const r = radii[(j + 1) % n]!;
+      const avg = c * 0.5 + (l + r) * 0.25;
+      tmp[j] = preserveMax ? Math.max(avg, floor[j]!) : avg;
+    }
+    radii.set(tmp);
+  }
+}
+
 function buildShrinkwrappedLimbMesh(
   limb: LimbEnvelope,
   tStart: number,
@@ -659,37 +719,42 @@ function buildShrinkwrappedLimbMesh(
     const uvs: number[] = [];
     const indices: number[] = [];
 
-    // Reference average radius near top for relaxed cloth hang
     let topAvgR = 0;
     for (let s = 0; s < segs; s++) {
-      topAvgR += sampleLimbBodyR(limb, Math.max(0.05, aStart), (s / segs) * Math.PI * 2 - Math.PI);
+      topAvgR += sampleLimbBodyR(limb, Math.max(0.06, aStart), (s / segs) * Math.PI * 2 - Math.PI);
     }
     topAvgR /= segs;
+
+    const ringRadii = new Float32Array(segs);
 
     for (let i = 0; i <= spanRings; i++) {
       const f = i / spanRings;
       const t = THREE.MathUtils.lerp(aStart, aEnd, f);
       const frame = sampleLimbCenterline(limb.start, limb.mid, limb.end, t);
       const baseEase = THREE.MathUtils.lerp(easeStart, easeEnd, (t - tStart) / Math.max(0.01, tEnd - tStart)) + extraEase;
+      const capTaper = capStart && i === 0 ? 0.55 : capStart && i === 1 ? 0.90 : 1.0;
 
-      // Smoothly tuck cap inward into shoulder yoke so transition is seamless (zero shoulder ball!)
-      const capTaper = capStart && i === 0 ? 0.55 : capStart && i === 1 ? 0.88 : 1.0;
+      for (let j = 0; j < segs; j++) {
+        const phi = (j / segs) * Math.PI * 2 - Math.PI;
+        const bodyR = sampleLimbBodyR(limb, THREE.MathUtils.clamp(t, 0, 1), phi);
+        const relaxed = Math.max(
+          bodyR + baseEase,
+          THREE.MathUtils.lerp(bodyR + baseEase, topAvgR * 0.90 + baseEase, drapeStraightness * f),
+        );
+        const fold = Math.sin(phi * 5 + t * 8) * creaseAmp * Math.sin(f * Math.PI);
+        ringRadii[j] = (relaxed + fold) * capTaper;
+      }
+
+      // Smooth cuff / opening ring cleanly
+      if (i === spanRings) smoothRadiusRing(ringRadii, 4, true);
 
       for (let j = 0; j <= segs; j++) {
         const u = j / segs;
         const phi = u * Math.PI * 2 - Math.PI;
-        const bodyR = sampleLimbBodyR(limb, THREE.MathUtils.clamp(t, 0, 1), phi);
-
-        // Relaxed fabric bridging (cloth hangs slightly straighter than tight skin, especially on loose trousers/hoodies)
-        const relaxedTarget = Math.max(bodyR + baseEase, THREE.MathUtils.lerp(bodyR + baseEase, topAvgR * 0.92 + baseEase, drapeStraightness * f));
-        // Subtle organic elbow/knee cloth fold ripples
-        const fold = Math.sin(phi * 5 + t * 8) * creaseAmp * Math.sin(f * Math.PI);
-        const r = (relaxedTarget + fold) * capTaper;
-
+        const r = ringRadii[j % segs]!;
         const vx = frame.center.x + (frame.uAxis.x * Math.cos(phi) + frame.vAxis.x * Math.sin(phi)) * r;
         const vy = frame.center.y + (frame.uAxis.y * Math.cos(phi) + frame.vAxis.y * Math.sin(phi)) * r;
         const vz = frame.center.z + (frame.uAxis.z * Math.cos(phi) + frame.vAxis.z * Math.sin(phi)) * r;
-
         positions.push(vx, vy, vz);
         uvs.push(u, f);
       }
@@ -718,7 +783,7 @@ function buildShrinkwrappedLimbMesh(
   if (cuffColorMat && cuffRatio > 0) {
     const splitT = THREE.MathUtils.lerp(tStart, tEnd, 1 - cuffRatio);
     buildSpan(tStart, splitT, material, 0, Math.max(8, rings - 4), true);
-    buildSpan(splitT - 0.015, tEnd, cuffColorMat, -0.004, 6, false);
+    buildSpan(splitT - 0.015, tEnd, cuffColorMat, -0.003, 6, false);
   } else {
     buildSpan(tStart, tEnd, material, 0, rings, true);
   }
@@ -727,8 +792,9 @@ function buildShrinkwrappedLimbMesh(
 }
 
 /**
- * Generates a complete Blender-grade shrinkwrapped & cloth-draped 3D garment directly from
- * xbot.glb's baked anatomical BodyEnvelope, with MeshPhysicalMaterial PBR cloth sheen + bump weave!
+ * Generates a Blender-grade shrinkwrapped & cloth-draped 3D garment directly from xbot.glb's
+ * outer-guaranteed BodyEnvelope, with zero poke-through, razor-smooth hems/necklines,
+ * sculpted continuous coat lapels, and PBR cloth sheen + micro-weave bump maps!
  */
 export function buildShrinkwrappedGarment(
   garmentType: CreateGarmentType,
@@ -745,10 +811,10 @@ export function buildShrinkwrappedGarment(
   const fabricMat = new THREE.MeshPhysicalMaterial({
     map,
     bumpMap,
-    bumpScale: isSatin ? 0.0012 : isFleece ? 0.0055 : 0.0032,
+    bumpScale: isSatin ? 0.0012 : isFleece ? 0.0052 : 0.0030,
     roughness: isSatin ? 0.30 : isFleece ? 0.90 : 0.76,
     metalness: isSatin ? 0.08 : 0.0,
-    sheen: isSatin ? 0.35 : 0.60,
+    sheen: isSatin ? 0.35 : 0.62,
     sheenRoughness: isSatin ? 0.40 : 0.72,
     sheenColor: new THREE.Color(fabric.hex).lerp(new THREE.Color(0xffffff), 0.35),
     side: THREE.DoubleSide,
@@ -757,7 +823,7 @@ export function buildShrinkwrappedGarment(
   const trimMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(fabric.secondaryHex),
     bumpMap,
-    bumpScale: 0.0025,
+    bumpScale: 0.0024,
     roughness: isSatin ? 0.34 : 0.80,
     sheen: 0.45,
     sheenRoughness: 0.75,
@@ -778,12 +844,12 @@ export function buildShrinkwrappedGarment(
 
   const fitAdd =
     details.fit === 'oversized'
-      ? 0.024
+      ? 0.022
       : details.fit === 'relaxed'
-        ? 0.013
+        ? 0.012
         : details.fit === 'slim'
           ? 0.002
-          : 0.007;
+          : 0.006;
 
   const lenDelta =
     details.length === 'cropped'
@@ -798,7 +864,7 @@ export function buildShrinkwrappedGarment(
 
   const isBottom = garmentType === 'trousers' || garmentType === 'jeans' || garmentType === 'skirt';
 
-  // Helper to evaluate shrinkwrapped + cloth-draped torso surface at (y, theta)
+  // Builds a smooth, outer-guaranteed torso/skirt/coat shell with pinned smooth border rings
   const buildContouredTorsoMesh = (opts: {
     yBottom: number;
     yTopBack: number;
@@ -824,69 +890,94 @@ export function buildShrinkwrappedGarment(
       segs,
     } = opts;
 
-    // Precompute reference chest drape radius per angle so loose garments hang naturally with gravity!
-    const chestRef = new Float32Array(segs + 1);
-    const hipRef = new Float32Array(segs + 1);
-    for (let j = 0; j <= segs; j++) {
+    const chestRef = new Float32Array(segs);
+    const hipRef = new Float32Array(segs);
+    const yMinRef = new Float32Array(segs);
+    for (let j = 0; j < segs; j++) {
       const theta = (j / segs) * Math.PI * 2 - Math.PI;
       chestRef[j] = sampleTorsoBodyR(env, env.chestY, theta);
       hipRef[j] = sampleTorsoBodyR(env, env.hipsY, theta);
+      yMinRef[j] = sampleTorsoBodyR(env, env.yMin, theta);
     }
+    // Smooth the hip & bottom transition reference rings so skirt/coat drapes stay silky
+    smoothRadiusRing(hipRef, 4, true);
+    smoothRadiusRing(yMinRef, 4, true);
 
     const evalRadius = (y: number, theta: number): number => {
       const normTheta = ((theta + Math.PI) / (Math.PI * 2) + 10) % 1;
-      const segIdx = Math.min(segs, Math.round(normTheta * segs));
+      const segIdx = ((Math.round(normTheta * segs) % segs) + segs) % segs;
       const chestR = chestRef[segIdx]!;
       const hipR = hipRef[segIdx]!;
+      const bottomBodyR = yMinRef[segIdx]!;
 
-      // Above yMin: shrinkwrap directly to real xbot body surface!
-      // Below yMin (long coats, dresses, skirts): drape smoothly downward from hip envelope with A-line flare + soft pleats!
+      // Extra smooth anatomical clearance over high-curvature pelvis/glutes & clavicles/scapulae
+      const hipZone = Math.exp(-Math.pow((y - (env.hipsY - 0.02)) / 0.14, 2));
+      const upperZone = Math.exp(-Math.pow((y - (env.shoulderY - 0.02)) / 0.10, 2));
+      const zoneMargin = hipZone * 0.008 + upperZone * 0.005;
+
       let r: number;
       if (y >= env.yMin) {
         const bodyR = sampleTorsoBodyR(env, y, theta);
-        // Natural vertical gravity drape below chest (bridges concave waist/back hollow gently like real cloth)
         const belowChest = THREE.MathUtils.clamp((env.chestY - y) / Math.max(0.15, env.chestY - yBottom), 0, 1);
-        const relaxedBody = Math.max(bodyR, THREE.MathUtils.lerp(bodyR, Math.max(chestR * 0.96, hipR * 0.96), drapeFromChest * belowChest));
-        // Gentle extra ease over waist/hem, snugger at collar
-        const topFactor = THREE.MathUtils.clamp((yTopBack - y) / 0.14, 0.35, 1.0);
-        r = relaxedBody + baseEase * topFactor;
+        const relaxedBody = Math.max(
+          bodyR,
+          THREE.MathUtils.lerp(bodyR, Math.max(chestR * 0.96, hipR * 0.98), drapeFromChest * belowChest),
+        );
+        // Never shrink ease aggressively at the neckline/clavicles (keep >= 85% of baseEase!)
+        const topFactor = THREE.MathUtils.clamp((yTopBack - y) / 0.08, 0.85, 1.0);
+        r = relaxedBody + baseEase * topFactor + zoneMargin;
       } else {
         const belowHipFrac = THREE.MathUtils.clamp((env.yMin - y) / Math.max(0.15, env.yMin - yBottom), 0, 1);
-        const startR = sampleTorsoBodyR(env, env.yMin, theta) + baseEase;
+        const startR = bottomBodyR + baseEase + zoneMargin;
         const flaredR = startR * (1 + hemFlare * belowHipFrac);
         const pleat = Math.sin(theta * 10) * pleatAmp * belowHipFrac;
         r = flaredR + pleat;
       }
 
-      // Subtle organic cloth drape folds so studio light catches real textile creases
       const heightFrac = THREE.MathUtils.clamp((yTopBack - y) / Math.max(0.2, yTopBack - yBottom), 0, 1);
+      // Taper micro-folds to ZERO at top neckline (0) and bottom hem (1) so border edges stay razor crisp!
+      const borderFade = Math.sin(heightFrac * Math.PI);
       const subtleFolds =
-        (Math.sin(theta * 7 + y * 5) * 0.6 + Math.sin(theta * 13 - y * 3) * 0.4) *
-        foldAmp *
-        Math.sin(heightFrac * Math.PI);
+        (Math.sin(theta * 7 + y * 5) * 0.6 + Math.sin(theta * 13 - y * 3) * 0.4) * foldAmp * borderFade;
       return r + subtleFolds;
     };
+
+    // Precompute ring radii grid so we can cleanly smooth top/bottom border rings without jagged edges!
+    const gridR: Float32Array[] = [];
+    const gridY: Float32Array[] = [];
+    for (let i = 0; i <= rings; i++) {
+      const v = i / rings;
+      const rRow = new Float32Array(segs);
+      const yRow = new Float32Array(segs);
+      for (let j = 0; j < segs; j++) {
+        const theta = (j / segs) * Math.PI * 2 - Math.PI;
+        const frontMask = Math.pow(Math.max(0, Math.cos(theta)), 1.6);
+        const yTopAtAngle = yTopBack - neckDropFront * frontMask;
+        const y = THREE.MathUtils.lerp(yBottom, yTopAtAngle, v);
+        yRow[j] = y;
+        rRow[j] = evalRadius(y, theta);
+      }
+      // Extra angular smoothing near bottom hem & top neckline so hems and collars are silky curves!
+      const passes = i <= 3 || i >= rings - 3 ? 6 : 2;
+      smoothRadiusRing(rRow, passes, true);
+      gridR.push(rRow);
+      gridY.push(yRow);
+    }
 
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
 
     for (let i = 0; i <= rings; i++) {
-      const v = i / rings; // 0 = bottom hem, 1 = curved neckline
+      const v = i / rings;
+      const rRow = gridR[i]!;
+      const yRow = gridY[i]!;
       for (let j = 0; j <= segs; j++) {
         const u = j / segs;
-        const theta = u * Math.PI * 2 - Math.PI; // u = 0.5 -> theta = 0 (center front +Z!)
-
-        // Real curved neckline scoop at front (cos(theta) > 0), high nape at back
-        const frontMask = Math.pow(Math.max(0, Math.cos(theta)), 1.6);
-        const yTopAtAngle = yTopBack - neckDropFront * frontMask;
-        const y = THREE.MathUtils.lerp(yBottom, yTopAtAngle, v);
-
-        const r = evalRadius(y, theta);
-        const x = Math.sin(theta) * r;
-        const z = Math.cos(theta) * r;
-
-        positions.push(x, y, z);
+        const theta = u * Math.PI * 2 - Math.PI;
+        const r = rRow[j % segs]!;
+        const y = yRow[j % segs]!;
+        positions.push(Math.sin(theta) * r, y, Math.cos(theta) * r);
         uvs.push(u, v);
       }
     }
@@ -912,7 +1003,7 @@ export function buildShrinkwrappedGarment(
     return { mesh: new THREE.Mesh(geom, fabricMat), sampleR: evalRadius };
   };
 
-  // Helper to build a real 3D rolled collar / hem / waistband trim directly along a contoured ring!
+  // Builds a crisp, smooth 3D rolled collar / waistband / hem rib directly aligned to the contoured ring
   const buildTrimBand = (
     sampleR: (y: number, theta: number) => number,
     yTopBack: number,
@@ -928,12 +1019,21 @@ export function buildShrinkwrappedGarment(
 
     for (let i = 0; i <= subRings; i++) {
       const f = i / subRings;
-      const bulge = Math.sin(f * Math.PI) * 0.0035;
-      for (let j = 0; j <= segs; j++) {
+      const bulge = Math.sin(f * Math.PI) * 0.003;
+      const row = new Float32Array(segs);
+      const yRow = new Float32Array(segs);
+      for (let j = 0; j < segs; j++) {
         const theta = (j / segs) * Math.PI * 2 - Math.PI;
         const frontMask = Math.pow(Math.max(0, Math.cos(theta)), 1.6);
         const y = yTopBack - neckDropFront * frontMask - (1 - f) * bandHeight;
-        const r = sampleR(y, theta) + radialOffset + bulge;
+        yRow[j] = y;
+        row[j] = sampleR(y, theta) + radialOffset + bulge;
+      }
+      smoothRadiusRing(row, 6, true);
+      for (let j = 0; j <= segs; j++) {
+        const theta = (j / segs) * Math.PI * 2 - Math.PI;
+        const r = row[j % segs]!;
+        const y = yRow[j % segs]!;
         positions.push(Math.sin(theta) * r, y, Math.cos(theta) * r);
       }
     }
@@ -957,87 +1057,140 @@ export function buildShrinkwrappedGarment(
     return new THREE.Mesh(geom, mat);
   };
 
+  // Helper: builds sleek, flush, surface-conforming folded lapels (ZERO floating rectangular tabs!)
+  const buildFlushLapels = (
+    sampleR: (y: number, theta: number) => number,
+    yTop: number,
+    yEnd: number,
+    maxArc: number,
+    withAccentPiping: boolean,
+  ) => {
+    for (const side of [-1, 1]) {
+      const rows = 10;
+      const cols = 6;
+      const pos: number[] = [];
+      const idx: number[] = [];
+
+      for (let r = 0; r <= rows; r++) {
+        const vf = r / rows; // 0 = bottom button point, 1 = collar top
+        const y = THREE.MathUtils.lerp(yEnd, yTop, vf);
+        // Lapel widens from center button up to notch peak at ~65%, then curves into neck collar
+        const innerArc = THREE.MathUtils.lerp(0.02, 0.24, Math.pow(vf, 1.2));
+        const widthArc = Math.sin(Math.pow(vf, 0.72) * Math.PI * 0.92) * maxArc;
+        const outerArc = innerArc + widthArc;
+
+        for (let c = 0; c <= cols; c++) {
+          const cf = c / cols;
+          const theta = side * THREE.MathUtils.lerp(innerArc, outerArc, cf);
+          // Slight 3D lifted fold along the outer lapel edge
+          const lift = 0.0055 + Math.sin(cf * Math.PI) * 0.0045;
+          const rad = sampleR(y, theta) + lift;
+          pos.push(Math.sin(theta) * rad, y, Math.cos(theta) * rad);
+        }
+      }
+
+      const st = cols + 1;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const a = r * st + c;
+          const b = a + 1;
+          const d = (r + 1) * st + c;
+          if (side > 0) idx.push(a, b, d, b, d + 1, d);
+          else idx.push(a, d, b, b, d, d + 1);
+        }
+      }
+
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geom.setIndex(idx);
+      geom.computeVertexNormals();
+      group.add(new THREE.Mesh(geom, trimMat));
+    }
+
+    if (withAccentPiping) {
+      const pts: THREE.Vector3[] = [];
+      for (let k = 0; k <= 10; k++) {
+        const vf = k / 10;
+        const y = THREE.MathUtils.lerp(yEnd, yTop - 0.01, vf);
+        const theta = -THREE.MathUtils.lerp(0.02, 0.24, Math.pow(vf, 1.2));
+        const rad = sampleR(y, theta) + 0.0085;
+        pts.push(new THREE.Vector3(Math.sin(theta) * rad, y, Math.cos(theta) * rad));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.0032, 8, false), accentMat));
+    }
+  };
+
   // =========================================================================
-  // 1. BOTTOMS: TROUSERS, JEANS, SKIRT (100% SHRINKWRAPPED TO XBOT PELVIS & LEGS)
+  // 1. BOTTOMS: TROUSERS, JEANS, SKIRT
   // =========================================================================
   if (isBottom) {
-    const waistTopY = env.waistY - 0.01;
+    const waistTopY = env.waistY + 0.005;
 
     if (garmentType === 'skirt') {
-      const skirtLen = THREE.MathUtils.clamp(0.50 + lenDelta * 0.65, 0.30, 0.84);
+      const skirtLen = THREE.MathUtils.clamp(0.52 + lenDelta * 0.65, 0.30, 0.84);
       const yBottom = Math.max(0.12, waistTopY - skirtLen);
       const { mesh, sampleR } = buildContouredTorsoMesh({
         yBottom,
         yTopBack: waistTopY,
         neckDropFront: 0,
-        baseEase: 0.012 + fitAdd,
-        drapeFromChest: 0.15,
-        hemFlare: details.fit === 'slim' ? 0.10 : 0.32,
+        baseEase: 0.018 + fitAdd,
+        drapeFromChest: 0.20,
+        hemFlare: details.fit === 'slim' ? 0.12 : 0.32,
         pleatAmp: 0.014,
-        foldAmp: 0.0025,
+        foldAmp: 0.0022,
         rings: 42,
         segs: 64,
       });
       group.add(mesh);
       group.add(buildTrimBand(sampleR, waistTopY + 0.004, 0, 0.036, 0.003, 56, trimMat));
     } else {
-      // Trousers & Jeans: shrinkwrapped pelvis/waist wrap + shrinkwrapped anatomical legs!
+      // Trousers & Jeans: crisp pelvis wrap + sleek tapered anatomical legs (NO saddlebag puffiness!)
       const isJeans = garmentType === 'jeans';
-      const ease = (isJeans ? 0.011 : 0.015) + fitAdd;
+      const ease = (isJeans ? 0.015 : 0.018) + fitAdd;
 
       const { mesh: pelvisMesh, sampleR } = buildContouredTorsoMesh({
-        yBottom: env.hipsY - 0.14,
+        yBottom: env.hipsY - 0.13,
         yTopBack: waistTopY,
         neckDropFront: 0,
         baseEase: ease,
         drapeFromChest: 0.0,
         hemFlare: 0.0,
         pleatAmp: 0.0,
-        foldAmp: 0.0015,
+        foldAmp: 0.0012,
         rings: 24,
         segs: 56,
       });
       group.add(pelvisMesh);
-      group.add(buildTrimBand(sampleR, waistTopY + 0.004, 0, 0.036, 0.003, 56, trimMat));
+      group.add(buildTrimBand(sampleR, waistTopY + 0.004, 0, 0.032, 0.0025, 56, trimMat));
 
       const legEndT = details.length === 'cropped' ? 0.78 : 0.98;
-      const straightness = isJeans ? 0.18 : 0.34;
+      const straightness = isJeans ? 0.16 : 0.30;
 
-      group.add(
-        buildShrinkwrappedLimbMesh(
-          env.leftLeg,
-          0.0,
-          legEndT,
-          ease + 0.005,
-          ease + (isJeans ? 0.003 : 0.012),
-          straightness,
-          0.0022,
-          28,
-          28,
-          fabricMat,
-        ),
-      );
-      group.add(
-        buildShrinkwrappedLimbMesh(
-          env.rightLeg,
-          0.0,
-          legEndT,
-          ease + 0.005,
-          ease + (isJeans ? 0.003 : 0.012),
-          straightness,
-          0.0022,
-          28,
-          28,
-          fabricMat,
-        ),
-      );
+      // Start legs slightly inside pelvis wrap (t = 0.03) with matching ease for a clean trouser line!
+      for (const leg of [env.leftLeg, env.rightLeg]) {
+        group.add(
+          buildShrinkwrappedLimbMesh(
+            leg,
+            0.03,
+            legEndT,
+            ease - 0.002,
+            ease + (isJeans ? 0.002 : 0.010),
+            straightness,
+            0.0018,
+            28,
+            28,
+            fabricMat,
+          ),
+        );
+      }
 
       if (details.pockets === 'cargo') {
         for (const leg of [env.leftLeg, env.rightLeg]) {
           const midFrame = sampleLimbCenterline(leg.start, leg.mid, leg.end, 0.30);
           const sideSign = leg.start.x >= 0 ? 1 : -1;
-          const rOut = sampleLimbBodyR(leg, 0.30, sideSign > 0 ? 0 : Math.PI) + ease + 0.012;
-          const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.11, 0.085), trimMat);
+          const rOut = sampleLimbBodyR(leg, 0.30, sideSign > 0 ? 0 : Math.PI) + ease + 0.010;
+          const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.11, 0.082), trimMat);
           cargo.position.set(midFrame.center.x + sideSign * rOut, midFrame.center.y, midFrame.center.z);
           group.add(cargo);
         }
@@ -1048,7 +1201,7 @@ export function buildShrinkwrappedGarment(
   }
 
   // =========================================================================
-  // 2. TOPS, OUTERWEAR & DRESSES (SHRINKWRAPPED TORSO + SEAMLESS ANATOMICAL SLEEVES)
+  // 2. TOPS, OUTERWEAR & DRESSES
   // =========================================================================
   const isTshirt = garmentType === 'tshirt';
   const isHoodie = garmentType === 'hoodie';
@@ -1058,52 +1211,55 @@ export function buildShrinkwrappedGarment(
   const isDress = garmentType === 'dress';
 
   const baseEase =
-    (isTshirt ? 0.010 : isShirt ? 0.012 : isDress ? 0.011 : isHoodie ? 0.018 : isJacket ? 0.019 : 0.022) + fitAdd;
+    (isTshirt ? 0.016 : isShirt ? 0.017 : isDress ? 0.017 : isHoodie ? 0.021 : isJacket ? 0.022 : 0.024) + fitAdd;
 
   const baseBottomY = isCoat
     ? 0.44
     : isDress
       ? 0.48
       : isHoodie || isJacket
-        ? 0.80
-        : 0.83; // tshirt & shirt end neatly at mid-hip
+        ? 0.81
+        : 0.84;
 
   const yBottom = THREE.MathUtils.clamp(baseBottomY - lenDelta * 0.55, 0.18, 1.02);
-  const yTopBack = env.neckY - 0.005;
+  const yTopBack = env.neckY + 0.002;
   const neckDropFront =
     details.collar === 'v_neck'
-      ? 0.095
+      ? 0.090
       : details.collar === 'lapel'
-        ? 0.075
+        ? 0.068
         : details.collar === 'stand' || details.collar === 'hood' || details.hood
           ? 0.020
-          : 0.042; // classic sculpted crewneck scoop!
+          : 0.042;
 
   const { mesh: torsoMesh, sampleR } = buildContouredTorsoMesh({
     yBottom,
     yTopBack,
     neckDropFront,
     baseEase,
-    drapeFromChest: isTshirt ? 0.45 : isHoodie ? 0.65 : isCoat || isJacket ? 0.72 : isDress ? 0.12 : 0.38,
+    drapeFromChest: isTshirt ? 0.48 : isHoodie ? 0.65 : isCoat || isJacket ? 0.72 : isDress ? 0.15 : 0.40,
     hemFlare: isDress ? 0.44 : isCoat ? 0.22 : 0.0,
     pleatAmp: isDress ? 0.016 : isCoat ? 0.005 : 0.0,
-    foldAmp: isTshirt || isShirt ? 0.0022 : 0.0032,
-    rings: isCoat || isDress ? 56 : 42,
+    foldAmp: isTshirt || isShirt ? 0.0018 : 0.0026,
+    rings: isCoat || isDress ? 56 : 44,
     segs: 64,
   });
   group.add(torsoMesh);
 
-  // Ribbed hem band for Hoodie & Jacket
+  // Crisp stitched hem / ribbed waistband finish
   if (isHoodie || isJacket) {
-    group.add(buildTrimBand(sampleR, yBottom + 0.048, 0, 0.052, -0.003, 56, trimMat));
+    group.add(buildTrimBand(sampleR, yBottom + 0.052, 0, 0.056, 0.001, 64, trimMat));
+  } else if (isTshirt || isShirt) {
+    // Clean thin folded bottom hem band so T-shirt hem looks tailored and razor straight!
+    group.add(buildTrimBand(sampleR, yBottom + 0.018, 0, 0.020, 0.0015, 64, fabricMat));
   }
 
-  // ===== SHRINKWRAPPED ANATOMICAL SLEEVES (FOLLOW EXACT POSED ARM SURFACE — ZERO SHOULDER BALLS!) =====
+  // ===== SHRINKWRAPPED ANATOMICAL SLEEVES =====
   if (details.sleeves !== 'sleeveless') {
     const isShort = details.sleeves === 'short';
     const sleeveEndT = isShort ? 0.34 : 0.96;
-    const sleeveEaseTop = baseEase + 0.003;
-    const sleeveEaseBot = isShort ? baseEase + 0.009 : baseEase + (details.cuffs === 'ribbed' ? -0.002 : 0.006);
+    const sleeveEaseTop = baseEase + 0.002;
+    const sleeveEaseBot = isShort ? baseEase + 0.008 : baseEase + (details.cuffs === 'ribbed' ? -0.002 : 0.005);
     const hasCuff = !isShort && details.cuffs !== 'none';
 
     for (const arm of [env.leftArm, env.rightArm]) {
@@ -1115,7 +1271,7 @@ export function buildShrinkwrappedGarment(
           sleeveEaseTop,
           sleeveEaseBot,
           isShort ? 0.28 : 0.24,
-          0.002,
+          0.0018,
           isShort ? 14 : 26,
           26,
           fabricMat,
@@ -1126,46 +1282,33 @@ export function buildShrinkwrappedGarment(
     }
   }
 
-  // ===== REAL CONTOURED COLLAR / NECKLINE RIB / HOOD =====
+  // ===== REAL CONTOURED COLLAR / NECKLINE RIB / FLUSH LAPELS / HOOD =====
   if (details.hood || details.collar === 'hood') {
     const hood = new THREE.Mesh(
-      new THREE.SphereGeometry(0.132 + fitAdd * 0.6, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.66),
+      new THREE.SphereGeometry(0.135 + fitAdd * 0.6, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.66),
       trimMat,
     );
-    hood.position.set(0, yTopBack + 0.022, -0.068);
+    hood.position.set(0, yTopBack + 0.024, -0.068);
     hood.rotation.x = -0.52;
     group.add(hood);
-    group.add(buildTrimBand(sampleR, yTopBack + 0.006, neckDropFront, 0.024, 0.003, 56, trimMat));
+    group.add(buildTrimBand(sampleR, yTopBack + 0.006, neckDropFront, 0.024, 0.003, 64, trimMat));
   } else if (details.collar === 'stand') {
-    group.add(buildTrimBand(sampleR, yTopBack + 0.048, 0.008, 0.056, 0.004, 56, trimMat));
+    group.add(buildTrimBand(sampleR, yTopBack + 0.048, 0.008, 0.056, 0.004, 64, trimMat));
   } else if (details.collar === 'lapel' || details.collar === 'classic') {
-    group.add(buildTrimBand(sampleR, yTopBack + 0.016, neckDropFront * 0.7, 0.028, 0.004, 56, trimMat));
-    // Surface-conforming lapels sitting flush on chest
-    for (const side of [-1, 1]) {
-      const lapelY = env.chestY + 0.03;
-      const theta = side * 0.28;
-      const rSurf = sampleR(lapelY, theta) + 0.006;
-      const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.056, isShirt ? 0.12 : 0.20, 0.010), trimMat);
-      lapel.position.set(Math.sin(theta) * rSurf, lapelY, Math.cos(theta) * rSurf);
-      lapel.rotation.y = theta;
-      lapel.rotation.z = side * -0.24;
-      group.add(lapel);
-    }
-    if (details.collar === 'lapel') {
-      const pY = env.chestY + 0.03;
-      const rSurf = sampleR(pY, -0.15) + 0.008;
-      const piping = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.18, 0.010), accentMat);
-      piping.position.set(Math.sin(-0.15) * rSurf, pY, Math.cos(-0.15) * rSurf);
-      piping.rotation.y = -0.15;
-      piping.rotation.z = 0.22;
-      group.add(piping);
-    }
+    group.add(buildTrimBand(sampleR, yTopBack + 0.014, neckDropFront * 0.72, 0.026, 0.0035, 64, trimMat));
+    buildFlushLapels(
+      sampleR,
+      yTopBack - neckDropFront * 0.65,
+      isShirt ? env.chestY - 0.02 : env.chestY - 0.10,
+      isShirt ? 0.22 : 0.34,
+      details.collar === 'lapel',
+    );
   } else {
-    // Crisp rolled crewneck / V-neck rib band flush along the curved neckline!
-    group.add(buildTrimBand(sampleR, yTopBack + 0.005, neckDropFront, 0.022, 0.0035, 64, trimMat));
+    // Crisp curved crewneck / V-neck rib band
+    group.add(buildTrimBand(sampleR, yTopBack + 0.004, neckDropFront, 0.022, 0.0035, 64, trimMat));
   }
 
-  // ===== SURFACE-CONFORMING HARDWARE (ZIPPER, BUTTONS, POCKETS — NEVER FLOATING!) =====
+  // ===== SURFACE-CONFORMING HARDWARE (ZIPPER, BUTTONS, POCKETS) =====
   const frontTopY = yTopBack - neckDropFront - 0.015;
   const frontBodyH = Math.max(0.18, frontTopY - yBottom);
 
@@ -1174,20 +1317,19 @@ export function buildShrinkwrappedGarment(
     const pts: THREE.Vector3[] = [];
     for (let k = 0; k <= 12; k++) {
       const y = THREE.MathUtils.lerp(zipBottomY, frontTopY, k / 12);
-      const r = sampleR(y, 0) + 0.004;
+      const r = sampleR(y, 0) + 0.0045;
       pts.push(new THREE.Vector3(0, y, r));
     }
     const zipCurve = new THREE.CatmullRomCurve3(pts);
-    const zipTube = new THREE.Mesh(new THREE.TubeGeometry(zipCurve, 16, 0.0045, 8, false), hardwareMat);
-    group.add(zipTube);
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(zipCurve, 16, 0.0042, 8, false), hardwareMat));
   }
 
   if (details.buttons !== 'none' && details.buttons !== 'concealed') {
     const count = Math.min(5, Math.max(2, Math.floor(frontBodyH * 4.5)));
     for (let i = 0; i < count; i++) {
-      const btnY = frontTopY - 0.06 - i * 0.095;
-      if (btnY < yBottom + 0.05) break;
-      const r = sampleR(btnY, 0) + 0.0045;
+      const btnY = frontTopY - 0.08 - i * 0.095;
+      if (btnY < yBottom + 0.06) break;
+      const r = sampleR(btnY, 0) + 0.0048;
       const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.005, 16), hardwareMat);
       btn.rotation.x = Math.PI / 2;
       btn.position.set(0, btnY, r);
@@ -1197,9 +1339,9 @@ export function buildShrinkwrappedGarment(
 
   if (details.pockets !== 'none') {
     if (details.pockets === 'kangaroo') {
-      // Curved kangaroo pouch directly conforming to the lower-front torso curve!
-      const pTop = yBottom + Math.min(0.22, frontBodyH * 0.36);
-      const pBot = yBottom + 0.055;
+      // Positioned neatly ABOVE the ribbed waistband so pocket and hem never clash
+      const pBot = yBottom + 0.068;
+      const pTop = yBottom + Math.min(0.24, frontBodyH * 0.40);
       const pPositions: number[] = [];
       const pIndices: number[] = [];
       const pCols = 14;
@@ -1207,7 +1349,7 @@ export function buildShrinkwrappedGarment(
       for (let r = 0; r <= pRows; r++) {
         const vf = r / pRows;
         const y = THREE.MathUtils.lerp(pBot, pTop, vf);
-        const halfArc = THREE.MathUtils.lerp(0.68, 0.48, vf);
+        const halfArc = THREE.MathUtils.lerp(0.64, 0.44, vf);
         for (let c = 0; c <= pCols; c++) {
           const theta = THREE.MathUtils.lerp(-halfArc, halfArc, c / pCols);
           const rad = sampleR(y, theta) + 0.007;
@@ -1234,7 +1376,7 @@ export function buildShrinkwrappedGarment(
       const pY = details.pockets === 'patch' ? env.chestY - 0.05 : yBottom + Math.min(0.24, frontBodyH * 0.32);
       for (const side of [-1, 1]) {
         const theta = side * 0.46;
-        const rad = sampleR(pY, theta) + 0.005;
+        const rad = sampleR(pY, theta) + 0.0055;
         const pMesh = new THREE.Mesh(new THREE.BoxGeometry(pW, pH, 0.007), trimMat);
         pMesh.position.set(Math.sin(theta) * rad, pY, Math.cos(theta) * rad);
         pMesh.rotation.y = theta;
