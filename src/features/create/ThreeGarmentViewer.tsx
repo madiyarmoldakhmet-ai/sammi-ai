@@ -359,13 +359,13 @@ function buildTailoredGarmentGroup(
     ];
     const body = new THREE.Mesh(new THREE.LatheGeometry(garmentPts, 44), fabricMat);
     body.position.set(0, bottomY, 0);
-    body.scale.set(1.06, 1.0, 0.70);
+    body.scale.set(1.08, 1.0, 0.76);
     group.add(body);
 
-    const shoulder = new THREE.Mesh(new THREE.CapsuleGeometry(0.070 * fitScale, 0.36 * fitScale, 10, 22), fabricMat);
+    const shoulder = new THREE.Mesh(new THREE.CapsuleGeometry(0.074 * fitScale, 0.37 * fitScale, 10, 22), fabricMat);
     shoulder.rotation.z = Math.PI / 2;
-    shoulder.position.set(0, 1.36, 0);
-    shoulder.scale.set(1, 0.94, 0.80);
+    shoulder.position.set(0, 1.365, -0.004);
+    shoulder.scale.set(1, 0.96, 0.84);
     group.add(shoulder);
 
     if (details.sleeves !== 'sleeveless') {
@@ -435,17 +435,17 @@ function buildTailoredGarmentGroup(
     if (details.buttons !== 'none' && details.buttons !== 'concealed') {
       const count = Math.min(5, Math.max(2, Math.floor(bodyHeight * 4.5)));
       for (let i = 0; i < count; i++) {
-        const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.010, 16), hardwareMat);
+        const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.008, 16), hardwareMat);
         btn.rotation.x = Math.PI / 2;
-        btn.position.set(0, topY - 0.16 - i * 0.115, 0.148 * fitScale);
+        btn.position.set(0, topY - 0.16 - i * 0.115, 0.138 * fitScale);
         group.add(btn);
       }
     }
 
     if (details.pockets !== 'none') {
-      const zFront = 0.144 * fitScale * ((hemFactor + 1) / 2);
+      const zFront = 0.136 * fitScale * ((hemFactor + 1) / 2);
       if (details.pockets === 'kangaroo') {
-        const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.22 * fitScale, 0.135, 0.030), trimMat);
+        const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.22 * fitScale, 0.135, 0.022), trimMat);
         pouch.position.set(0, bottomY + bodyHeight * 0.26, zFront);
         group.add(pouch);
       } else {
@@ -453,7 +453,7 @@ function buildTailoredGarmentGroup(
         const pW = details.pockets === 'cargo' ? 0.10 : 0.085;
         const pY = details.pockets === 'patch' ? topY - 0.24 : bottomY + bodyHeight * 0.30;
         for (const side of [-1, 1]) {
-          const pMesh = new THREE.Mesh(new THREE.BoxGeometry(pW, pH, 0.022), trimMat);
+          const pMesh = new THREE.Mesh(new THREE.BoxGeometry(pW, pH, 0.016), trimMat);
           pMesh.position.set(side * 0.098 * fitScale, pY, zFront);
           group.add(pMesh);
         }
@@ -609,6 +609,7 @@ export function ThreeGarmentViewer({
 
     // Load real articulated anatomical 3D human mesh (/models/xbot.glb)
     let cancelled = false;
+    let mixer: THREE.AnimationMixer | null = null;
     const glbMannequinMat = new THREE.MeshStandardMaterial({
       color: 0xd6d3cd,
       roughness: 0.48,
@@ -632,6 +633,16 @@ export function ThreeGarmentViewer({
             node.material = name.includes('joint') ? glbAccentMat : glbMannequinMat;
           }
         });
+
+        // Apply built-in relaxed standing "idle" pose so arms hang naturally inside sleeves instead of T-pose
+        const idleClip = gltf.animations?.find((clip) => clip.name.toLowerCase() === 'idle') ?? gltf.animations?.[0];
+        if (idleClip) {
+          mixer = new THREE.AnimationMixer(model);
+          const action = mixer.clipAction(idleClip);
+          action.play();
+          mixer.update(0.1);
+          model.updateMatrixWorld(true);
+        }
 
         // Normalize GLB height to 1.70 units with feet resting at y = 0
         const box = new THREE.Box3().setFromObject(model);
@@ -693,6 +704,7 @@ export function ThreeGarmentViewer({
 
     return () => {
       cancelled = true;
+      mixer?.stopAllAction();
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
       renderer!.domElement.removeEventListener('webglcontextlost', onContextLost);
