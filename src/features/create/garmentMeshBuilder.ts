@@ -1349,8 +1349,9 @@ export function buildShrinkwrappedGarment(
               targetX = side > 0 ? Math.max(-0.002, targetX) : Math.min(0.002, targetX);
             }
 
-            // Smoothly morph from crotch ring to pelvis/waist half-ring (zero horizontal step!)
-            const vx = THREE.MathUtils.lerp(cx0, targetX, smoothV);
+            // Smoothly morph from crotch ring to pelvis/waist half-ring; pull inner seam to x = 0 rapidly so fly closes cleanly
+            const seamBlend = isInner ? Math.pow(vf, 0.38) : smoothV;
+            const vx = THREE.MathUtils.lerp(cx0, targetX, seamBlend);
             const vz = THREE.MathUtils.lerp(cz0, targetZ, smoothV);
 
             // Guarantee vertex never dips inside real body torso/pelvis surface at height y
@@ -1433,6 +1434,76 @@ export function buildShrinkwrappedGarment(
         geom.setIndex(indices);
         geom.computeVertexNormals();
         group.add(new THREE.Mesh(geom, fabricMat));
+      }
+
+      // Watertight center front fly + crotch under-arch + center back seat bridge
+      // (tucked cleanly inside the left/right trouser panels so outer silhouette stays 100% sleek with ZERO keyhole split!)
+      {
+        const bCols = 14;
+        const bRows = 16;
+        const bPos: number[] = [];
+        const bUvs: number[] = [];
+        const bIdx: number[] = [];
+
+        // Continuous U-shaped strip: front waistband -> front crotch -> under-crotch -> back crotch -> back waistband
+        const arcHalf = 0.68; // radians (~39 deg each side of center fly & center seat)
+        for (let r = 0; r <= bRows; r++) {
+          const rf = r / bRows; // 0 = front waist, 0.5 = under-crotch, 1 = back waist
+          const isFront = rf < 0.45;
+          const isBack = rf > 0.55;
+
+          for (let c = 0; c <= bCols; c++) {
+            const cf = c / bCols; // 0 = right (-X), 1 = left (+X)
+            const sNorm = cf * 2 - 1; // -1 .. +1
+            let x: number;
+            let y: number;
+            let z: number;
+
+            if (isFront) {
+              const vf = 1 - rf / 0.45; // 1 at waist -> 0 at crotch
+              y = THREE.MathUtils.lerp(crotchY + 0.005, waistTopY, vf);
+              const theta = sNorm * arcHalf;
+              const rad = sampleTorsoBodyR(env, y, theta) + ease;
+              x = Math.sin(theta) * rad;
+              z = Math.cos(theta) * rad;
+            } else if (isBack) {
+              const vf = (rf - 0.55) / 0.45; // 0 at crotch -> 1 at waist
+              y = THREE.MathUtils.lerp(crotchY + 0.005, waistTopY, vf);
+              const theta = Math.PI - sNorm * arcHalf;
+              const rad = sampleTorsoBodyR(env, y, theta) + ease;
+              x = Math.sin(theta) * rad;
+              z = Math.cos(theta) * rad;
+            } else {
+              // Smooth under-crotch gusset connecting front fly seamlessly to back seat
+              const uf = (rf - 0.45) / 0.10; // 0 = front crotch -> 1 = back crotch
+              const rFront = sampleTorsoBodyR(env, crotchY + 0.005, sNorm * arcHalf) + ease;
+              const rBack = sampleTorsoBodyR(env, crotchY + 0.005, Math.PI - sNorm * arcHalf) + ease;
+              x = THREE.MathUtils.lerp(Math.sin(sNorm * arcHalf) * rFront, Math.sin(Math.PI - sNorm * arcHalf) * rBack, uf);
+              z = THREE.MathUtils.lerp(Math.cos(sNorm * arcHalf) * rFront, Math.cos(Math.PI - sNorm * arcHalf) * rBack, uf);
+              y = crotchY + 0.005 - Math.sin(uf * Math.PI) * 0.018;
+            }
+
+            bPos.push(x, y, z);
+            bUvs.push(cf, rf);
+          }
+        }
+
+        const bst = bCols + 1;
+        for (let r = 0; r < bRows; r++) {
+          for (let c = 0; c < bCols; c++) {
+            const a = r * bst + c;
+            const b = a + 1;
+            const d = (r + 1) * bst + c;
+            bIdx.push(a, d, b, b, d, d + 1);
+          }
+        }
+
+        const bridgeGeom = new THREE.BufferGeometry();
+        bridgeGeom.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
+        bridgeGeom.setAttribute('uv', new THREE.Float32BufferAttribute(bUvs, 2));
+        bridgeGeom.setIndex(bIdx);
+        bridgeGeom.computeVertexNormals();
+        group.add(new THREE.Mesh(bridgeGeom, fabricMat));
       }
 
       // Crisp tailored waistband sitting cleanly at waistTopY
