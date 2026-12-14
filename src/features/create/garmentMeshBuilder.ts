@@ -1233,99 +1233,210 @@ export function buildShrinkwrappedGarment(
       group.add(mesh);
       group.add(buildTrimBand(sampleR, waistTopY + 0.004, 0, 0.036, 0.003, 56, trimMat));
     } else {
-      // Trousers & Jeans: smooth vertical tailored drape from waist -> hips -> thighs -> ankles
-      // (ZERO saddlebag puffiness, ZERO rear glute shelf, ZERO pelvis-to-leg seam crease!)
+      // TRUE REAL-WORLD TAILORED TROUSERS & JEANS:
+      // Left & Right continuous seamless trouser panels running uninterrupted from ankle -> knee -> thigh -> hip -> waist,
+      // joined cleanly along the center front fly & center back seat seam (x = 0) above the crotch —
+      // ZERO separate pelvis box, ZERO horizontal shelf, ZERO saddlebag double-bump, ZERO rear glute undercut!
       const isJeans = garmentType === 'jeans';
-      const ease = (isJeans ? 0.011 : 0.013) + fitAdd;
-
-      const pelvisBottomY = env.hipsY - 0.16;
-      const pelvisRings = 24;
-      const pelvisSegs = 56;
-      const pPos: number[] = [];
-      const pUvs: number[] = [];
-      const pIdx: number[] = [];
-
-      // Precompute hip peak radius per angle so trousers hang straight down from glutes/hips instead of undercutting!
-      const hipPeakR = new Float32Array(pelvisSegs);
-      for (let j = 0; j < pelvisSegs; j++) {
-        const theta = (j / pelvisSegs) * Math.PI * 2 - Math.PI;
-        hipPeakR[j] = Math.max(
-          sampleTorsoBodyR(env, env.hipsY, theta),
-          sampleTorsoBodyR(env, env.hipsY - 0.05, theta),
-        );
-      }
-      smoothRadiusRing(hipPeakR, 8, true);
+      const ease = (isJeans ? 0.012 : 0.015) + fitAdd;
+      const crotchY = env.hipsY - 0.125;
+      const legEndT = details.length === 'cropped' ? 0.78 : 0.98;
+      const straightness = isJeans ? 0.20 : 0.36;
 
       const waistSampleR = (y: number, theta: number) => sampleTorsoBodyR(env, y, theta) + ease;
 
-      for (let i = 0; i <= pelvisRings; i++) {
-        const v = i / pelvisRings;
-        const y = THREE.MathUtils.lerp(pelvisBottomY, waistTopY, v);
-        const rowR = new Float32Array(pelvisSegs);
-        for (let j = 0; j < pelvisSegs; j++) {
-          const theta = (j / pelvisSegs) * Math.PI * 2 - Math.PI;
-          const bodyR = sampleTorsoBodyR(env, y, theta);
-          // Below hip apex: drape gently straight down from hipPeakR (eliminating rear glute shelf & V-seam!)
-          const belowHip = y < env.hipsY ? THREE.MathUtils.clamp((env.hipsY - y) / 0.16, 0, 1) : 0;
-          const straightDrapeR = THREE.MathUtils.lerp(bodyR, hipPeakR[j]! * 0.96, belowHip * 0.72);
-          rowR[j] = Math.max(bodyR + 0.008, straightDrapeR + ease);
+      const legList: { limb: LimbEnvelope; side: 1 | -1 }[] = [
+        { limb: env.leftLeg, side: 1 },
+        { limb: env.rightLeg, side: -1 },
+      ];
+
+      for (const { limb, side } of legList) {
+        const legRings = 24;
+        const hipRings = 16;
+        const totalR = legRings + hipRings;
+        const segs = 32;
+
+        // Precompute each ring's (x, y, z) coordinates from ankle (i=0) -> crotch (i=legRings) -> waist (i=totalR)
+        const ringPts: Float32Array[] = [];
+
+        // Reference top-of-thigh radius for smooth straight-leg trouser drape
+        let thighAvgR = 0;
+        for (let j = 0; j < segs; j++) {
+          thighAvgR += sampleLimbBodyR(limb, 0.08, (j / segs) * Math.PI * 2 - Math.PI);
         }
-        smoothRadiusRing(rowR, 7, true);
-        for (let j = 0; j <= pelvisSegs; j++) {
-          const u = j / pelvisSegs;
-          const theta = u * Math.PI * 2 - Math.PI;
-          const r = rowR[j % pelvisSegs]!;
-          pPos.push(Math.sin(theta) * r, y, Math.cos(theta) * r);
-          pUvs.push(u, v);
+        thighAvgR /= segs;
+
+        // Evaluate the exact cross-section at crotchY so leg->hip is C1 continuous
+        const frameCrotch = sampleLimbCenterline(limb.start, limb.mid, limb.end, 0.06);
+        const crotchPts = new Float32Array(segs * 3);
+
+        // 1. Lower leg rings: ankle (i=0) up to crotch (i=legRings)
+        for (let i = 0; i <= legRings; i++) {
+          const fracFromAnkle = i / legRings; // 0 = ankle, 1 = crotch
+          const t = THREE.MathUtils.lerp(legEndT, 0.06, fracFromAnkle);
+          const frame = sampleLimbCenterline(limb.start, limb.mid, limb.end, t);
+          const localEase = THREE.MathUtils.lerp(ease + (isJeans ? 0.003 : 0.010), ease + 0.002, fracFromAnkle);
+          const radii = new Float32Array(segs);
+
+          for (let j = 0; j < segs; j++) {
+            const phi = (j / segs) * Math.PI * 2 - Math.PI;
+            const bodyR = sampleLimbBodyR(limb, THREE.MathUtils.clamp(t, 0, 1), phi);
+            const relaxed = Math.max(
+              bodyR + localEase,
+              THREE.MathUtils.lerp(bodyR + localEase, thighAvgR * 0.90 + localEase, straightness * (1 - fracFromAnkle)),
+            );
+            const fold = Math.sin(phi * 4 + t * 7) * 0.0014 * Math.sin(fracFromAnkle * Math.PI);
+            radii[j] = relaxed + fold;
+          }
+          smoothRadiusRing(radii, i <= 2 || i >= legRings - 2 ? 5 : 2, true);
+
+          const pts = new Float32Array(segs * 3);
+          for (let j = 0; j < segs; j++) {
+            const phi = (j / segs) * Math.PI * 2 - Math.PI;
+            const r = radii[j]!;
+            const vx = frame.center.x + (frame.uAxis.x * Math.cos(phi) + frame.vAxis.x * Math.sin(phi)) * r;
+            const vy = i === legRings ? crotchY : frame.center.y + (frame.uAxis.y * Math.cos(phi) + frame.vAxis.y * Math.sin(phi)) * r;
+            const vz = frame.center.z + (frame.uAxis.z * Math.cos(phi) + frame.vAxis.z * Math.sin(phi)) * r;
+            // Prevent inner leg from crossing x = 0 midline cleanly
+            const clampedX = side > 0 ? Math.max(-0.004, vx) : Math.min(0.004, vx);
+            pts[j * 3] = clampedX;
+            pts[j * 3 + 1] = vy;
+            pts[j * 3 + 2] = vz;
+          }
+          if (i === legRings) crotchPts.set(pts);
+          ringPts.push(pts);
         }
-      }
 
-      const st = pelvisSegs + 1;
-      for (let i = 0; i < pelvisRings; i++) {
-        for (let j = 0; j < pelvisSegs; j++) {
-          const a = i * st + j;
-          const b = a + 1;
-          const c = (i + 1) * st + j;
-          const d = c + 1;
-          pIdx.push(a, b, c, b, d, c);
+        // 2. Upper pelvis/hip rings: crotch (k=1) continuously up to waistTopY (k=hipRings)
+        // Maps each angle smoothly onto the exact half-body torso/pelvis surface (outer/front/back) and center seam (x = 0)
+        for (let k = 1; k <= hipRings; k++) {
+          const vf = k / hipRings; // 0 = crotch, 1 = waistTopY
+          const smoothV = vf * vf * (3 - 2 * vf);
+          const y = THREE.MathUtils.lerp(crotchY, waistTopY, vf);
+          const pts = new Float32Array(segs * 3);
+
+          // Center of this half-panel shifts smoothly from thigh center toward (side * 0.045, y, 0)
+          const halfCx = THREE.MathUtils.lerp(frameCrotch.center.x, side * 0.03, smoothV);
+
+          for (let j = 0; j < segs; j++) {
+            const cx0 = crotchPts[j * 3]!;
+            const cz0 = crotchPts[j * 3 + 2]!;
+            // Direction from panel center determines whether this vertex is outer-hip, front, back, or inner fly seam
+            const dirX = cx0 - frameCrotch.center.x;
+            const dirZ = cz0 - frameCrotch.center.z;
+
+            // Compute target point on the true body pelvis/waist half-contour at height y
+            const isInner = side * dirX < -0.012;
+            let targetX: number;
+            let targetZ: number;
+
+            if (isInner) {
+              // Inner thigh seamlessly rises up into the center front fly & center back seat seam at x = 0!
+              const seamSignZ = dirZ >= 0 ? 1 : -1;
+              const seamTheta = seamSignZ > 0 ? 0 : Math.PI;
+              const seamZ = seamSignZ * (sampleTorsoBodyR(env, y, seamTheta) + ease);
+              targetX = -side * 0.002; // slight 2mm overlap at x = 0 seals center seam 100% watertight
+              // Smoothly place inner vertices along the front/back profile from crotch center out to front/back fly
+              const zFrac = THREE.MathUtils.clamp(Math.abs(dirZ) / Math.max(0.03, thighAvgR), 0, 1);
+              targetZ = THREE.MathUtils.lerp(seamZ * 0.65, seamZ, zFrac);
+            } else {
+              // Outer, front, and back vertices map directly onto the true body pelvis/waist envelope at height y!
+              const bodyTheta = Math.atan2(halfCx + dirX * 1.4, dirZ * 1.35);
+              const bodyR = sampleTorsoBodyR(env, y, bodyTheta) + ease;
+              targetX = Math.sin(bodyTheta) * bodyR;
+              targetZ = Math.cos(bodyTheta) * bodyR;
+              // Keep strictly on this panel's side of x = 0
+              targetX = side > 0 ? Math.max(-0.002, targetX) : Math.min(0.002, targetX);
+            }
+
+            // Smoothly morph from crotch ring to pelvis/waist half-ring (zero horizontal step!)
+            const vx = THREE.MathUtils.lerp(cx0, targetX, smoothV);
+            const vz = THREE.MathUtils.lerp(cz0, targetZ, smoothV);
+
+            // Guarantee vertex never dips inside real body torso/pelvis surface at height y
+            const outTheta = Math.atan2(vx, vz);
+            const minBodyR = sampleTorsoBodyR(env, y, outTheta) + ease * 0.85;
+            const curR = Math.hypot(vx, vz);
+            if (!isInner && curR < minBodyR && curR > 0.01) {
+              const boost = minBodyR / curR;
+              pts[j * 3] = vx * boost;
+              pts[j * 3 + 1] = y;
+              pts[j * 3 + 2] = vz * boost;
+            } else {
+              pts[j * 3] = vx;
+              pts[j * 3 + 1] = y;
+              pts[j * 3 + 2] = vz;
+            }
+          }
+          ringPts.push(pts);
         }
-      }
-      // Closed bottom inseam gusset so 180° back view has zero inner-thigh gap
-      const centerIdx = pPos.length / 3;
-      pPos.push(0, pelvisBottomY + 0.018, 0);
-      pUvs.push(0.5, 0);
-      for (let j = 0; j < pelvisSegs; j++) {
-        pIdx.push(centerIdx, j + 1, j);
+
+        // 3. Vertical 3-pass smoothing across the crotch/hip transition zone (rings legRings-4 .. legRings+6)
+        // Melts away ANY remaining transition crease between upper thigh and hip!
+        for (let pass = 0; pass < 4; pass++) {
+          for (let i = Math.max(2, legRings - 4); i <= Math.min(totalR - 2, legRings + 7); i++) {
+            const prev = ringPts[i - 1]!;
+            const curr = ringPts[i]!;
+            const next = ringPts[i + 1]!;
+            for (let j = 0; j < segs; j++) {
+              const sx = curr[j * 3]! * 0.5 + (prev[j * 3]! + next[j * 3]!) * 0.25;
+              const sz = curr[j * 3 + 2]! * 0.5 + (prev[j * 3 + 2]! + next[j * 3 + 2]!) * 0.25;
+              // Preserve outer clearance
+              const y = curr[j * 3 + 1]!;
+              if (y >= crotchY) {
+                const th = Math.atan2(sx, sz);
+                const minR = sampleTorsoBodyR(env, y, th) + ease * 0.78;
+                const curR = Math.hypot(sx, sz);
+                const isInner = side * sx < 0.015;
+                if (!isInner && curR < minR && curR > 0.01) {
+                  const sc = minR / curR;
+                  curr[j * 3] = sx * sc;
+                  curr[j * 3 + 2] = sz * sc;
+                  continue;
+                }
+              }
+              curr[j * 3] = sx;
+              curr[j * 3 + 2] = sz;
+            }
+          }
+        }
+
+        // 4. Build single continuous BufferGeometry for this trouser leg+hip panel
+        const positions: number[] = [];
+        const uvs: number[] = [];
+        const indices: number[] = [];
+
+        for (let i = 0; i <= totalR; i++) {
+          const pts = ringPts[i]!;
+          const v = i / totalR;
+          for (let j = 0; j <= segs; j++) {
+            const idx = (j % segs) * 3;
+            positions.push(pts[idx]!, pts[idx + 1]!, pts[idx + 2]!);
+            uvs.push(j / segs, v);
+          }
+        }
+
+        const stride = segs + 1;
+        for (let i = 0; i < totalR; i++) {
+          for (let j = 0; j < segs; j++) {
+            const a = i * stride + j;
+            const b = a + 1;
+            const c = (i + 1) * stride + j;
+            const d = c + 1;
+            indices.push(a, c, b, b, c, d);
+          }
+        }
+
+        const geom = new THREE.BufferGeometry();
+        geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geom.setIndex(indices);
+        geom.computeVertexNormals();
+        group.add(new THREE.Mesh(geom, fabricMat));
       }
 
-      const pelvisGeom = new THREE.BufferGeometry();
-      pelvisGeom.setAttribute('position', new THREE.Float32BufferAttribute(pPos, 3));
-      pelvisGeom.setAttribute('uv', new THREE.Float32BufferAttribute(pUvs, 2));
-      pelvisGeom.setIndex(pIdx);
-      pelvisGeom.computeVertexNormals();
-      group.add(new THREE.Mesh(pelvisGeom, fabricMat));
-      group.add(buildTrimBand(waistSampleR, waistTopY + 0.004, 0, 0.032, 0.0025, 56, trimMat));
-
-      const legEndT = details.length === 'cropped' ? 0.78 : 0.98;
-      const straightness = isJeans ? 0.22 : 0.38;
-
-      // Start leg tubes cleanly inside pelvis with SLIMMER easeStart (ease - 0.001) so legs NEVER flare wider than hips!
-      for (const leg of [env.leftLeg, env.rightLeg]) {
-        group.add(
-          buildShrinkwrappedLimbMesh(
-            leg,
-            0.04,
-            legEndT,
-            ease - 0.001,
-            ease + (isJeans ? 0.004 : 0.011),
-            straightness,
-            0.0016,
-            28,
-            28,
-            fabricMat,
-          ),
-        );
-      }
+      // Crisp tailored waistband sitting cleanly at waistTopY
+      group.add(buildTrimBand(waistSampleR, waistTopY + 0.005, 0, 0.036, 0.003, 56, trimMat));
 
       if (details.pockets === 'cargo') {
         for (const leg of [env.leftLeg, env.rightLeg]) {
