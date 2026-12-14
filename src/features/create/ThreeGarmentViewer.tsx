@@ -15,7 +15,6 @@ import {
   setSavedRenderKey,
   type RenderStatus,
 } from './createRenderClient';
-import { GarmentModelPreview, type PreviewAngle } from './GarmentModelPreview';
 import {
   buildShrinkwrappedGarment,
   poseAndExtractBodyEnvelope,
@@ -121,7 +120,7 @@ export function ThreeGarmentViewer({
   });
 
   const [webglFailed, setWebglFailed] = useState(false);
-  const [viewMode, setViewMode] = useState<'3d' | 'photo' | '2d'>('3d');
+  const [viewMode, setViewMode] = useState<'3d' | 'photo'>('3d');
   const [bodyEnvelope, setBodyEnvelope] = useState<BodyEnvelope | null>(null);
   const [physicsProfile, setPhysicsProfile] = useState<ClothMaterialPhysics>(() =>
     getClothPhysicsProfile(fabric.materialType, fabric.texturePattern, fabric.weightGsm),
@@ -418,9 +417,7 @@ export function ThreeGarmentViewer({
     }
   };
 
-  const fallbackAngle: PreviewAngle =
-    directionIndex === 0 ? 'front' : directionIndex === 2 ? 'back' : 'side';
-  const effectiveMode = webglFailed && viewMode === '3d' ? '2d' : viewMode;
+  const effectiveMode = viewMode;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     dragStateRef.current = { active: true, startX: e.clientX, lastX: e.clientX, moved: false };
@@ -471,19 +468,17 @@ export function ThreeGarmentViewer({
           </span>
         </div>
 
-        {/* 3-Mode Studio Switcher: 3D Физика | AI Фото | 2D */}
+        {/* Studio Mode Switcher: 3D Физика | AI Фото (no 2D) */}
         <div className="flex border border-gray-200 bg-milk text-[11px] font-semibold">
-          {!webglFailed ? (
-            <button
-              type="button"
-              onClick={() => setViewMode('3d')}
-              className={`px-2.5 py-1.5 transition-colors ${
-                effectiveMode === '3d' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'
-              }`}
-            >
-              3D Физика
-            </button>
-          ) : null}
+          <button
+            type="button"
+            onClick={() => setViewMode('3d')}
+            className={`px-2.5 py-1.5 transition-colors ${
+              effectiveMode === '3d' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'
+            }`}
+          >
+            3D Физика
+          </button>
           <button
             type="button"
             onClick={() => setViewMode('photo')}
@@ -494,15 +489,6 @@ export function ThreeGarmentViewer({
             }`}
           >
             ✨ AI Фото
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('2d')}
-            className={`px-2.5 py-1.5 transition-colors ${
-              effectiveMode === '2d' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'
-            }`}
-          >
-            2D
           </button>
         </div>
       </div>
@@ -646,31 +632,22 @@ export function ThreeGarmentViewer({
             </div>
           )}
         </div>
-      ) : effectiveMode === '2d' ? (
+      ) : webglFailed ? (
         <div
-          key="view-2d"
-          onClick={onRotateClockwise}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onRotateClockwise();
-            }
-          }}
-          style={{ touchAction: 'manipulation' }}
-          className="w-full cursor-pointer"
+          key="view-webgl-fallback"
+          className="flex min-h-[380px] w-full flex-col items-center justify-center gap-3 p-6 text-center sm:min-h-[480px]"
         >
-          <GarmentModelPreview
-            garmentType={garmentType}
-            fabric={fabric}
-            details={details}
-            angle={fallbackAngle}
-            bodyType={bodyType}
-            heightCm={heightCm}
-            weightKg={weightKg}
-            hideBadges
-          />
+          <p className="font-display text-xl font-bold text-ink">WebGL 3D недоступен в этом браузере</p>
+          <p className="max-w-sm text-xs text-gray-600">
+            Откройте страницу в Safari или Chrome с поддержкой 3D, либо переключитесь на вкладку «✨ AI Фото» для рендера на живой модели.
+          </p>
+          <button
+            type="button"
+            onClick={() => setViewMode('photo')}
+            className="bg-brand-500 px-4 py-2 text-xs font-semibold text-paper hover:bg-brand-600"
+          >
+            Открыть ✨ AI Фото
+          </button>
         </div>
       ) : (
         <div
@@ -698,9 +675,7 @@ export function ThreeGarmentViewer({
         <span className="text-[11px] text-gray-600">
           {effectiveMode === '3d'
             ? `Физика ткани: ${physicsProfile.label} · вращайте 360°`
-            : effectiveMode === 'photo'
-              ? 'Меняйте ракурс (90°) и перерендеривайте фото с любой стороны'
-              : 'Нажмите на модель или кнопку для поворота на 90°'}
+            : 'Меняйте ракурс (90°) и перерендеривайте фото с любой стороны'}
         </span>
         <div className="flex items-center gap-1.5">
           {effectiveMode === '3d' ? (
