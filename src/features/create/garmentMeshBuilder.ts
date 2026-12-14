@@ -1445,42 +1445,46 @@ export function buildShrinkwrappedGarment(
         const bUvs: number[] = [];
         const bIdx: number[] = [];
 
-        // Continuous U-shaped strip: front waistband -> front crotch -> under-crotch -> back crotch -> back waistband
-        const arcHalf = 0.68; // radians (~39 deg each side of center fly & center seat)
+        // Continuous U-shaped strip: front waistband -> lower crotch under-arch -> back waistband
+        // Taper radial offset inward at left/right edges so bridge blends invisibly into both leg panels!
+        const arcHalf = 0.72;
+        const bridgeBottomY = crotchY - 0.032;
         for (let r = 0; r <= bRows; r++) {
-          const rf = r / bRows; // 0 = front waist, 0.5 = under-crotch, 1 = back waist
-          const isFront = rf < 0.45;
-          const isBack = rf > 0.55;
+          const rf = r / bRows;
+          const isFront = rf < 0.44;
+          const isBack = rf > 0.56;
 
           for (let c = 0; c <= bCols; c++) {
-            const cf = c / bCols; // 0 = right (-X), 1 = left (+X)
+            const cf = c / bCols;
             const sNorm = cf * 2 - 1; // -1 .. +1
+            // Smoothly feather the bridge's side margins slightly inward so it never casts a hard step crease
+            const edgeFeather = 1 - Math.pow(Math.abs(sNorm), 2.4) * 0.45;
+            const localEase = ease * (0.72 + 0.28 * edgeFeather);
             let x: number;
             let y: number;
             let z: number;
 
             if (isFront) {
-              const vf = 1 - rf / 0.45; // 1 at waist -> 0 at crotch
-              y = THREE.MathUtils.lerp(crotchY + 0.005, waistTopY, vf);
+              const vf = 1 - rf / 0.44;
+              y = THREE.MathUtils.lerp(bridgeBottomY, waistTopY, vf);
               const theta = sNorm * arcHalf;
-              const rad = sampleTorsoBodyR(env, y, theta) + ease;
+              const rad = sampleTorsoBodyR(env, y, theta) + localEase;
               x = Math.sin(theta) * rad;
               z = Math.cos(theta) * rad;
             } else if (isBack) {
-              const vf = (rf - 0.55) / 0.45; // 0 at crotch -> 1 at waist
-              y = THREE.MathUtils.lerp(crotchY + 0.005, waistTopY, vf);
+              const vf = (rf - 0.56) / 0.44;
+              y = THREE.MathUtils.lerp(bridgeBottomY, waistTopY, vf);
               const theta = Math.PI - sNorm * arcHalf;
-              const rad = sampleTorsoBodyR(env, y, theta) + ease;
+              const rad = sampleTorsoBodyR(env, y, theta) + localEase;
               x = Math.sin(theta) * rad;
               z = Math.cos(theta) * rad;
             } else {
-              // Smooth under-crotch gusset connecting front fly seamlessly to back seat
-              const uf = (rf - 0.45) / 0.10; // 0 = front crotch -> 1 = back crotch
-              const rFront = sampleTorsoBodyR(env, crotchY + 0.005, sNorm * arcHalf) + ease;
-              const rBack = sampleTorsoBodyR(env, crotchY + 0.005, Math.PI - sNorm * arcHalf) + ease;
+              const uf = (rf - 0.44) / 0.12;
+              const rFront = sampleTorsoBodyR(env, bridgeBottomY, sNorm * arcHalf) + localEase;
+              const rBack = sampleTorsoBodyR(env, bridgeBottomY, Math.PI - sNorm * arcHalf) + localEase;
               x = THREE.MathUtils.lerp(Math.sin(sNorm * arcHalf) * rFront, Math.sin(Math.PI - sNorm * arcHalf) * rBack, uf);
               z = THREE.MathUtils.lerp(Math.cos(sNorm * arcHalf) * rFront, Math.cos(Math.PI - sNorm * arcHalf) * rBack, uf);
-              y = crotchY + 0.005 - Math.sin(uf * Math.PI) * 0.018;
+              y = bridgeBottomY - Math.sin(uf * Math.PI) * 0.016;
             }
 
             bPos.push(x, y, z);
