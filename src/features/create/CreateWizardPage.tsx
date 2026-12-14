@@ -748,6 +748,8 @@ export function CreateWizardPage() {
               bodyType={bodyType}
               heightCm={heightCm}
               weightKg={weightKg}
+              userPrompt={messages.filter((m) => m.sender === 'user').slice(-1)[0]?.text}
+              referenceImageUrl={referenceImageUrl}
             />
 
             {referenceImageUrl ? (

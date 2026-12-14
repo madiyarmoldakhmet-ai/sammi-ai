@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import type { CreateGarmentDetails, CreateGarmentType, FabricItem } from '@/features/platform/types';
+import {
+  getClothPhysicsProfile,
+  VerletClothSimulation,
+  type ClothMaterialPhysics,
+} from './clothPhysics';
 
 export interface LimbEnvelope {
   start: THREE.Vector3;
@@ -801,8 +806,15 @@ export function buildShrinkwrappedGarment(
   fabric: FabricItem,
   details: CreateGarmentDetails,
   env: BodyEnvelope,
-): { group: THREE.Group; textures: THREE.Texture[] } {
+): {
+  group: THREE.Group;
+  textures: THREE.Texture[];
+  clothSims: VerletClothSimulation[];
+  physicsProfile: ClothMaterialPhysics;
+} {
   const group = new THREE.Group();
+  const clothSims: VerletClothSimulation[] = [];
+  const physicsProfile = getClothPhysicsProfile(fabric.materialType, fabric.texturePattern, fabric.weightGsm);
   const { map, bumpMap } = buildFabricPbrMaps(fabric, details);
 
   const isSatin = fabric.texturePattern === 'satin';
@@ -1045,7 +1057,39 @@ export function buildShrinkwrappedGarment(
       return { r: topCollarR[idx]!, y: topCollarY[idx]! };
     };
 
-    return { mesh: new THREE.Mesh(geom, fabricMat), sampleR: evalRadius, sampleCollar };
+    // Per-vertex hard body collision radius for real-time Verlet cloth physics (zero skin poke-through during spin/wind!)
+    const minRadiusPerVert = new Float32Array((totalRings + 1) * stride);
+    for (let i = 0; i <= totalRings; i++) {
+      const yRow = gridY[i]!;
+      const rRow = gridR[i]!;
+      for (let j = 0; j <= segs; j++) {
+        const theta = (j / segs) * Math.PI * 2 - Math.PI;
+        const y = yRow[j % segs]!;
+        const bodyR = y >= env.yMin ? sampleTorsoBodyR(env, y, theta) + 0.011 : 0.14;
+        // Never allow cloth to shrink closer than body + 11mm (and keep natural rest clearance below hips)
+        minRadiusPerVert[i * stride + j] = Math.min(rRow[j % segs]! * 0.985, Math.max(bodyR, 0.12));
+      }
+    }
+
+    const mesh = new THREE.Mesh(geom, fabricMat);
+    const isLongDrape = garmentType === 'coat' || garmentType === 'dress' || garmentType === 'skirt';
+    const pinTopRings = isBottom
+      ? 4
+      : Math.max(yokeRings + Math.round(rings * (isLongDrape ? 0.34 : 0.44)), yokeRings + 6);
+
+    clothSims.push(
+      new VerletClothSimulation({
+        geometry: geom,
+        rings: totalRings,
+        segs,
+        pinTopRings,
+        profile: physicsProfile,
+        minRadiusPerVert,
+        isLongDrape,
+      }),
+    );
+
+    return { mesh, sampleR: evalRadius, sampleCollar };
   };
 
   // Builds a crisp 3D rolled collar rib hugging the exact snug top collar ring of the shoulder yoke
@@ -1525,7 +1569,7 @@ export function buildShrinkwrappedGarment(
       }
     }
 
-    return { group, textures: [map, bumpMap] };
+    return { group, textures: [map, bumpMap], clothSims, physicsProfile };
   }
 
   // =========================================================================
@@ -1713,5 +1757,5 @@ export function buildShrinkwrappedGarment(
     }
   }
 
-  return { group, textures: [map, bumpMap] };
+  return { group, textures: [map, bumpMap], clothSims, physicsProfile };
 }

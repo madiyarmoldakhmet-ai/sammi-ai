@@ -3,6 +3,18 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CreateGarmentDetails, CreateGarmentType, FabricItem } from '@/features/platform/types';
+import {
+  getClothPhysicsProfile,
+  type ClothMaterialPhysics,
+  type VerletClothSimulation,
+} from './clothPhysics';
+import {
+  fetchRenderStatus,
+  generatePhotorealisticLookbook,
+  getSavedRenderKey,
+  setSavedRenderKey,
+  type RenderStatus,
+} from './createRenderClient';
 import { GarmentModelPreview, type PreviewAngle } from './GarmentModelPreview';
 import {
   buildShrinkwrappedGarment,
@@ -35,6 +47,8 @@ interface Props {
   bodyType?: BodyType;
   heightCm?: number;
   weightKg?: number;
+  userPrompt?: string;
+  referenceImageUrl?: string | null;
 }
 
 function computeBodyScale(bodyType: BodyType, heightCm: number, weightKg: number): THREE.Vector3 {
@@ -88,11 +102,14 @@ export function ThreeGarmentViewer({
   bodyType = 'female',
   heightCm = 168,
   weightKg = 56,
+  userPrompt,
+  referenceImageUrl,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pivotRef = useRef<THREE.Group | null>(null);
   const figureRootRef = useRef<THREE.Group | null>(null);
   const garmentHolderRef = useRef<THREE.Group | null>(null);
+  const clothSimsRef = useRef<VerletClothSimulation[]>([]);
   const targetRotRef = useRef<number>(0);
   const currentRotRef = useRef<number>(0);
   const targetScaleRef = useRef<THREE.Vector3>(computeBodyScale(bodyType, heightCm, weightKg));
@@ -104,8 +121,30 @@ export function ThreeGarmentViewer({
   });
 
   const [webglFailed, setWebglFailed] = useState(false);
-  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [viewMode, setViewMode] = useState<'3d' | 'photo' | '2d'>('3d');
   const [bodyEnvelope, setBodyEnvelope] = useState<BodyEnvelope | null>(null);
+  const [physicsProfile, setPhysicsProfile] = useState<ClothMaterialPhysics>(() =>
+    getClothPhysicsProfile(fabric.materialType, fabric.texturePattern, fabric.weightGsm),
+  );
+
+  // Photorealistic AI Lookbook state
+  const [renderStatus, setRenderStatus] = useState<RenderStatus | null>(null);
+  const [renderKeyInput, setRenderKeyInput] = useState(() => getSavedRenderKey());
+  const [showKeyForm, setShowKeyForm] = useState(false);
+  const [aiPhotoUrl, setAiPhotoUrl] = useState<string | null>(null);
+  const [aiPhotoMeta, setAiPhotoMeta] = useState<{ model: string; angleLabel: string } | null>(null);
+  const [aiPhotoBusy, setAiPhotoBusy] = useState(false);
+  const [aiPhotoError, setAiPhotoError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void fetchRenderStatus().then((st) => {
+      if (alive) setRenderStatus(st);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     const desired = -(directionIndex * (Math.PI / 2));
@@ -156,25 +195,24 @@ export function ThreeGarmentViewer({
 
     const scene = new THREE.Scene();
 
-    // Real Blender-grade Softbox IBL Studio Environment (zero external HDRI network cost!)
+    // Real Blender-grade Softbox IBL Studio Environment
     let pmremTarget: THREE.WebGLRenderTarget | null = null;
     try {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       pmremTarget = pmrem.fromScene(roomEnv, 0.04);
       scene.environment = pmremTarget.texture;
-      scene.environmentIntensity = 0.65;
+      scene.environmentIntensity = 0.68;
       roomEnv.dispose();
       pmrem.dispose();
     } catch {
-      // Fallback gracefully if PMREM is unavailable on an older WebGL driver
+      // Fallback gracefully if PMREM is unavailable
     }
 
     const camera = new THREE.PerspectiveCamera(31, 1, 0.1, 30);
     camera.position.set(0, 0.96, 3.55);
     camera.lookAt(0, 0.88, 0);
 
-    // Three-point studio softbox lighting complementing IBL
     const hemi = new THREE.HemisphereLight(0xffffff, 0xe2dfd8, 0.65);
     scene.add(hemi);
 
@@ -190,7 +228,6 @@ export function ThreeGarmentViewer({
     rimLight.position.set(0, 2.5, -3.2);
     scene.add(rimLight);
 
-    // Subtle soft floor shadow disc & minimalist studio turntable
     const shadowTex = buildFloorShadowTexture();
     const shadowDisc = new THREE.Mesh(
       new THREE.CircleGeometry(0.60, 48),
@@ -225,18 +262,17 @@ export function ThreeGarmentViewer({
     garmentHolderRef.current = garmentHolder;
 
     let cancelled = false;
-    // Matte studio clay mannequin material (like howheight.com / CLO3D)
     const glbMannequinMat = new THREE.MeshPhysicalMaterial({
-      color: 0xd9d5ce,
-      roughness: 0.54,
+      color: 0xdad6cf,
+      roughness: 0.52,
       metalness: 0.02,
       clearcoat: 0.06,
       clearcoatRoughness: 0.65,
     });
     const glbJointMat = new THREE.MeshPhysicalMaterial({
-      color: 0xc2beb6,
-      roughness: 0.62,
-      metalness: 0.04,
+      color: 0xc5c1b9,
+      roughness: 0.60,
+      metalness: 0.03,
     });
 
     const loader = new GLTFLoader();
@@ -252,7 +288,6 @@ export function ThreeGarmentViewer({
           }
         });
 
-        // Pose xbot.glb into clean symmetric fashion A-pose & bake exact shrinkwrap surface envelope
         const env = poseAndExtractBodyEnvelope(model);
         bodyHolder.add(model);
         setBodyEnvelope(env);
@@ -275,16 +310,34 @@ export function ThreeGarmentViewer({
     ro.observe(host);
 
     let rafId = 0;
+    let prevTime = performance.now();
+    let prevRot = currentRotRef.current;
+
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
+      const now = performance.now();
+      const dt = Math.max(0.004, Math.min(0.04, (now - prevTime) / 1000));
+      prevTime = now;
+
       const diff = targetRotRef.current - currentRotRef.current;
       if (Math.abs(diff) > 0.001) {
-        currentRotRef.current += diff * 0.16;
+        currentRotRef.current += diff * 0.15;
       } else {
         currentRotRef.current = targetRotRef.current;
       }
+
+      const angularVelY = (currentRotRef.current - prevRot) / dt;
+      prevRot = currentRotRef.current;
+
       pivot.rotation.y = currentRotRef.current;
       figureRoot.scale.lerp(targetScaleRef.current, 0.16);
+
+      // Step real-time 60 FPS Verlet cloth physics driven by gravity, studio airflow, and spin inertia!
+      const sims = clothSimsRef.current;
+      for (let i = 0; i < sims.length; i++) {
+        sims[i]!.step(dt, angularVelY);
+      }
+
       renderer!.render(scene, camera);
     };
     animate();
@@ -294,6 +347,7 @@ export function ThreeGarmentViewer({
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
       renderer!.domElement.removeEventListener('webglcontextlost', onContextLost);
+      clothSimsRef.current = [];
       disposeGroup(bodyHolder);
       glbMannequinMat.dispose();
       glbJointMat.dispose();
@@ -307,7 +361,7 @@ export function ThreeGarmentViewer({
     };
   }, [viewMode, webglFailed]);
 
-  // Rebuild Blender-grade shrinkwrapped garment whenever garment/fabric/details or baked envelope updates
+  // Rebuild shrinkwrapped garment & live Verlet cloth simulation on garment/fabric/details changes
   useEffect(() => {
     const holder = garmentHolderRef.current;
     if (!holder || !bodyEnvelope) return;
@@ -316,18 +370,57 @@ export function ThreeGarmentViewer({
       holder.remove(holder.children[0]!);
     }
 
-    const { group, textures } = buildShrinkwrappedGarment(garmentType, fabric, details, bodyEnvelope);
+    const { group, textures, clothSims, physicsProfile: prof } = buildShrinkwrappedGarment(
+      garmentType,
+      fabric,
+      details,
+      bodyEnvelope,
+    );
     holder.add(group);
+    clothSimsRef.current = clothSims;
+    setPhysicsProfile(prof);
+
+    // Subtle initial drape settle impulse when switching fabric/garment
+    clothSims.forEach((s) => s.triggerWindGust(0.35));
 
     return () => {
+      clothSimsRef.current = [];
       disposeGroup(group);
       textures.forEach((t) => t.dispose());
     };
   }, [garmentType, fabric, details, bodyEnvelope, viewMode, webglFailed]);
 
+  const handleWindGust = () => {
+    clothSimsRef.current.forEach((s) => s.triggerWindGust(1.4));
+  };
+
+  const handleGenerateAiPhoto = async () => {
+    setAiPhotoError(null);
+    setAiPhotoBusy(true);
+    try {
+      const res = await generatePhotorealisticLookbook({
+        garmentType,
+        fabric,
+        details,
+        bodyType,
+        heightCm,
+        weightKg,
+        directionIndex,
+        userPrompt,
+        referenceImageDataUrl: referenceImageUrl,
+      });
+      setAiPhotoUrl(res.imageDataUrl);
+      setAiPhotoMeta({ model: res.model, angleLabel: DIRECTION_LABELS[directionIndex] ?? 'Спереди' });
+    } catch (err) {
+      setAiPhotoError(err instanceof Error ? err.message : 'Не удалось сгенерировать фото.');
+    } finally {
+      setAiPhotoBusy(false);
+    }
+  };
+
   const fallbackAngle: PreviewAngle =
     directionIndex === 0 ? 'front' : directionIndex === 2 ? 'back' : 'side';
-  const use2d = webglFailed || viewMode === '2d';
+  const effectiveMode = webglFailed && viewMode === '3d' ? '2d' : viewMode;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     dragStateRef.current = { active: true, startX: e.clientX, lastX: e.clientX, moved: false };
@@ -374,31 +467,186 @@ export function ThreeGarmentViewer({
           </span>
           <span className="hidden border border-gray-200 bg-milk px-2.5 py-1 text-[11px] text-gray-600 sm:inline">
             {BODY_TYPE_LABELS[bodyType]} · {heightCm} см · {weightKg} кг
-            {bodyEnvelope && !use2d ? ' · 3D Mesh' : ''}
+            {bodyEnvelope && effectiveMode === '3d' ? ' · Verlet 3D' : ''}
           </span>
         </div>
 
-        {!webglFailed ? (
-          <div className="flex border border-gray-200 bg-milk text-[11px] font-semibold">
+        {/* 3-Mode Studio Switcher: 3D Физика | AI Фото | 2D */}
+        <div className="flex border border-gray-200 bg-milk text-[11px] font-semibold">
+          {!webglFailed ? (
             <button
               type="button"
               onClick={() => setViewMode('3d')}
-              className={`px-2.5 py-1 ${viewMode === '3d' ? 'bg-ink text-paper' : 'text-gray-600'}`}
+              className={`px-2.5 py-1.5 transition-colors ${
+                effectiveMode === '3d' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'
+              }`}
             >
-              3D
+              3D Физика
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('2d')}
-              className={`px-2.5 py-1 ${viewMode === '2d' ? 'bg-ink text-paper' : 'text-gray-600'}`}
-            >
-              2D
-            </button>
-          </div>
-        ) : null}
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setViewMode('photo')}
+            className={`px-2.5 py-1.5 transition-colors ${
+              effectiveMode === 'photo'
+                ? 'bg-brand-500 text-paper'
+                : 'text-brand-600 hover:bg-brand-50'
+            }`}
+          >
+            ✨ AI Фото
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('2d')}
+            className={`px-2.5 py-1.5 transition-colors ${
+              effectiveMode === '2d' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'
+            }`}
+          >
+            2D
+          </button>
+        </div>
       </div>
 
-      {use2d ? (
+      {effectiveMode === 'photo' ? (
+        <div key="view-photo" className="flex min-h-[380px] w-full flex-col items-center justify-center p-5 sm:min-h-[480px]">
+          {aiPhotoUrl ? (
+            <div className="flex w-full max-w-sm flex-col items-center gap-3">
+              <div className="relative w-full overflow-hidden border border-gray-200 bg-paper shadow-sm">
+                <img
+                  src={aiPhotoUrl}
+                  alt="Фотореалистичный AI-рендер дизайна на живой модели"
+                  className="aspect-[3/4] w-full object-cover"
+                />
+                {aiPhotoMeta ? (
+                  <span className="absolute bottom-2.5 left-2.5 bg-ink/85 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-paper">
+                    {aiPhotoMeta.model} · {aiPhotoMeta.angleLabel}
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex w-full gap-2">
+                <button
+                  type="button"
+                  disabled={aiPhotoBusy}
+                  onClick={() => void handleGenerateAiPhoto()}
+                  className="flex-1 bg-brand-500 px-3 py-2 text-xs font-semibold text-paper hover:bg-brand-600 disabled:opacity-50"
+                >
+                  {aiPhotoBusy ? 'Генерация фото…' : `Перерендерить (${DIRECTION_LABELS[directionIndex]})`}
+                </button>
+                <a
+                  href={aiPhotoUrl}
+                  download={`sammi-${garmentType}-${directionIndex}.jpg`}
+                  className="border border-gray-300 bg-paper px-3 py-2 text-xs font-semibold text-ink hover:border-ink"
+                >
+                  Скачать
+                </a>
+              </div>
+            </div>
+          ) : (
+            <div className="w-full max-w-md space-y-4 border border-gray-200 bg-paper p-5 text-left">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-500">
+                  AI Lookbook · Фотореалистичная примерка
+                </p>
+                <h3 className="mt-1 font-display text-2xl font-bold text-ink">
+                  Рендер на живой модели
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-gray-600">
+                  Генерирует настоящее студийное фото с реальными складками ткани, светом и посадкой по вашим
+                  выбранным параметрам ({BODY_TYPE_LABELS[bodyType]}, {heightCm} см / {weightKg} кг, {fabric.name}, ракурс {DIRECTION_LABELS[directionIndex]}).
+                </p>
+              </div>
+
+              {aiPhotoError ? (
+                <div className="border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                  {aiPhotoError}
+                </div>
+              ) : null}
+
+              {renderStatus?.configured ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-emerald-700">
+                      ● Провайдер подключён ({renderStatus.provider})
+                    </span>
+                    {renderStatus.mode !== 'server' ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowKeyForm((v) => !v)}
+                        className="text-[11px] text-gray-600 underline hover:text-ink"
+                      >
+                        Сменить ключ
+                      </button>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={aiPhotoBusy}
+                    onClick={() => void handleGenerateAiPhoto()}
+                    className="w-full bg-brand-500 py-3 text-xs font-semibold uppercase tracking-wider text-paper transition-colors hover:bg-brand-600 disabled:opacity-50"
+                  >
+                    {aiPhotoBusy ? 'Создаём фото на модели (5–15 сек)…' : '✨ Сгенерировать фото на живой модели'}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3 border-t border-gray-100 pt-3">
+                  <p className="text-xs text-gray-800">
+                    SAMMI не подставляет фальшивые стоковые фото. Чтобы включить живую генерацию (FLUX.1 / Gemini Image),
+                    добавьте ключ провайдера — бесплатный токен <strong>Hugging Face (`hf_...`)</strong> создаётся за 10 секунд на{' '}
+                    <a
+                      href="https://huggingface.co/settings/tokens"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-brand-600 underline"
+                    >
+                      huggingface.co/settings/tokens
+                    </a>{' '}
+                    (или ключ Fal.ai / Google AI Studio с биллингом).
+                  </p>
+                </div>
+              )}
+
+              {!renderStatus?.configured || showKeyForm ? (
+                <div className="space-y-2">
+                  <input
+                    type="password"
+                    value={renderKeyInput}
+                    onChange={(e) => setRenderKeyInput(e.target.value)}
+                    placeholder="Вставьте токен hf_... (Hugging Face), Fal.ai или Gemini Image"
+                    className="w-full border border-gray-200 bg-milk px-3 py-2 text-xs outline-none focus:border-ink"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSavedRenderKey(renderKeyInput);
+                        setShowKeyForm(false);
+                        setAiPhotoError(null);
+                        void fetchRenderStatus().then(setRenderStatus);
+                      }}
+                      className="flex-1 bg-ink py-2 text-xs font-semibold text-paper hover:bg-brand-500"
+                    >
+                      Сохранить ключ и активировать
+                    </button>
+                    {renderKeyInput ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenderKeyInput('');
+                          setSavedRenderKey('');
+                          void fetchRenderStatus().then(setRenderStatus);
+                        }}
+                        className="border border-gray-200 px-3 py-2 text-xs text-gray-600 hover:border-ink"
+                      >
+                        Очистить
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+      ) : effectiveMode === '2d' ? (
         <div
           key="view-2d"
           onClick={onRotateClockwise}
@@ -441,23 +689,40 @@ export function ThreeGarmentViewer({
             }
           }}
           style={{ touchAction: 'pan-y' }}
-          aria-label="Потяните для вращения на 360° или нажмите для поворота на 90° по часовой стрелке"
+          aria-label="Потяните для вращения на 360° с физикой ткани или нажмите для поворота на 90°"
           className="h-[380px] w-full cursor-grab active:cursor-grabbing sm:h-[480px]"
         />
       )}
 
-      <div className="z-10 flex w-full items-center justify-between border-t border-gray-200/80 bg-paper/90 px-4 py-2.5 backdrop-blur-sm">
+      <div className="z-10 flex w-full flex-wrap items-center justify-between gap-2 border-t border-gray-200/80 bg-paper/90 px-3 py-2.5 backdrop-blur-sm">
         <span className="text-[11px] text-gray-600">
-          Вращайте свайпом на 360° или нажмите для шага 90°
+          {effectiveMode === '3d'
+            ? `Физика ткани: ${physicsProfile.label} · вращайте 360°`
+            : effectiveMode === 'photo'
+              ? 'Меняйте ракурс (90°) и перерендеривайте фото с любой стороны'
+              : 'Нажмите на модель или кнопку для поворота на 90°'}
         </span>
-        <button
-          type="button"
-          onClick={onRotateClockwise}
-          className="inline-flex items-center gap-2 border border-ink bg-paper px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-ink hover:text-paper"
-        >
-          <span aria-hidden="true">↻</span>
-          <span>Повернуть (90°)</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {effectiveMode === '3d' ? (
+            <button
+              type="button"
+              onClick={handleWindGust}
+              className="inline-flex items-center gap-1 border border-gray-300 bg-milk px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:border-brand-500 hover:text-brand-600"
+              title="Порыв ветра для проверки физики драпировки выбранной ткани"
+            >
+              <span aria-hidden="true">💨</span>
+              <span>Ветер</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={onRotateClockwise}
+            className="inline-flex items-center gap-1.5 border border-ink bg-paper px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-ink hover:text-paper"
+          >
+            <span aria-hidden="true">↻</span>
+            <span>Повернуть (90°)</span>
+          </button>
+        </div>
       </div>
     </div>
   );
