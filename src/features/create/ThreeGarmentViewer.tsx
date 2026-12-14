@@ -416,19 +416,20 @@ function buildTailoredGarmentGroup(
       ];
       group.add(new THREE.Mesh(createLoftedShellGeometry(wbSlices, 40), trimMat));
     } else {
-      // Trousers & Jeans: generous pelvis/glute shell + bone-aligned thigh->knee->ankle legs
+      // Trousers & Jeans: seamless tapered pelvis/hip shell + bone-aligned thigh->knee->ankle legs
       const pelvisSlices: GarmentSlice[] = [
-        { y: anchors.hipsY - 0.12, rx: 0.212 * fitEase, rz: 0.164 * fitEase, zOff: -0.018 },
-        { y: anchors.hipsY, rx: 0.216 * fitEase, rz: 0.168 * fitEase, zOff: -0.020 },
-        { y: waistY - 0.01, rx: 0.184 * fitEase, rz: 0.144 * fitEase, zOff: -0.014 },
-        { y: waistY + 0.04, rx: 0.170 * fitEase, rz: 0.134 * fitEase, zOff: -0.010 },
+        { y: anchors.hipsY - 0.19, rx: 0.192 * fitEase, rz: 0.156 * fitEase, zOff: -0.020 },
+        { y: anchors.hipsY - 0.10, rx: 0.204 * fitEase, rz: 0.166 * fitEase, zOff: -0.020 },
+        { y: anchors.hipsY, rx: 0.208 * fitEase, rz: 0.168 * fitEase, zOff: -0.020 },
+        { y: waistY - 0.01, rx: 0.184 * fitEase, rz: 0.146 * fitEase, zOff: -0.014 },
+        { y: waistY + 0.04, rx: 0.170 * fitEase, rz: 0.136 * fitEase, zOff: -0.010 },
       ];
       group.add(new THREE.Mesh(createLoftedShellGeometry(pelvisSlices, 44), fabricMat));
 
       const isJeans = garmentType === 'jeans';
-      const thighR = (isJeans ? 0.108 : 0.114) * fitEase;
-      const kneeR = (isJeans ? 0.090 : 0.096) * fitEase;
-      const ankleR = (isJeans ? 0.078 : 0.086) * fitEase;
+      const thighR = (isJeans ? 0.118 : 0.124) * fitEase;
+      const kneeR = (isJeans ? 0.094 : 0.100) * fitEase;
+      const ankleR = (isJeans ? 0.080 : 0.088) * fitEase;
 
       const legPairs: [THREE.Vector3, THREE.Vector3, THREE.Vector3][] = [
         [anchors.leftHip, anchors.leftKnee, anchors.leftAnkle],
@@ -436,8 +437,9 @@ function buildTailoredGarmentGroup(
       ];
 
       for (const [hip, knee, ankle] of legPairs) {
+        const hipStart = hip.clone().add(new THREE.Vector3(0, 0.035, -0.012));
         const legEnd = ankle.clone().lerp(knee, details.length === 'cropped' ? 0.28 : 0.02);
-        group.add(createLimbTube(hip, knee, thighR, kneeR, fabricMat, 26));
+        group.add(createLimbTube(hipStart, knee, thighR, kneeR, fabricMat, 26));
         const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(kneeR * 1.0, 20, 14), fabricMat);
         kneeCap.position.copy(knee);
         group.add(kneeCap);
@@ -464,18 +466,18 @@ function buildTailoredGarmentGroup(
   const isCoat = garmentType === 'coat';
   const isDress = garmentType === 'dress';
 
-  // Garment-specific shell thickness ease so T-shirt hugs body cleanly while Coat layers over shoulders
+  // Garment-specific shell thickness ease calibrated for zero chest/shoulder clipping across all types
   const shellEase = isTshirt
-    ? 0.97 * fitEase
+    ? 1.04 * fitEase
     : isShirt
-      ? 1.0 * fitEase
+      ? 1.05 * fitEase
       : isDress
-        ? 1.01 * fitEase
+        ? 1.05 * fitEase
         : isHoodie
-          ? 1.06 * fitEase
+          ? 1.07 * fitEase
           : isJacket
-            ? 1.08 * fitEase
-            : 1.10 * fitEase; // coat
+            ? 1.09 * fitEase
+            : 1.11 * fitEase; // coat
 
   const baseBottomY = isCoat
     ? 0.44
@@ -501,10 +503,10 @@ function buildTailoredGarmentGroup(
       { y: bottomY, rx: 0.215 * shellEase * skirtFlare, rz: 0.170 * shellEase * skirtFlare, zOff: -0.014, pleat: 0.024 },
       { y: THREE.MathUtils.lerp(bottomY, hipsY, 0.55), rx: 0.210 * shellEase * ((skirtFlare + 1) / 2), rz: 0.165 * shellEase * ((skirtFlare + 1) / 2), zOff: -0.016, pleat: 0.014 },
       { y: hipsY, rx: 0.212 * shellEase, rz: 0.164 * shellEase, zOff: -0.018, pleat: 0.005 },
-      { y: waistY, rx: 0.172 * shellEase, rz: 0.136 * shellEase, zOff: -0.012 },
-      { y: chestY, rx: 0.194 * shellEase, rz: 0.148 * shellEase, zOff: -0.006 },
-      { y: shoulderY, rx: 0.204 * shellEase, rz: 0.134 * shellEase, zOff: -0.014 },
-      { y: topY, rx: 0.098, rz: 0.088, zOff: -0.010 },
+      { y: waistY, rx: 0.174 * shellEase, rz: 0.140 * shellEase, zOff: -0.010 },
+      { y: chestY, rx: 0.200 * shellEase, rz: 0.164 * shellEase, zOff: 0.006 },
+      { y: shoulderY, rx: 0.212 * shellEase, rz: 0.146 * shellEase, zOff: -0.008 },
+      { y: topY, rx: 0.102, rz: 0.094, zOff: -0.008 },
     );
   } else if (isCoat) {
     const hemFlare = 1.18;
@@ -513,21 +515,21 @@ function buildTailoredGarmentGroup(
       { y: THREE.MathUtils.lerp(bottomY, hipsY, 0.5), rx: 0.212 * shellEase * 1.1, rz: 0.162 * shellEase * 1.1, zOff: -0.014 },
       { y: hipsY, rx: 0.210 * shellEase, rz: 0.160 * shellEase, zOff: -0.016 },
       { y: waistY, rx: 0.188 * shellEase, rz: 0.146 * shellEase, zOff: -0.012 },
-      { y: chestY, rx: 0.202 * shellEase, rz: 0.156 * shellEase, zOff: -0.008 },
-      { y: shoulderY, rx: 0.212 * shellEase, rz: 0.142 * shellEase, zOff: -0.014 },
-      { y: topY, rx: 0.104, rz: 0.094, zOff: -0.010 },
+      { y: chestY, rx: 0.204 * shellEase, rz: 0.164 * shellEase, zOff: 0.004 },
+      { y: shoulderY, rx: 0.214 * shellEase, rz: 0.148 * shellEase, zOff: -0.008 },
+      { y: topY, rx: 0.104, rz: 0.096, zOff: -0.008 },
     );
   } else {
-    // T-shirt, Shirt, Hoodie, Jacket: sleek anatomical upper-body drape with zero back/pelvis clipping
+    // T-shirt, Shirt, Hoodie, Jacket: sleek anatomical upper-body drape with zero chest/back/pelvis clipping
     const waistRatio = isTshirt || isShirt ? 0.90 : 0.96;
     const hemRatio = isHoodie || isJacket ? 0.96 : 1.0;
     slices.push(
       { y: bottomY, rx: 0.206 * shellEase * hemRatio, rz: 0.158 * shellEase * hemRatio, zOff: -0.016 },
       { y: Math.max(bottomY + 0.05, hipsY), rx: 0.210 * shellEase, rz: 0.162 * shellEase, zOff: -0.018 },
-      { y: waistY, rx: 0.186 * shellEase * waistRatio, rz: 0.142 * shellEase * waistRatio, zOff: -0.012 },
-      { y: chestY, rx: 0.198 * shellEase, rz: 0.152 * shellEase, zOff: -0.008 },
-      { y: shoulderY, rx: 0.206 * shellEase, rz: 0.138 * shellEase, zOff: -0.014 },
-      { y: topY, rx: 0.098, rz: 0.088, zOff: -0.010 },
+      { y: waistY, rx: 0.186 * shellEase * waistRatio, rz: 0.146 * shellEase * waistRatio, zOff: -0.010 },
+      { y: chestY, rx: 0.202 * shellEase, rz: 0.166 * shellEase, zOff: 0.006 },
+      { y: shoulderY, rx: 0.212 * shellEase, rz: 0.148 * shellEase, zOff: -0.008 },
+      { y: topY, rx: 0.102, rz: 0.094, zOff: -0.008 },
     );
   }
 
@@ -557,16 +559,17 @@ function buildTailoredGarmentGroup(
     ];
 
     for (const [sh, el, wr] of armPairs) {
-      // Smooth rounded shoulder cap blending sleeve seamlessly into torso yoke
-      const shCap = new THREE.Mesh(new THREE.SphereGeometry(baseSleeveR * 1.03, 20, 16), fabricMat);
-      shCap.position.copy(sh).add(new THREE.Vector3(sh.x > 0 ? -0.015 : 0.015, 0.01, 0));
-      shCap.scale.set(1.05, 0.95, 0.92);
+      // Smooth rounded shoulder cap fully enveloping deltoid dome and blending into torso yoke
+      const capR = Math.max(baseSleeveR * 1.18, 0.078 * fitEase);
+      const shCap = new THREE.Mesh(new THREE.SphereGeometry(capR, 20, 16), fabricMat);
+      shCap.position.copy(sh).add(new THREE.Vector3(sh.x > 0 ? -0.012 : 0.012, 0.018, -0.004));
+      shCap.scale.set(1.06, 0.98, 0.96);
       group.add(shCap);
 
       if (isShort) {
         // Short T-shirt / summer sleeve ends cleanly mid-bicep along the exact upper-arm vector
         const shortEnd = sh.clone().lerp(el, 0.62);
-        group.add(createLimbTube(sh, shortEnd, baseSleeveR, baseSleeveR * 0.90, fabricMat, 24, true));
+        group.add(createLimbTube(sh, shortEnd, Math.max(baseSleeveR, 0.066 * fitEase), baseSleeveR * 0.94, fabricMat, 24, true));
       } else {
         // Full 2-segment articulated sleeve: shoulder -> elbow -> wrist
         group.add(createLimbTube(sh, el, baseSleeveR, elbowR, fabricMat, 24));
