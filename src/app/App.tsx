@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { useFirestoreSync } from '@/features/platform/useFirestoreSync';
 import { SammiAccountPage } from '@/features/account/SammiAccountPage';
 import { AdminApplicationsPage } from '@/features/admin/AdminApplicationsPage';
 import { SammiAdminPage } from '@/features/admin/SammiAdminPage';
@@ -35,6 +36,7 @@ const queryClient = new QueryClient({
 });
 
 export function App() {
+  useFirestoreSync();
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>

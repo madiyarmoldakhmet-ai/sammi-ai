@@ -1150,7 +1150,7 @@ export function CreateWizardPage() {
                 ? `● Gemini AI подключён (${aiStatus.model} · текст + фото)`
                 : 'Gemini AI не подключён'}
             </span>
-            {aiStatus?.mode !== 'server' ? (
+            {aiStatus?.mode !== 'server' && aiStatus?.mode !== 'firebase' ? (
               <button
                 type="button"
                 onClick={() => setShowKeyInput((v) => !v)}
@@ -1219,8 +1219,8 @@ export function CreateWizardPage() {
           </div>
         ) : null}
 
-        {/* Input bar with Photo Upload button */}
-        <form onSubmit={(e) => void handleSendChat(e)} className="flex flex-wrap items-center gap-2 border-t border-gray-200 p-3">
+        {/* Input bar with Photo Upload button — mobile-first clean layout */}
+        <form onSubmit={(e) => void handleSendChat(e)} className="flex flex-col gap-2 border-t border-gray-200 p-3 sm:flex-row sm:items-center">
           <input
             ref={fileInputRef}
             type="file"
@@ -1228,31 +1228,34 @@ export function CreateWizardPage() {
             onChange={handlePhotoSelected}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="border border-gray-300 bg-milk px-3.5 py-2.5 text-xs font-medium text-ink transition-colors hover:border-ink"
-            title="Загрузить фото одежды, референс из Pinterest или рисунок от руки"
-          >
-            📎 Фото / эскиз
-          </button>
 
           <label htmlFor="ai-chat-input" className="sr-only">Опишите дизайн одежды</label>
           <input
             id="ai-chat-input"
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
-            placeholder="Например: Хочу длинное пурпурное пальто с широкими рукавами, двумя карманами и свободной посадкой..."
-            className="min-w-[200px] flex-1 border border-gray-200 bg-milk px-4 py-2.5 text-sm outline-none focus:border-ink"
+            placeholder="Опишите идею: длинное пурпурное пальто, карманы, свободная посадка..."
+            className="w-full min-w-0 flex-1 border border-gray-200 bg-milk px-4 py-2.5 text-sm outline-none focus:border-ink"
           />
 
-          <button
-            type="submit"
-            disabled={aiBusy || (!chatInput.trim() && !pendingPhotoUrl)}
-            className="bg-brand-500 px-5 py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-brand-600 disabled:opacity-40"
-          >
-            {aiBusy ? 'Анализ…' : 'Отправить'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex-1 border border-gray-300 bg-milk px-3.5 py-2.5 text-xs font-medium text-ink transition-colors hover:border-ink sm:flex-none"
+              title="Загрузить фото одежды, референс из Pinterest или рисунок от руки"
+            >
+              📎 Фото / эскиз
+            </button>
+
+            <button
+              type="submit"
+              disabled={aiBusy || (!chatInput.trim() && !pendingPhotoUrl)}
+              className="flex-1 bg-brand-500 px-5 py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-brand-600 disabled:opacity-40 sm:flex-none"
+            >
+              {aiBusy ? 'Анализ…' : 'Отправить'}
+            </button>
+          </div>
         </form>
       </section>
     </main>

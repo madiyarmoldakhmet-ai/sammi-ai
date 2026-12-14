@@ -4,13 +4,14 @@ import type {
   CreateGarmentType,
   FabricMaterialType,
 } from '@/features/platform/types';
+import { FIREBASE_AI_MODEL, generateWithFirebaseAI } from '@/lib/firebaseAi';
 
 export interface GeminiStatus {
   configured: boolean;
   provider: 'gemini';
   model: string;
   supportsVision: boolean;
-  mode: 'server' | 'browser_key';
+  mode: 'server' | 'firebase' | 'browser_key';
 }
 
 export interface GeminiChatReply {
@@ -114,7 +115,15 @@ export async function fetchGeminiStatus(): Promise<GeminiStatus | null> {
       mode: 'browser_key',
     };
   }
-  return null;
+
+  // Built-in Firebase AI Logic (Gemini Developer API on sammi-fashion-tech, no manual key needed)
+  return {
+    configured: true,
+    provider: 'gemini',
+    model: FIREBASE_AI_MODEL,
+    supportsVision: true,
+    mode: 'firebase',
+  };
 }
 
 function parseDataUrl(dataUrl: string): { mimeType: string; base64: string } | null {
@@ -195,6 +204,51 @@ async function callGeminiDirectFromBrowser(
   };
 }
 
+async function callGeminiViaFirebase(payload: {
+  message: string;
+  imageDataUrl?: string | null;
+  currentGarment: CreateGarmentType;
+  currentFabricName?: string;
+  history?: { role: 'user' | 'assistant'; text: string }[];
+}): Promise<GeminiChatReply> {
+  const parts: Array<
+    { type: 'text'; text: string } | { type: 'inlineData'; inlineData: { mimeType: string; data: string } }
+  > = [];
+  if (payload.imageDataUrl) {
+    const img = parseDataUrl(payload.imageDataUrl);
+    if (img) parts.push({ type: 'inlineData', inlineData: { mimeType: img.mimeType, data: img.base64 } });
+  }
+  const historyLines = (payload.history ?? [])
+    .slice(-6)
+    .map((h) => `${h.role === 'user' ? 'Пользователь' : 'AI'}: ${h.text}`)
+    .join('\n');
+  parts.push({
+    type: 'text',
+    text: [
+      `Текущее изделие на модели: ${payload.currentGarment}${payload.currentFabricName ? `, ткань: ${payload.currentFabricName}` : ''}.`,
+      historyLines ? `Контекст:\n${historyLines}` : '',
+      `Сообщение пользователя: ${payload.message.trim() || 'Проанализируй прикреплённое фото/эскиз и предложи дизайн и ткань.'}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+  });
+
+  const rawText = await generateWithFirebaseAI(SYSTEM_INSTRUCTION, parts);
+  const obj = extractJson(rawText);
+
+  return {
+    provider: 'gemini',
+    model: FIREBASE_AI_MODEL,
+    reply: typeof obj.reply === 'string' && obj.reply.trim() ? obj.reply : 'Параметры обновлены.',
+    garmentType: obj.garmentType as CreateGarmentType | undefined,
+    colorFamily: obj.colorFamily as ColorFamilyId | undefined,
+    materialType: obj.materialType as FabricMaterialType | undefined,
+    suggestedTitle: typeof obj.suggestedTitle === 'string' ? obj.suggestedTitle : undefined,
+    detailsPatch: (obj.detailsPatch as Partial<CreateGarmentDetails>) ?? {},
+    styleNotes: Array.isArray(obj.styleNotes) ? obj.styleNotes.filter((x): x is string => typeof x === 'string') : [],
+  };
+}
+
 export async function sendGeminiCreateChat(
   payload: {
     message: string;
@@ -203,8 +257,11 @@ export async function sendGeminiCreateChat(
     currentFabricName?: string;
     history?: { role: 'user' | 'assistant'; text: string }[];
   },
-  mode: 'server' | 'browser_key' = 'server',
+  mode: 'server' | 'firebase' | 'browser_key' = 'server',
 ): Promise<GeminiChatReply> {
+  if (mode === 'firebase') {
+    return callGeminiViaFirebase(payload);
+  }
   if (mode === 'browser_key') {
     const key = getSavedBrowserGeminiKey();
     if (!key) throw new Error('Ключ Gemini API не задан.');

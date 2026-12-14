@@ -36,7 +36,6 @@ function buildFabricTexture(fabric: FabricItem, details: CreateGarmentDetails): 
   const ctx = canvas.getContext('2d');
   if (!ctx) return new THREE.CanvasTexture(canvas);
 
-  // Base gradient
   const grad = ctx.createLinearGradient(0, 0, 512, 512);
   grad.addColorStop(0, fabric.hex);
   grad.addColorStop(1, fabric.secondaryHex);
@@ -44,9 +43,18 @@ function buildFabricTexture(fabric: FabricItem, details: CreateGarmentDetails): 
   ctx.fillRect(0, 0, 512, 512);
 
   const light = isLightHex(fabric.hex);
-  const lineTone = light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.10)';
+  const lineTone = light ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.09)';
 
-  // Weave texture
+  // Subtle vertical drapery folds for realistic fabric shading
+  for (let x = 0; x < 512; x += 64) {
+    const fold = ctx.createLinearGradient(x, 0, x + 64, 0);
+    fold.addColorStop(0, 'rgba(0,0,0,0.05)');
+    fold.addColorStop(0.5, 'rgba(255,255,255,0.06)');
+    fold.addColorStop(1, 'rgba(0,0,0,0.05)');
+    ctx.fillStyle = fold;
+    ctx.fillRect(x, 0, 64, 512);
+  }
+
   if (fabric.texturePattern === 'twill') {
     ctx.strokeStyle = lineTone;
     ctx.lineWidth = 2;
@@ -71,28 +79,27 @@ function buildFabricTexture(fabric: FabricItem, details: CreateGarmentDetails): 
     }
   } else if (fabric.texturePattern === 'satin') {
     const sheen = ctx.createLinearGradient(0, 0, 512, 0);
-    sheen.addColorStop(0, 'rgba(255,255,255,0.03)');
-    sheen.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+    sheen.addColorStop(0, 'rgba(255,255,255,0.02)');
+    sheen.addColorStop(0.48, 'rgba(255,255,255,0.22)');
     sheen.addColorStop(1, 'rgba(0,0,0,0.08)');
     ctx.fillStyle = sheen;
     ctx.fillRect(0, 0, 512, 512);
   } else if (fabric.texturePattern === 'fleece' || fabric.texturePattern === 'boucle') {
     ctx.fillStyle = lineTone;
-    for (let x = 4; x < 512; x += 10) {
-      for (let y = 4; y < 512; y += 10) {
+    for (let x = 4; x < 512; x += 9) {
+      for (let y = 4; y < 512; y += 9) {
         ctx.beginPath();
-        ctx.arc(x + ((y % 20) ? 2 : 0), y, 1.4, 0, Math.PI * 2);
+        ctx.arc(x + (y % 18 ? 2 : 0), y, 1.3, 0, Math.PI * 2);
         ctx.fill();
       }
     }
   }
 
-  // Pattern overlays
   if (details.pattern === 'minimal_stripe') {
     ctx.fillStyle = light ? 'rgba(12,12,15,0.28)' : 'rgba(255,255,255,0.28)';
-    ctx.fillRect(0, 210, 512, 10);
+    ctx.fillRect(0, 210, 512, 9);
     ctx.fillStyle = '#7C3AED';
-    ctx.fillRect(0, 226, 512, 6);
+    ctx.fillRect(0, 224, 512, 5);
   } else if (details.pattern === 'geometric') {
     ctx.strokeStyle = light ? 'rgba(12,12,15,0.35)' : 'rgba(255,255,255,0.4)';
     ctx.lineWidth = 4;
@@ -103,13 +110,12 @@ function buildFabricTexture(fabric: FabricItem, details: CreateGarmentDetails): 
     ctx.closePath();
     ctx.stroke();
   } else if (details.pattern === 'monogram') {
-    ctx.fillStyle = light ? 'rgba(12,12,15,0.38)' : 'rgba(255,255,255,0.42)';
-    ctx.font = '600 34px Georgia, serif';
+    ctx.fillStyle = light ? 'rgba(12,12,15,0.36)' : 'rgba(255,255,255,0.4)';
+    ctx.font = '600 32px Georgia, serif';
     ctx.textAlign = 'center';
     ctx.fillText('SAMMI', 256, 220);
   }
 
-  // Custom print text on chest
   if (details.printText.trim()) {
     ctx.fillStyle = light ? '#141417' : '#FAF9F6';
     ctx.font = '700 28px Manrope, sans-serif';
@@ -123,92 +129,144 @@ function buildFabricTexture(fabric: FabricItem, details: CreateGarmentDetails): 
   return tex;
 }
 
-function buildHumanFigure(): THREE.Group {
+/**
+ * Anatomically proportioned editorial fashion model built with smooth Lathe profiles
+ * (natural shoulders, bust, tapered waist, sculpted hips, articulated arms & legs, sleek hair bun).
+ */
+function buildEditorialHumanFigure(): THREE.Group {
   const group = new THREE.Group();
   const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xe6d3c4,
-    roughness: 0.62,
-    metalness: 0.04,
+    color: 0xe8d3c3,
+    roughness: 0.56,
+    metalness: 0.03,
   });
   const hairMat = new THREE.MeshStandardMaterial({
-    color: 0x232026,
-    roughness: 0.72,
+    color: 0x1f1c22,
+    roughness: 0.65,
   });
-  const baseWearMat = new THREE.MeshStandardMaterial({
-    color: 0xe8e6e1,
-    roughness: 0.85,
+  const baseBodyMat = new THREE.MeshStandardMaterial({
+    color: 0xf1efe9,
+    roughness: 0.82,
   });
-  const shoeMat = new THREE.MeshStandardMaterial({
-    color: 0x17171b,
-    roughness: 0.45,
+  const bootMat = new THREE.MeshStandardMaterial({
+    color: 0x16161a,
+    roughness: 0.35,
+    metalness: 0.15,
   });
 
-  // Head & sculpted hair
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 32, 24), skinMat);
-  head.position.set(0, 1.56, 0);
-  head.scale.set(0.88, 1.06, 0.94);
+  // Sculpted oval head + jawline
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.118, 36, 28), skinMat);
+  head.position.set(0, 1.62, 0.008);
+  head.scale.set(0.84, 1.08, 0.92);
+  head.castShadow = true;
   group.add(head);
 
-  const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.152, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.62),
+  // Subtle nose profile so front vs side vs back orientation is unmistakable
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.042, 12), skinMat);
+  nose.position.set(0, 1.605, 0.118);
+  nose.rotation.x = Math.PI * 0.42;
+  group.add(nose);
+
+  // Sleek editorial hair + low chignon bun on back
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.125, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.64),
     hairMat,
   );
-  hair.position.set(0, 1.575, -0.015);
-  hair.scale.set(0.9, 1.05, 0.96);
-  group.add(hair);
+  hairCap.position.set(0, 1.635, -0.008);
+  hairCap.scale.set(0.88, 1.08, 0.98);
+  group.add(hairCap);
 
-  // Neck
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.14, 24), skinMat);
-  neck.position.set(0, 1.38, 0);
+  const hairBun = new THREE.Mesh(new THREE.SphereGeometry(0.056, 24, 18), hairMat);
+  hairBun.position.set(0, 1.59, -0.115);
+  group.add(hairBun);
+
+  // Graceful neck & trapezius transition
+  const neckPts = [
+    new THREE.Vector2(0.072, 0.0),
+    new THREE.Vector2(0.052, 0.04),
+    new THREE.Vector2(0.046, 0.12),
+    new THREE.Vector2(0.048, 0.16),
+  ];
+  const neck = new THREE.Mesh(new THREE.LatheGeometry(neckPts, 28), skinMat);
+  neck.position.set(0, 1.37, 0);
   group.add(neck);
 
-  // Sculpted studio torso (LatheGeometry for organic shoulders/waist/hips)
+  // Smooth anatomical torso (hips -> waist -> ribcage -> bust -> collarbone)
   const torsoPts = [
     new THREE.Vector2(0.01, 0.0),
-    new THREE.Vector2(0.19, 0.03),
-    new THREE.Vector2(0.20, 0.14),
-    new THREE.Vector2(0.155, 0.30),
-    new THREE.Vector2(0.195, 0.50),
-    new THREE.Vector2(0.22, 0.60),
-    new THREE.Vector2(0.07, 0.65),
+    new THREE.Vector2(0.155, 0.03),
+    new THREE.Vector2(0.188, 0.12),
+    new THREE.Vector2(0.175, 0.21),
+    new THREE.Vector2(0.132, 0.32), // natural waist
+    new THREE.Vector2(0.156, 0.43),
+    new THREE.Vector2(0.184, 0.52), // bust / chest
+    new THREE.Vector2(0.198, 0.61), // shoulder line
+    new THREE.Vector2(0.135, 0.66),
+    new THREE.Vector2(0.068, 0.68),
   ];
-  const torso = new THREE.Mesh(new THREE.LatheGeometry(torsoPts, 36), baseWearMat);
-  torso.position.set(0, 0.70, 0);
-  torso.scale.set(1.06, 1.0, 0.66);
+  const torso = new THREE.Mesh(new THREE.LatheGeometry(torsoPts, 44), baseBodyMat);
+  torso.position.set(0, 0.72, 0);
+  torso.scale.set(1.06, 1.0, 0.64);
+  torso.castShadow = true;
   group.add(torso);
 
-  // Arms
+  // Natural sloped shoulders, upper arms, forearms, and hands
   for (const side of [-1, 1]) {
-    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.28, 10, 20), skinMat);
-    upperArm.position.set(side * 0.275, 1.13, 0);
-    upperArm.rotation.z = side * 0.14;
+    const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.058, 22, 18), skinMat);
+    deltoid.position.set(side * 0.205, 1.33, 0);
+    group.add(deltoid);
+
+    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.26, 12, 20), skinMat);
+    upperArm.position.set(side * 0.238, 1.17, -0.005);
+    upperArm.rotation.z = side * 0.11;
+    upperArm.castShadow = true;
     group.add(upperArm);
 
-    const foreArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.043, 0.27, 10, 20), skinMat);
-    foreArm.position.set(side * 0.315, 0.84, 0.02);
-    foreArm.rotation.z = side * 0.06;
+    const foreArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, 0.25, 12, 20), skinMat);
+    foreArm.position.set(side * 0.268, 0.89, 0.025);
+    foreArm.rotation.z = side * 0.05;
+    foreArm.rotation.x = -0.09;
+    foreArm.castShadow = true;
     group.add(foreArm);
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 14), skinMat);
+    hand.position.set(side * 0.275, 0.73, 0.042);
+    hand.scale.set(0.75, 1.35, 0.55);
+    group.add(hand);
   }
 
-  // Legs
+  // Sculpted legs & sleek minimalist ankle boots
+  const legPts = [
+    new THREE.Vector2(0.036, 0.0),  // ankle
+    new THREE.Vector2(0.048, 0.14),
+    new THREE.Vector2(0.058, 0.27), // calf
+    new THREE.Vector2(0.050, 0.40), // knee
+    new THREE.Vector2(0.068, 0.54),
+    new THREE.Vector2(0.086, 0.72), // upper thigh
+    new THREE.Vector2(0.075, 0.78),
+  ];
   for (const side of [-1, 1]) {
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.076, 0.34, 12, 20), baseWearMat);
-    thigh.position.set(side * 0.095, 0.52, 0);
-    group.add(thigh);
+    const leg = new THREE.Mesh(new THREE.LatheGeometry(legPts, 28), skinMat);
+    leg.position.set(side * 0.086, 0.02, 0);
+    leg.castShadow = true;
+    group.add(leg);
 
-    const calf = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.36, 12, 20), skinMat);
-    calf.position.set(side * 0.098, 0.18, 0);
-    group.add(calf);
+    // Minimalist ankle boot
+    const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.040, 0.10, 20), bootMat);
+    bootShaft.position.set(side * 0.086, 0.05, 0);
+    group.add(bootShaft);
 
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.055, 0.20), shoeMat);
-    shoe.position.set(side * 0.098, -0.02, 0.045);
-    group.add(shoe);
+    const bootFoot = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.11, 10, 16), bootMat);
+    bootFoot.rotation.x = Math.PI / 2;
+    bootFoot.position.set(side * 0.086, 0.012, 0.048);
+    bootFoot.scale.set(1.0, 0.85, 0.68);
+    group.add(bootFoot);
   }
 
   return group;
 }
 
-function buildGarmentGroup(
+function buildTailoredGarmentGroup(
   garmentType: CreateGarmentType,
   fabric: FabricItem,
   details: CreateGarmentDetails,
@@ -217,31 +275,31 @@ function buildGarmentGroup(
   const texture = buildFabricTexture(fabric, details);
   const fabricMat = new THREE.MeshStandardMaterial({
     map: texture,
-    roughness: fabric.texturePattern === 'satin' ? 0.32 : fabric.texturePattern === 'fleece' ? 0.92 : 0.74,
-    metalness: fabric.texturePattern === 'satin' ? 0.14 : 0.02,
+    roughness: fabric.texturePattern === 'satin' ? 0.28 : fabric.texturePattern === 'fleece' ? 0.90 : 0.72,
+    metalness: fabric.texturePattern === 'satin' ? 0.16 : 0.02,
     side: THREE.DoubleSide,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(fabric.secondaryHex),
-    roughness: 0.78,
+    roughness: 0.74,
   });
   const hardwareMat = new THREE.MeshStandardMaterial({
     color: isLightHex(fabric.hex) ? 0x27272a : 0xe4e4e7,
-    roughness: 0.28,
-    metalness: 0.72,
+    roughness: 0.25,
+    metalness: 0.75,
   });
   const accentMat = new THREE.MeshStandardMaterial({
     color: 0x7c3aed,
-    roughness: 0.45,
+    roughness: 0.42,
   });
 
   const fitScale =
-    details.fit === 'oversized' ? 1.18 : details.fit === 'relaxed' ? 1.09 : details.fit === 'slim' ? 0.96 : 1.02;
+    details.fit === 'oversized' ? 1.18 : details.fit === 'relaxed' ? 1.08 : details.fit === 'slim' ? 0.97 : 1.02;
   const lenDelta =
     details.length === 'cropped'
       ? -0.14
       : details.length === 'elongated'
-        ? 0.24
+        ? 0.26
         : details.length === 'midi'
           ? 0.36
           : details.length === 'maxi'
@@ -253,80 +311,106 @@ function buildGarmentGroup(
 
   if (isBottom) {
     if (garmentType === 'skirt') {
-      const h = Math.max(0.32, Math.min(0.84, 0.52 + lenDelta * 0.55));
-      const skirt = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.195 * fitScale, 0.265 * fitScale, h, 36, 1, true),
-        fabricMat,
-      );
-      skirt.position.set(0, 0.74 - h / 2, 0);
-      skirt.scale.set(1.06, 1, 0.74);
+      const h = Math.max(0.32, Math.min(0.86, 0.54 + lenDelta * 0.55));
+      const pts = [
+        new THREE.Vector2(0.26 * fitScale, 0),
+        new THREE.Vector2(0.22 * fitScale, h * 0.45),
+        new THREE.Vector2(0.195 * fitScale, h * 0.82),
+        new THREE.Vector2(0.148 * fitScale, h),
+      ];
+      const skirt = new THREE.Mesh(new THREE.LatheGeometry(pts, 44), fabricMat);
+      skirt.position.set(0, 0.94 - h, 0);
+      skirt.scale.set(1.06, 1, 0.72);
+      skirt.castShadow = true;
       group.add(skirt);
     } else {
-      const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.19 * fitScale, 0.20 * fitScale, 0.12, 32), fabricMat);
-      waist.position.set(0, 0.70, 0);
-      waist.scale.set(1.05, 1, 0.72);
+      const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.155 * fitScale, 0.195 * fitScale, 0.18, 36), fabricMat);
+      waist.position.set(0, 0.85, 0);
+      waist.scale.set(1.06, 1, 0.70);
       group.add(waist);
 
-      const legH = Math.max(0.55, Math.min(0.80, 0.72 + lenDelta * 0.2));
+      const legH = Math.max(0.56, Math.min(0.82, 0.74 + lenDelta * 0.18));
       for (const side of [-1, 1]) {
         const leg = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.095 * fitScale, 0.082 * fitScale, legH, 24),
+          new THREE.CylinderGeometry(0.095 * fitScale, 0.076 * fitScale, legH, 28),
           fabricMat,
         );
-        leg.position.set(side * 0.098, 0.68 - legH / 2, 0);
+        leg.position.set(side * 0.088, 0.78 - legH / 2, 0);
+        leg.castShadow = true;
         group.add(leg);
 
         if (details.pockets === 'cargo') {
-          const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.13, 0.10), trimMat);
-          cargo.position.set(side * (0.175 * fitScale), 0.44, 0.01);
+          const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.13, 0.095), trimMat);
+          cargo.position.set(side * (0.165 * fitScale), 0.48, 0.01);
           group.add(cargo);
         }
       }
     }
   } else {
-    const baseHeight = isLongBody ? 0.98 : 0.64;
-    const bodyHeight = Math.max(0.42, Math.min(1.24, baseHeight + lenDelta * 0.6));
-    const topY = 1.34;
-    const centerY = topY - bodyHeight / 2;
+    const baseHeight = isLongBody ? 1.02 : 0.62;
+    const bodyHeight = Math.max(0.42, Math.min(1.26, baseHeight + lenDelta * 0.58));
+    const topY = 1.38;
+    const bottomY = topY - bodyHeight;
 
-    const topR = 0.22 * fitScale;
-    const botR = (garmentType === 'dress' ? 0.30 : garmentType === 'coat' ? 0.26 : 0.215) * fitScale;
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(topR, botR, bodyHeight, 40), fabricMat);
-    body.position.set(0, centerY, 0);
-    body.scale.set(1.06, 1.0, 0.70);
+    // Contoured garment drape profile (waist shaping on slim/dress, straight/flared drape on coat/oversized)
+    const waistFactor =
+      details.fit === 'oversized'
+        ? 1.04
+        : details.fit === 'relaxed'
+          ? 0.96
+          : garmentType === 'dress'
+            ? 0.80
+            : 0.88;
+    const hemFactor =
+      garmentType === 'dress' ? 1.48 : garmentType === 'coat' ? 1.24 : details.fit === 'oversized' ? 1.08 : 1.0;
+
+    const garmentPts = [
+      new THREE.Vector2(0.195 * fitScale * hemFactor, 0),
+      new THREE.Vector2(0.192 * fitScale * ((hemFactor + 1) / 2), bodyHeight * 0.28),
+      new THREE.Vector2(0.175 * fitScale * waistFactor, bodyHeight * 0.58),
+      new THREE.Vector2(0.198 * fitScale, bodyHeight * 0.82),
+      new THREE.Vector2(0.205 * fitScale, bodyHeight * 0.95),
+      new THREE.Vector2(0.092, bodyHeight),
+    ];
+    const body = new THREE.Mesh(new THREE.LatheGeometry(garmentPts, 48), fabricMat);
+    body.position.set(0, bottomY, 0);
+    body.scale.set(1.06, 1.0, 0.68);
+    body.castShadow = true;
     group.add(body);
 
-    // Rounded shoulders
-    const shoulderBar = new THREE.Mesh(new THREE.CapsuleGeometry(0.072 * fitScale, 0.36 * fitScale, 10, 20), fabricMat);
-    shoulderBar.rotation.z = Math.PI / 2;
-    shoulderBar.position.set(0, 1.31, 0);
-    shoulderBar.scale.set(1, 1, 0.78);
-    group.add(shoulderBar);
+    // Sculpted shoulder pads / drape
+    const shoulder = new THREE.Mesh(new THREE.CapsuleGeometry(0.056 * fitScale, 0.34 * fitScale, 12, 24), fabricMat);
+    shoulder.rotation.z = Math.PI / 2;
+    shoulder.position.set(0, 1.345, 0);
+    shoulder.scale.set(1, 0.92, 0.74);
+    group.add(shoulder);
 
-    // Sleeves
+    // Tailored sleeves
     if (details.sleeves !== 'sleeveless') {
       const isShort = details.sleeves === 'short';
-      const sleeveLen = isShort ? 0.24 : 0.56;
-      const sleeveR = (details.fit === 'oversized' || details.sleeves === 'dropped' ? 0.082 : 0.068) * fitScale;
+      const sleeveLen = isShort ? 0.24 : 0.55;
+      const sleeveTopR = (details.fit === 'oversized' || details.sleeves === 'dropped' ? 0.074 : 0.058) * fitScale;
+      const sleeveBotR = sleeveTopR * (details.cuffs === 'ribbed' ? 0.68 : 0.82);
 
       for (const side of [-1, 1]) {
         const sleeve = new THREE.Mesh(
-          new THREE.CylinderGeometry(sleeveR, sleeveR * 0.82, sleeveLen, 24),
+          new THREE.CylinderGeometry(sleeveTopR, sleeveBotR, sleeveLen, 26),
           fabricMat,
         );
-        const yPos = isShort ? 1.19 : 1.04;
-        const xPos = side * (0.265 * fitScale + (isShort ? 0.0 : 0.035));
-        sleeve.position.set(xPos, yPos, 0.01);
-        sleeve.rotation.z = side * 0.13;
+        const yPos = isShort ? 1.22 : 1.065;
+        const xPos = side * (0.228 * fitScale + (isShort ? 0.005 : 0.028));
+        sleeve.position.set(xPos, yPos, 0.008);
+        sleeve.rotation.z = side * 0.105;
+        sleeve.castShadow = true;
         group.add(sleeve);
 
         if (!isShort && details.cuffs !== 'none') {
           const cuff = new THREE.Mesh(
-            new THREE.CylinderGeometry(sleeveR * 0.84, sleeveR * 0.78, 0.07, 24),
+            new THREE.CylinderGeometry(sleeveBotR * 1.02, sleeveBotR * 0.92, 0.065, 24),
             trimMat,
           );
-          cuff.position.set(xPos + side * 0.036, yPos - sleeveLen / 2 - 0.02, 0.015);
-          cuff.rotation.z = side * 0.13;
+          cuff.position.set(xPos + side * 0.030, yPos - sleeveLen / 2 - 0.022, 0.012);
+          cuff.rotation.z = side * 0.105;
           group.add(cuff);
         }
       }
@@ -335,73 +419,73 @@ function buildGarmentGroup(
     // Collar / Lapels / Hood
     if (details.hood || details.collar === 'hood') {
       const hood = new THREE.Mesh(
-        new THREE.SphereGeometry(0.165 * fitScale, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.65),
+        new THREE.SphereGeometry(0.155 * fitScale, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.64),
         trimMat,
       );
-      hood.position.set(0, 1.38, -0.075);
-      hood.rotation.x = -0.55;
+      hood.position.set(0, 1.41, -0.072);
+      hood.rotation.x = -0.52;
       group.add(hood);
     } else if (details.collar === 'stand') {
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.105, 0.09, 24, 1, true), trimMat);
-      stand.position.set(0, 1.38, 0);
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.095, 0.085, 28, 1, true), trimMat);
+      stand.position.set(0, 1.41, 0);
       group.add(stand);
     } else if (details.collar === 'lapel' || details.collar === 'classic') {
       for (const side of [-1, 1]) {
-        const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.24, 0.025), trimMat);
-        lapel.position.set(side * 0.075, 1.24, 0.155 * fitScale);
-        lapel.rotation.z = side * -0.26;
-        lapel.rotation.y = side * 0.2;
+        const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.25, 0.022), trimMat);
+        lapel.position.set(side * 0.068, 1.255, 0.138 * fitScale);
+        lapel.rotation.z = side * -0.24;
+        lapel.rotation.y = side * 0.22;
         group.add(lapel);
       }
       if (details.collar === 'lapel') {
-        const piping = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.22, 0.028), accentMat);
-        piping.position.set(-0.04, 1.24, 0.158 * fitScale);
-        piping.rotation.z = 0.24;
+        const piping = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.23, 0.025), accentMat);
+        piping.position.set(-0.036, 1.255, 0.142 * fitScale);
+        piping.rotation.z = 0.22;
         group.add(piping);
       }
     }
 
     // Front Zipper
     if (details.zipper !== 'none' && details.zipper !== 'hidden_side') {
-      const zipH = details.zipper === 'half_zip' ? bodyHeight * 0.45 : bodyHeight - 0.06;
-      const zip = new THREE.Mesh(new THREE.BoxGeometry(0.016, zipH, 0.018), hardwareMat);
-      zip.position.set(0, topY - 0.03 - zipH / 2, topR * 0.72 + 0.008);
+      const zipH = details.zipper === 'half_zip' ? bodyHeight * 0.42 : bodyHeight - 0.06;
+      const zip = new THREE.Mesh(new THREE.BoxGeometry(0.014, zipH, 0.016), hardwareMat);
+      zip.position.set(0, topY - 0.04 - zipH / 2, 0.142 * fitScale);
       group.add(zip);
     }
 
     // Front Buttons
     if (details.buttons !== 'none' && details.buttons !== 'concealed') {
-      const count = Math.min(5, Math.max(2, Math.floor(bodyHeight * 5)));
+      const count = Math.min(5, Math.max(2, Math.floor(bodyHeight * 4.5)));
       for (let i = 0; i < count; i++) {
-        const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 16), hardwareMat);
+        const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.010, 18), hardwareMat);
         btn.rotation.x = Math.PI / 2;
-        btn.position.set(0, topY - 0.14 - i * 0.11, topR * 0.72 + 0.01);
+        btn.position.set(0, topY - 0.16 - i * 0.115, 0.142 * fitScale);
         group.add(btn);
       }
     }
 
     // Pockets
     if (details.pockets !== 'none') {
-      const zFront = botR * 0.72 + 0.008;
+      const zFront = 0.138 * fitScale * ((hemFactor + 1) / 2);
       if (details.pockets === 'kangaroo') {
-        const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.24 * fitScale, 0.14, 0.035), trimMat);
-        pouch.position.set(0, centerY - bodyHeight * 0.22, zFront);
+        const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.22 * fitScale, 0.135, 0.030), trimMat);
+        pouch.position.set(0, bottomY + bodyHeight * 0.26, zFront);
         group.add(pouch);
       } else {
-        const pH = details.pockets === 'cargo' ? 0.14 : details.pockets === 'welt' ? 0.025 : 0.11;
-        const pW = details.pockets === 'cargo' ? 0.11 : 0.09;
-        const pY = details.pockets === 'patch' ? topY - 0.22 : centerY - bodyHeight * 0.22;
+        const pH = details.pockets === 'cargo' ? 0.13 : details.pockets === 'welt' ? 0.022 : 0.105;
+        const pW = details.pockets === 'cargo' ? 0.10 : 0.085;
+        const pY = details.pockets === 'patch' ? topY - 0.24 : bottomY + bodyHeight * 0.30;
         for (const side of [-1, 1]) {
-          const pMesh = new THREE.Mesh(new THREE.BoxGeometry(pW, pH, 0.025), trimMat);
-          pMesh.position.set(side * 0.11 * fitScale, pY, zFront);
+          const pMesh = new THREE.Mesh(new THREE.BoxGeometry(pW, pH, 0.022), trimMat);
+          pMesh.position.set(side * 0.098 * fitScale, pY, zFront);
           group.add(pMesh);
         }
       }
     }
 
-    // Subtle back tailoring seam (visible when rotated to Back 180°)
-    const backSeam = new THREE.Mesh(new THREE.BoxGeometry(0.006, bodyHeight - 0.08, 0.008), trimMat);
-    backSeam.position.set(0, centerY, -(topR * 0.70 + 0.005));
+    // Tailoring center back seam
+    const backSeam = new THREE.Mesh(new THREE.BoxGeometry(0.005, bodyHeight - 0.10, 0.007), trimMat);
+    backSeam.position.set(0, bottomY + bodyHeight / 2, -(0.138 * fitScale));
     group.add(backSeam);
   }
 
@@ -423,7 +507,6 @@ export function ThreeGarmentViewer({
   const [webglFailed, setWebglFailed] = useState(false);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
 
-  // Rotate +90° clockwise smoothly whenever directionIndex advances
   useEffect(() => {
     const desired = -(directionIndex * (Math.PI / 2));
     let next = desired;
@@ -433,7 +516,6 @@ export function ThreeGarmentViewer({
     targetRotRef.current = next;
   }, [directionIndex]);
 
-  // Mount Three.js scene whenever 3D mode is active
   useEffect(() => {
     if (viewMode !== '3d' || webglFailed) return;
     const host = containerRef.current;
@@ -450,8 +532,9 @@ export function ThreeGarmentViewer({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    // CRITICAL FOR MOBILE (2x/3x DPR iPhones): always constrain CSS size to 100% of container
+    renderer.toneMappingExposure = 1.06;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
@@ -466,36 +549,38 @@ export function ThreeGarmentViewer({
 
     const scene = new THREE.Scene();
 
-    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 30);
-    camera.position.set(0, 0.92, 3.35);
-    camera.lookAt(0, 0.82, 0);
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 30);
+    camera.position.set(0, 0.96, 3.55);
+    camera.lookAt(0, 0.88, 0);
 
-    // Editorial 3-point studio lighting
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xe8e4dc, 1.15);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xe6e1d8, 1.15);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfffaf2, 1.25);
-    keyLight.position.set(2.4, 3.6, 2.8);
+    const keyLight = new THREE.DirectionalLight(0xfffaf2, 1.3);
+    keyLight.position.set(2.2, 3.8, 2.8);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
     scene.add(keyLight);
 
     const fillLight = new THREE.DirectionalLight(0xede9fe, 0.55);
-    fillLight.position.set(-2.6, 1.8, 1.6);
+    fillLight.position.set(-2.6, 1.9, 1.6);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffffff, 0.65);
-    rimLight.position.set(0, 2.5, -3.0);
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.7);
+    rimLight.position.set(0, 2.6, -3.2);
     scene.add(rimLight);
 
-    // Subtle studio pedestal disc
+    // Subtle studio floor podium receiving soft shadow
     const pedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.56, 0.58, 0.04, 48),
-      new THREE.MeshStandardMaterial({ color: 0xefede8, roughness: 0.88 }),
+      new THREE.CylinderGeometry(0.54, 0.56, 0.03, 56),
+      new THREE.MeshStandardMaterial({ color: 0xf0eee9, roughness: 0.9 }),
     );
-    pedestal.position.set(0, -0.07, 0);
+    pedestal.position.set(0, -0.025, 0);
+    pedestal.receiveShadow = true;
     scene.add(pedestal);
 
     const pivot = new THREE.Group();
-    pivot.add(buildHumanFigure());
+    pivot.add(buildEditorialHumanFigure());
     const garmentHolder = new THREE.Group();
     pivot.add(garmentHolder);
     scene.add(pivot);
@@ -538,17 +623,15 @@ export function ThreeGarmentViewer({
     };
   }, [viewMode, webglFailed]);
 
-  // Rebuild only the garment mesh whenever garmentType, fabric, or details change
   useEffect(() => {
     const holder = garmentHolderRef.current;
     if (!holder) return;
 
     while (holder.children.length > 0) {
-      const child = holder.children[0]!;
-      holder.remove(child);
+      holder.remove(holder.children[0]!);
     }
 
-    const { group, texture } = buildGarmentGroup(garmentType, fabric, details);
+    const { group, texture } = buildTailoredGarmentGroup(garmentType, fabric, details);
     holder.add(group);
 
     return () => {
@@ -569,7 +652,6 @@ export function ThreeGarmentViewer({
 
   return (
     <div className="relative flex h-full min-h-[380px] flex-col items-center justify-between overflow-hidden border border-gray-200 bg-gradient-to-b from-[#FAF9F6] via-[#F6F5F1] to-[#ECEAE4]">
-      {/* Current view angle indicator & 3D/2D switch */}
       <div className="absolute left-3 right-3 top-3 z-10 flex flex-wrap items-center justify-between gap-2">
         <div className="pointer-events-none flex flex-wrap items-center gap-1.5">
           <span className="border border-gray-200 bg-paper/95 px-2.5 py-1 text-xs font-semibold text-ink">
@@ -645,7 +727,6 @@ export function ThreeGarmentViewer({
         />
       )}
 
-      {/* Curved clockwise rotation control right under the figure (matching wireframe sketch) */}
       <div className="z-10 flex w-full items-center justify-between border-t border-gray-200/80 bg-paper/90 px-4 py-2.5 backdrop-blur-sm">
         <span className="text-[11px] text-gray-600">
           Нажмите на модель или кнопку для поворота на 90° по часовой стрелке
