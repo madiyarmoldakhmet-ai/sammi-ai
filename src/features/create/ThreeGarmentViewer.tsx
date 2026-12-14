@@ -31,6 +31,46 @@ interface Props {
   weightKg?: number;
 }
 
+interface BodyAnchors {
+  neckY: number;
+  shoulderY: number;
+  chestY: number;
+  waistY: number;
+  hipsY: number;
+  leftShoulder: THREE.Vector3;
+  leftElbow: THREE.Vector3;
+  leftWrist: THREE.Vector3;
+  rightShoulder: THREE.Vector3;
+  rightElbow: THREE.Vector3;
+  rightWrist: THREE.Vector3;
+  leftHip: THREE.Vector3;
+  leftKnee: THREE.Vector3;
+  leftAnkle: THREE.Vector3;
+  rightHip: THREE.Vector3;
+  rightKnee: THREE.Vector3;
+  rightAnkle: THREE.Vector3;
+}
+
+const DEFAULT_ANCHORS: BodyAnchors = {
+  neckY: 1.40,
+  shoulderY: 1.35,
+  chestY: 1.24,
+  waistY: 1.04,
+  hipsY: 0.90,
+  leftShoulder: new THREE.Vector3(0.175, 1.345, -0.015),
+  leftElbow: new THREE.Vector3(0.245, 1.105, -0.015),
+  leftWrist: new THREE.Vector3(0.295, 0.865, 0.015),
+  rightShoulder: new THREE.Vector3(-0.175, 1.345, -0.015),
+  rightElbow: new THREE.Vector3(-0.245, 1.105, -0.015),
+  rightWrist: new THREE.Vector3(-0.295, 0.865, 0.015),
+  leftHip: new THREE.Vector3(0.092, 0.87, 0.0),
+  leftKnee: new THREE.Vector3(0.096, 0.48, 0.005),
+  leftAnkle: new THREE.Vector3(0.098, 0.09, -0.01),
+  rightHip: new THREE.Vector3(-0.092, 0.87, 0.0),
+  rightKnee: new THREE.Vector3(-0.096, 0.48, 0.005),
+  rightAnkle: new THREE.Vector3(-0.098, 0.09, -0.01),
+};
+
 function isLightHex(hex: string): boolean {
   const clean = hex.replace('#', '');
   if (clean.length !== 6) return false;
@@ -91,9 +131,9 @@ function buildFabricTexture(fabric: FabricItem, details: CreateGarmentDetails): 
   // Subtle vertical drapery folds for realistic fabric shading
   for (let x = 0; x < 512; x += 64) {
     const fold = ctx.createLinearGradient(x, 0, x + 64, 0);
-    fold.addColorStop(0, 'rgba(0,0,0,0.05)');
-    fold.addColorStop(0.5, 'rgba(255,255,255,0.06)');
-    fold.addColorStop(1, 'rgba(0,0,0,0.05)');
+    fold.addColorStop(0, 'rgba(0,0,0,0.045)');
+    fold.addColorStop(0.5, 'rgba(255,255,255,0.055)');
+    fold.addColorStop(1, 'rgba(0,0,0,0.045)');
     ctx.fillStyle = fold;
     ctx.fillRect(x, 0, 64, 512);
   }
@@ -123,8 +163,8 @@ function buildFabricTexture(fabric: FabricItem, details: CreateGarmentDetails): 
   } else if (fabric.texturePattern === 'satin') {
     const sheen = ctx.createLinearGradient(0, 0, 512, 0);
     sheen.addColorStop(0, 'rgba(255,255,255,0.02)');
-    sheen.addColorStop(0.48, 'rgba(255,255,255,0.22)');
-    sheen.addColorStop(1, 'rgba(0,0,0,0.08)');
+    sheen.addColorStop(0.48, 'rgba(255,255,255,0.20)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.07)');
     ctx.fillStyle = sheen;
     ctx.fillRect(0, 0, 512, 512);
   } else if (fabric.texturePattern === 'fleece' || fabric.texturePattern === 'boucle') {
@@ -132,7 +172,7 @@ function buildFabricTexture(fabric: FabricItem, details: CreateGarmentDetails): 
     for (let x = 4; x < 512; x += 9) {
       for (let y = 4; y < 512; y += 9) {
         ctx.beginPath();
-        ctx.arc(x + (y % 18 ? 2 : 0), y, 1.3, 0, Math.PI * 2);
+        ctx.arc(x + (y % 18 ? 2 : 0), y, 1.2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -173,6 +213,88 @@ function buildFabricTexture(fabric: FabricItem, details: CreateGarmentDetails): 
 }
 
 /**
+ * Creates a smooth anatomical lofted garment shell from horizontal elliptical slices.
+ * Each slice specifies (y, rx, rz, zOffset, pleatAmp) so garments genuinely hug the human chest,
+ * taper cleanly at the waist, flare softly over hips, and drape with realistic pleats on dresses/skirts.
+ */
+interface GarmentSlice {
+  y: number;
+  rx: number;
+  rz: number;
+  zOff?: number;
+  pleat?: number;
+}
+
+function createLoftedShellGeometry(slices: GarmentSlice[], radialSegs = 48): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i < slices.length; i++) {
+    const s = slices[i]!;
+    const v = i / Math.max(1, slices.length - 1);
+    const zOff = s.zOff ?? 0;
+    const pleat = s.pleat ?? 0;
+
+    for (let j = 0; j <= radialSegs; j++) {
+      const u = j / radialSegs;
+      const theta = u * Math.PI * 2;
+      const wave = pleat > 0 ? 1 + Math.sin(theta * 10) * pleat : 1;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+
+      // Front (+Z) gets slight natural chest/drape fullness; back (-Z) follows spine contour
+      const x = sinT * s.rx * wave;
+      const z = cosT * s.rz * wave + zOff;
+
+      positions.push(x, s.y, z);
+      uvs.push(u, v);
+    }
+  }
+
+  const stride = radialSegs + 1;
+  for (let i = 0; i < slices.length - 1; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * stride + j;
+      const b = a + 1;
+      const c = (i + 1) * stride + j;
+      const d = c + 1;
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+  return geom;
+}
+
+/**
+ * Helper: builds a tapered cylinder segment aligned exactly from point `from` to point `to`.
+ * Used to align sleeves directly along shoulder -> elbow -> wrist bones and trouser legs along hip -> knee -> ankle!
+ */
+function createLimbTube(
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  rTop: number,
+  rBot: number,
+  material: THREE.Material,
+  radialSegs = 24,
+  openEnded = false,
+): THREE.Mesh {
+  const dir = new THREE.Vector3().subVectors(to, from);
+  const len = Math.max(0.02, dir.length());
+  const geom = new THREE.CylinderGeometry(rTop, rBot, len, radialSegs, 1, openEnded);
+  const mesh = new THREE.Mesh(geom, material);
+  mesh.position.copy(from).addScaledVector(dir, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().normalize());
+  return mesh;
+}
+
+/**
  * Lightweight sculpted human figure used instantaneously while /models/xbot.glb streams in.
  */
 function buildEditorialHumanFigure(): THREE.Group {
@@ -182,287 +304,368 @@ function buildEditorialHumanFigure(): THREE.Group {
     roughness: 0.52,
     metalness: 0.04,
   });
-  const jointMat = new THREE.MeshStandardMaterial({
-    color: 0xc2beb7,
-    roughness: 0.58,
-    metalness: 0.06,
-  });
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.112, 32, 24), skinMat);
-  head.position.set(0, 1.60, 0.006);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 28, 22), skinMat);
+  head.position.set(0, 1.59, 0.005);
   head.scale.set(0.84, 1.08, 0.92);
   group.add(head);
 
-  const neckPts = [
-    new THREE.Vector2(0.066, 0.0),
-    new THREE.Vector2(0.048, 0.05),
-    new THREE.Vector2(0.044, 0.14),
-  ];
-  const neck = new THREE.Mesh(new THREE.LatheGeometry(neckPts, 24), skinMat);
-  neck.position.set(0, 1.37, 0);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.058, 0.14, 20), skinMat);
+  neck.position.set(0, 1.43, 0);
   group.add(neck);
 
-  const torsoPts = [
-    new THREE.Vector2(0.01, 0.0),
-    new THREE.Vector2(0.155, 0.03),
-    new THREE.Vector2(0.184, 0.12),
-    new THREE.Vector2(0.172, 0.21),
-    new THREE.Vector2(0.132, 0.32),
-    new THREE.Vector2(0.156, 0.43),
-    new THREE.Vector2(0.182, 0.52),
-    new THREE.Vector2(0.194, 0.61),
-    new THREE.Vector2(0.132, 0.66),
-    new THREE.Vector2(0.066, 0.68),
+  const torsoSlices: GarmentSlice[] = [
+    { y: 0.80, rx: 0.145, rz: 0.095 },
+    { y: 0.90, rx: 0.162, rz: 0.105 },
+    { y: 1.05, rx: 0.128, rz: 0.088 },
+    { y: 1.24, rx: 0.158, rz: 0.108 },
+    { y: 1.35, rx: 0.172, rz: 0.092 },
+    { y: 1.39, rx: 0.068, rz: 0.056 },
   ];
-  const torso = new THREE.Mesh(new THREE.LatheGeometry(torsoPts, 36), skinMat);
-  torso.position.set(0, 0.72, 0);
-  torso.scale.set(1.04, 1.0, 0.64);
-  group.add(torso);
+  group.add(new THREE.Mesh(createLoftedShellGeometry(torsoSlices, 32), skinMat));
 
-  for (const side of [-1, 1]) {
-    const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.055, 18, 14), jointMat);
-    deltoid.position.set(side * 0.20, 1.33, 0);
-    group.add(deltoid);
+  // Arms matching DEFAULT_ANCHORS
+  group.add(createLimbTube(DEFAULT_ANCHORS.leftShoulder, DEFAULT_ANCHORS.leftElbow, 0.042, 0.036, skinMat, 16));
+  group.add(createLimbTube(DEFAULT_ANCHORS.leftElbow, DEFAULT_ANCHORS.leftWrist, 0.034, 0.026, skinMat, 16));
+  group.add(createLimbTube(DEFAULT_ANCHORS.rightShoulder, DEFAULT_ANCHORS.rightElbow, 0.042, 0.036, skinMat, 16));
+  group.add(createLimbTube(DEFAULT_ANCHORS.rightElbow, DEFAULT_ANCHORS.rightWrist, 0.034, 0.026, skinMat, 16));
 
-    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.040, 0.26, 10, 16), skinMat);
-    upperArm.position.set(side * 0.234, 1.17, -0.005);
-    upperArm.rotation.z = side * 0.11;
-    group.add(upperArm);
-
-    const foreArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.25, 10, 16), skinMat);
-    foreArm.position.set(side * 0.264, 0.89, 0.025);
-    foreArm.rotation.z = side * 0.05;
-    foreArm.rotation.x = -0.09;
-    group.add(foreArm);
-  }
-
-  const legPts = [
-    new THREE.Vector2(0.036, 0.0),
-    new THREE.Vector2(0.048, 0.14),
-    new THREE.Vector2(0.056, 0.27),
-    new THREE.Vector2(0.049, 0.40),
-    new THREE.Vector2(0.066, 0.54),
-    new THREE.Vector2(0.084, 0.72),
-    new THREE.Vector2(0.074, 0.78),
-  ];
-  for (const side of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.LatheGeometry(legPts, 24), skinMat);
-    leg.position.set(side * 0.085, 0.02, 0);
-    group.add(leg);
-  }
+  // Legs matching DEFAULT_ANCHORS
+  group.add(createLimbTube(DEFAULT_ANCHORS.leftHip, DEFAULT_ANCHORS.leftKnee, 0.072, 0.050, skinMat, 18));
+  group.add(createLimbTube(DEFAULT_ANCHORS.leftKnee, DEFAULT_ANCHORS.leftAnkle, 0.048, 0.034, skinMat, 18));
+  group.add(createLimbTube(DEFAULT_ANCHORS.rightHip, DEFAULT_ANCHORS.rightKnee, 0.072, 0.050, skinMat, 18));
+  group.add(createLimbTube(DEFAULT_ANCHORS.rightKnee, DEFAULT_ANCHORS.rightAnkle, 0.048, 0.034, skinMat, 18));
 
   return group;
 }
 
+/**
+ * Builds bone-anchored, anatomically tailored 3D garments specifically proportioned
+ * for each garmentType (tshirt, hoodie, shirt, jacket, coat, dress, trousers, jeans, skirt).
+ */
 function buildTailoredGarmentGroup(
   garmentType: CreateGarmentType,
   fabric: FabricItem,
   details: CreateGarmentDetails,
+  anchors: BodyAnchors,
 ): { group: THREE.Group; texture: THREE.CanvasTexture } {
   const group = new THREE.Group();
   const texture = buildFabricTexture(fabric, details);
   const fabricMat = new THREE.MeshStandardMaterial({
     map: texture,
-    roughness: fabric.texturePattern === 'satin' ? 0.28 : fabric.texturePattern === 'fleece' ? 0.90 : 0.72,
-    metalness: fabric.texturePattern === 'satin' ? 0.16 : 0.02,
+    roughness: fabric.texturePattern === 'satin' ? 0.28 : fabric.texturePattern === 'fleece' ? 0.88 : 0.72,
+    metalness: fabric.texturePattern === 'satin' ? 0.14 : 0.02,
     side: THREE.DoubleSide,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(fabric.secondaryHex),
-    roughness: 0.74,
+    roughness: 0.76,
+    side: THREE.DoubleSide,
   });
   const hardwareMat = new THREE.MeshStandardMaterial({
     color: isLightHex(fabric.hex) ? 0x27272a : 0xe4e4e7,
-    roughness: 0.25,
-    metalness: 0.75,
+    roughness: 0.28,
+    metalness: 0.72,
   });
   const accentMat = new THREE.MeshStandardMaterial({
     color: 0x7c3aed,
     roughness: 0.42,
   });
 
-  const fitScale =
-    details.fit === 'oversized' ? 1.18 : details.fit === 'relaxed' ? 1.08 : details.fit === 'slim' ? 0.98 : 1.03;
+  // Fit ease calibrated per garment so T-shirts stay sleek and coats have proper layering room
+  const fitEase =
+    details.fit === 'oversized'
+      ? 1.14
+      : details.fit === 'relaxed'
+        ? 1.07
+        : details.fit === 'slim'
+          ? 0.99
+          : 1.02;
+
   const lenDelta =
     details.length === 'cropped'
-      ? -0.14
+      ? -0.10
       : details.length === 'elongated'
-        ? 0.26
+        ? 0.16
         : details.length === 'midi'
-          ? 0.36
+          ? 0.28
           : details.length === 'maxi'
-            ? 0.56
+            ? 0.46
             : 0;
 
   const isBottom = garmentType === 'trousers' || garmentType === 'jeans' || garmentType === 'skirt';
-  const isLongBody = garmentType === 'coat' || garmentType === 'dress';
 
   if (isBottom) {
+    const waistY = anchors.waistY - 0.04;
     if (garmentType === 'skirt') {
-      const h = Math.max(0.32, Math.min(0.86, 0.54 + lenDelta * 0.55));
-      const pts = [
-        new THREE.Vector2(0.26 * fitScale, 0),
-        new THREE.Vector2(0.22 * fitScale, h * 0.45),
-        new THREE.Vector2(0.195 * fitScale, h * 0.82),
-        new THREE.Vector2(0.152 * fitScale, h),
+      const h = THREE.MathUtils.clamp(0.46 + lenDelta * 0.65, 0.28, 0.82);
+      const bottomY = Math.max(0.12, waistY - h);
+      const slices: GarmentSlice[] = [
+        { y: bottomY, rx: 0.245 * fitEase, rz: 0.175 * fitEase, pleat: 0.022 },
+        { y: bottomY + h * 0.40, rx: 0.215 * fitEase, rz: 0.155 * fitEase, pleat: 0.014 },
+        { y: bottomY + h * 0.76, rx: 0.188 * fitEase, rz: 0.135 * fitEase, pleat: 0.005 },
+        { y: waistY - 0.03, rx: 0.156 * fitEase, rz: 0.118 * fitEase },
+        { y: waistY, rx: 0.148 * fitEase, rz: 0.112 * fitEase },
       ];
-      const skirt = new THREE.Mesh(new THREE.LatheGeometry(pts, 44), fabricMat);
-      skirt.position.set(0, 0.95 - h, 0);
-      skirt.scale.set(1.06, 1, 0.74);
-      group.add(skirt);
-    } else {
-      const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.158 * fitScale, 0.196 * fitScale, 0.19, 36), fabricMat);
-      waist.position.set(0, 0.86, 0);
-      waist.scale.set(1.06, 1, 0.72);
-      group.add(waist);
+      group.add(new THREE.Mesh(createLoftedShellGeometry(slices, 52), fabricMat));
 
-      const legH = Math.max(0.56, Math.min(0.82, 0.74 + lenDelta * 0.18));
-      for (const side of [-1, 1]) {
-        const leg = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.096 * fitScale, 0.078 * fitScale, legH, 28),
-          fabricMat,
-        );
-        leg.position.set(side * 0.092, 0.78 - legH / 2, 0);
-        group.add(leg);
+      // Waistband
+      const wbSlices: GarmentSlice[] = [
+        { y: waistY - 0.032, rx: 0.154 * fitEase, rz: 0.117 * fitEase },
+        { y: waistY + 0.015, rx: 0.150 * fitEase, rz: 0.114 * fitEase },
+      ];
+      group.add(new THREE.Mesh(createLoftedShellGeometry(wbSlices, 40), trimMat));
+    } else {
+      // Trousers & Jeans: contoured pelvis/hip shell + bone-aligned thigh->knee->ankle legs
+      const pelvisSlices: GarmentSlice[] = [
+        { y: anchors.hipsY - 0.11, rx: 0.176 * fitEase, rz: 0.126 * fitEase },
+        { y: anchors.hipsY, rx: 0.184 * fitEase, rz: 0.132 * fitEase },
+        { y: waistY - 0.02, rx: 0.156 * fitEase, rz: 0.118 * fitEase },
+        { y: waistY + 0.02, rx: 0.150 * fitEase, rz: 0.115 * fitEase },
+      ];
+      group.add(new THREE.Mesh(createLoftedShellGeometry(pelvisSlices, 44), fabricMat));
+
+      const isJeans = garmentType === 'jeans';
+      const thighR = (isJeans ? 0.094 : 0.098) * fitEase;
+      const kneeR = (isJeans ? 0.074 : 0.082) * fitEase;
+      const ankleR = (isJeans ? 0.064 : 0.074) * fitEase;
+
+      const legPairs: [THREE.Vector3, THREE.Vector3, THREE.Vector3][] = [
+        [anchors.leftHip, anchors.leftKnee, anchors.leftAnkle],
+        [anchors.rightHip, anchors.rightKnee, anchors.rightAnkle],
+      ];
+
+      for (const [hip, knee, ankle] of legPairs) {
+        const legEnd = ankle.clone().lerp(knee, details.length === 'cropped' ? 0.28 : 0.02);
+        group.add(createLimbTube(hip, knee, thighR, kneeR, fabricMat, 26));
+        const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(kneeR * 0.99, 20, 14), fabricMat);
+        kneeCap.position.copy(knee);
+        group.add(kneeCap);
+        group.add(createLimbTube(knee, legEnd, kneeR, ankleR, fabricMat, 26));
 
         if (details.pockets === 'cargo') {
-          const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.13, 0.095), trimMat);
-          cargo.position.set(side * (0.168 * fitScale), 0.48, 0.01);
+          const midThigh = hip.clone().lerp(knee, 0.52);
+          const sideSign = hip.x >= 0 ? 1 : -1;
+          const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.12, 0.088), trimMat);
+          cargo.position.set(midThigh.x + sideSign * (thighR * 0.88), midThigh.y, midThigh.z);
           group.add(cargo);
         }
       }
     }
+
+    return { group, texture };
+  }
+
+  // ===== TOPS, OUTERWEAR & DRESSES =====
+  const isTshirt = garmentType === 'tshirt';
+  const isHoodie = garmentType === 'hoodie';
+  const isShirt = garmentType === 'shirt';
+  const isJacket = garmentType === 'jacket';
+  const isCoat = garmentType === 'coat';
+  const isDress = garmentType === 'dress';
+
+  // Garment-specific shell thickness ease so T-shirt hugs body cleanly while Coat layers over shoulders
+  const shellEase = isTshirt
+    ? 0.97 * fitEase
+    : isShirt
+      ? 1.0 * fitEase
+      : isDress
+        ? 1.01 * fitEase
+        : isHoodie
+          ? 1.06 * fitEase
+          : isJacket
+            ? 1.08 * fitEase
+            : 1.10 * fitEase; // coat
+
+  const baseBottomY = isCoat
+    ? 0.44
+    : isDress
+      ? 0.48
+      : isHoodie || isJacket
+        ? 0.80
+        : 0.82; // tshirt & shirt sit cleanly at mid-hip
+
+  const bottomY = THREE.MathUtils.clamp(baseBottomY - lenDelta * 0.55, 0.18, 1.04);
+  const topY = anchors.neckY - 0.01;
+  const shoulderY = anchors.shoulderY;
+  const chestY = anchors.chestY;
+  const waistY = anchors.waistY;
+  const hipsY = anchors.hipsY;
+
+  // Build anatomically contoured vertical slices tailored specifically to each garment type
+  const slices: GarmentSlice[] = [];
+
+  if (isDress) {
+    const skirtFlare = details.fit === 'slim' ? 1.12 : 1.48;
+    slices.push(
+      { y: bottomY, rx: 0.19 * shellEase * skirtFlare, rz: 0.145 * shellEase * skirtFlare, pleat: 0.024 },
+      { y: THREE.MathUtils.lerp(bottomY, hipsY, 0.55), rx: 0.185 * shellEase * ((skirtFlare + 1) / 2), rz: 0.135 * shellEase * ((skirtFlare + 1) / 2), pleat: 0.014 },
+      { y: hipsY, rx: 0.178 * shellEase, rz: 0.128 * shellEase, pleat: 0.005 },
+      { y: waistY, rx: 0.142 * shellEase, rz: 0.106 * shellEase },
+      { y: chestY, rx: 0.174 * shellEase, rz: 0.128 * shellEase, zOff: 0.008 },
+      { y: shoulderY, rx: 0.182 * shellEase, rz: 0.106 * shellEase, zOff: -0.006 },
+      { y: topY, rx: 0.086, rz: 0.072, zOff: -0.004 },
+    );
+  } else if (isCoat) {
+    const hemFlare = 1.18;
+    slices.push(
+      { y: bottomY, rx: 0.205 * shellEase * hemFlare, rz: 0.148 * shellEase * hemFlare, pleat: 0.008 },
+      { y: THREE.MathUtils.lerp(bottomY, hipsY, 0.5), rx: 0.195 * shellEase * 1.1, rz: 0.140 * shellEase * 1.1 },
+      { y: hipsY, rx: 0.188 * shellEase, rz: 0.136 * shellEase },
+      { y: waistY, rx: 0.168 * shellEase, rz: 0.124 * shellEase },
+      { y: chestY, rx: 0.186 * shellEase, rz: 0.138 * shellEase, zOff: 0.005 },
+      { y: shoulderY, rx: 0.196 * shellEase, rz: 0.118 * shellEase, zOff: -0.006 },
+      { y: topY, rx: 0.092, rz: 0.078, zOff: -0.004 },
+    );
   } else {
-    const baseHeight = isLongBody ? 1.02 : 0.62;
-    const bodyHeight = Math.max(0.42, Math.min(1.26, baseHeight + lenDelta * 0.58));
-    const topY = 1.39;
-    const bottomY = topY - bodyHeight;
+    // T-shirt, Shirt, Hoodie, Jacket: sleek anatomical upper-body drape
+    const waistRatio = isTshirt || isShirt ? 0.87 : 0.94;
+    const hemRatio = isHoodie || isJacket ? 0.94 : 0.98;
+    slices.push(
+      { y: bottomY, rx: 0.172 * shellEase * hemRatio, rz: 0.124 * shellEase * hemRatio },
+      { y: Math.max(bottomY + 0.05, hipsY), rx: 0.176 * shellEase, rz: 0.126 * shellEase },
+      { y: waistY, rx: 0.162 * shellEase * waistRatio, rz: 0.118 * shellEase * waistRatio },
+      { y: chestY, rx: 0.176 * shellEase, rz: 0.132 * shellEase, zOff: 0.006 },
+      { y: shoulderY, rx: 0.186 * shellEase, rz: 0.112 * shellEase, zOff: -0.006 },
+      { y: topY, rx: 0.084, rz: 0.070, zOff: -0.004 },
+    );
+  }
 
-    const waistFactor =
-      details.fit === 'oversized'
-        ? 1.05
-        : details.fit === 'relaxed'
-          ? 0.97
-          : garmentType === 'dress'
-            ? 0.82
-            : 0.90;
-    const hemFactor =
-      garmentType === 'dress' ? 1.48 : garmentType === 'coat' ? 1.24 : details.fit === 'oversized' ? 1.08 : 1.0;
+  // Ensure slices are strictly increasing in Y
+  const orderedSlices = slices.sort((a, b) => a.y - b.y);
+  group.add(new THREE.Mesh(createLoftedShellGeometry(orderedSlices, 52), fabricMat));
 
-    const garmentPts = [
-      new THREE.Vector2(0.205 * fitScale * hemFactor, 0),
-      new THREE.Vector2(0.205 * fitScale * ((hemFactor + 1) / 2), bodyHeight * 0.28),
-      new THREE.Vector2(0.192 * fitScale * waistFactor, bodyHeight * 0.58),
-      new THREE.Vector2(0.212 * fitScale, bodyHeight * 0.82),
-      new THREE.Vector2(0.215 * fitScale, bodyHeight * 0.95),
-      new THREE.Vector2(0.098, bodyHeight),
+  // Ribbed hem band on Hoodie & Jacket for authentic tailored finish
+  if (isHoodie || isJacket) {
+    const ribSlices: GarmentSlice[] = [
+      { y: bottomY - 0.025, rx: 0.160 * shellEase, rz: 0.116 * shellEase },
+      { y: bottomY + 0.02, rx: 0.168 * shellEase, rz: 0.122 * shellEase },
     ];
-    const body = new THREE.Mesh(new THREE.LatheGeometry(garmentPts, 44), fabricMat);
-    body.position.set(0, bottomY, 0);
-    body.scale.set(1.08, 1.0, 0.84);
-    group.add(body);
+    group.add(new THREE.Mesh(createLoftedShellGeometry(ribSlices, 44), trimMat));
+  }
 
-    const shoulder = new THREE.Mesh(new THREE.CapsuleGeometry(0.078 * fitScale, 0.38 * fitScale, 10, 22), fabricMat);
-    shoulder.rotation.z = Math.PI / 2;
-    shoulder.position.set(0, 1.368, -0.008);
-    shoulder.scale.set(1, 0.98, 0.88);
-    group.add(shoulder);
+  // ===== BONE-ALIGNED SLEEVES (FOLLOW EXACT SHOULDER -> ELBOW -> WRIST VECTORS!) =====
+  if (details.sleeves !== 'sleeveless') {
+    const isShort = details.sleeves === 'short';
+    const baseSleeveR = (isTshirt ? 0.058 : isShirt ? 0.060 : isHoodie || isCoat || isJacket ? 0.072 : 0.064) * fitEase;
+    const elbowR = baseSleeveR * 0.84;
+    const wristR = baseSleeveR * (details.cuffs === 'ribbed' ? 0.62 : 0.74);
 
-    if (details.sleeves !== 'sleeveless') {
-      const isShort = details.sleeves === 'short';
-      const sleeveLen = isShort ? 0.25 : 0.56;
-      const sleeveTopR = (details.fit === 'oversized' || details.sleeves === 'dropped' ? 0.076 : 0.062) * fitScale;
-      const sleeveBotR = sleeveTopR * (details.cuffs === 'ribbed' ? 0.68 : 0.82);
+    const armPairs: [THREE.Vector3, THREE.Vector3, THREE.Vector3][] = [
+      [anchors.leftShoulder, anchors.leftElbow, anchors.leftWrist],
+      [anchors.rightShoulder, anchors.rightElbow, anchors.rightWrist],
+    ];
 
-      for (const side of [-1, 1]) {
-        const sleeve = new THREE.Mesh(
-          new THREE.CylinderGeometry(sleeveTopR, sleeveBotR, sleeveLen, 24),
-          fabricMat,
-        );
-        const yPos = isShort ? 1.24 : 1.09;
-        const xPos = side * (0.208 * fitScale + (isShort ? 0.008 : 0.025));
-        sleeve.position.set(xPos, yPos, 0.008);
-        sleeve.rotation.z = side * 0.11;
-        group.add(sleeve);
+    for (const [sh, el, wr] of armPairs) {
+      // Smooth rounded shoulder cap blending sleeve seamlessly into torso yoke
+      const shCap = new THREE.Mesh(new THREE.SphereGeometry(baseSleeveR * 1.03, 20, 16), fabricMat);
+      shCap.position.copy(sh).add(new THREE.Vector3(sh.x > 0 ? -0.015 : 0.015, 0.01, 0));
+      shCap.scale.set(1.05, 0.95, 0.92);
+      group.add(shCap);
 
-        if (!isShort && details.cuffs !== 'none') {
-          const cuff = new THREE.Mesh(
-            new THREE.CylinderGeometry(sleeveBotR * 1.02, sleeveBotR * 0.92, 0.065, 22),
-            trimMat,
-          );
-          cuff.position.set(xPos + side * 0.030, yPos - sleeveLen / 2 - 0.022, 0.012);
-          cuff.rotation.z = side * 0.11;
-          group.add(cuff);
-        }
-      }
-    }
-
-    if (details.hood || details.collar === 'hood') {
-      const hood = new THREE.Mesh(
-        new THREE.SphereGeometry(0.155 * fitScale, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.64),
-        trimMat,
-      );
-      hood.position.set(0, 1.42, -0.072);
-      hood.rotation.x = -0.52;
-      group.add(hood);
-    } else if (details.collar === 'stand') {
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.084, 0.096, 0.085, 26, 1, true), trimMat);
-      stand.position.set(0, 1.42, 0);
-      group.add(stand);
-    } else if (details.collar === 'lapel' || details.collar === 'classic') {
-      for (const side of [-1, 1]) {
-        const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.25, 0.022), trimMat);
-        lapel.position.set(side * 0.068, 1.26, 0.144 * fitScale);
-        lapel.rotation.z = side * -0.24;
-        lapel.rotation.y = side * 0.22;
-        group.add(lapel);
-      }
-      if (details.collar === 'lapel') {
-        const piping = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.23, 0.025), accentMat);
-        piping.position.set(-0.036, 1.26, 0.148 * fitScale);
-        piping.rotation.z = 0.22;
-        group.add(piping);
-      }
-    }
-
-    if (details.zipper !== 'none' && details.zipper !== 'hidden_side') {
-      const zipH = details.zipper === 'half_zip' ? bodyHeight * 0.42 : bodyHeight - 0.06;
-      const zip = new THREE.Mesh(new THREE.BoxGeometry(0.014, zipH, 0.016), hardwareMat);
-      zip.position.set(0, topY - 0.04 - zipH / 2, 0.148 * fitScale);
-      group.add(zip);
-    }
-
-    if (details.buttons !== 'none' && details.buttons !== 'concealed') {
-      const count = Math.min(5, Math.max(2, Math.floor(bodyHeight * 4.5)));
-      for (let i = 0; i < count; i++) {
-        const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.008, 16), hardwareMat);
-        btn.rotation.x = Math.PI / 2;
-        btn.position.set(0, topY - 0.16 - i * 0.115, 0.138 * fitScale);
-        group.add(btn);
-      }
-    }
-
-    if (details.pockets !== 'none') {
-      const zFront = 0.136 * fitScale * ((hemFactor + 1) / 2);
-      if (details.pockets === 'kangaroo') {
-        const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.22 * fitScale, 0.135, 0.022), trimMat);
-        pouch.position.set(0, bottomY + bodyHeight * 0.26, zFront);
-        group.add(pouch);
+      if (isShort) {
+        // Short T-shirt / summer sleeve ends cleanly mid-bicep along the exact upper-arm vector
+        const shortEnd = sh.clone().lerp(el, 0.62);
+        group.add(createLimbTube(sh, shortEnd, baseSleeveR, baseSleeveR * 0.90, fabricMat, 24, true));
       } else {
-        const pH = details.pockets === 'cargo' ? 0.13 : details.pockets === 'welt' ? 0.022 : 0.105;
-        const pW = details.pockets === 'cargo' ? 0.10 : 0.085;
-        const pY = details.pockets === 'patch' ? topY - 0.24 : bottomY + bodyHeight * 0.30;
-        for (const side of [-1, 1]) {
-          const pMesh = new THREE.Mesh(new THREE.BoxGeometry(pW, pH, 0.016), trimMat);
-          pMesh.position.set(side * 0.098 * fitScale, pY, zFront);
-          group.add(pMesh);
+        // Full 2-segment articulated sleeve: shoulder -> elbow -> wrist
+        group.add(createLimbTube(sh, el, baseSleeveR, elbowR, fabricMat, 24));
+        const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(elbowR * 0.99, 18, 14), fabricMat);
+        elbowCap.position.copy(el);
+        group.add(elbowCap);
+
+        const cuffStart = el.clone().lerp(wr, details.cuffs !== 'none' ? 0.86 : 0.98);
+        group.add(createLimbTube(el, cuffStart, elbowR, wristR, fabricMat, 24));
+
+        if (details.cuffs !== 'none') {
+          const cuffEnd = el.clone().lerp(wr, 1.0);
+          group.add(createLimbTube(cuffStart, cuffEnd, wristR * 1.02, wristR * 0.88, trimMat, 22));
         }
       }
     }
+  }
 
-    const backSeam = new THREE.Mesh(new THREE.BoxGeometry(0.005, bodyHeight - 0.10, 0.007), trimMat);
-    backSeam.position.set(0, bottomY + bodyHeight / 2, -(0.144 * fitScale));
-    group.add(backSeam);
+  // ===== COLLAR / NECKLINE / HOOD =====
+  const frontZ = (isCoat || isJacket ? 0.138 : 0.132) * shellEase;
+
+  if (details.hood || details.collar === 'hood') {
+    const hood = new THREE.Mesh(
+      new THREE.SphereGeometry(0.142 * fitEase, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.65),
+      trimMat,
+    );
+    hood.position.set(0, topY + 0.02, -0.068);
+    hood.rotation.x = -0.52;
+    group.add(hood);
+  } else if (details.collar === 'stand') {
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.086, 0.068, 28, 1, true), trimMat);
+    stand.position.set(0, topY + 0.024, -0.004);
+    group.add(stand);
+  } else if (details.collar === 'lapel' || details.collar === 'classic') {
+    const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.080, 0.014, 12, 28), trimMat);
+    collarRing.rotation.x = Math.PI / 2;
+    collarRing.position.set(0, topY + 0.004, -0.004);
+    group.add(collarRing);
+
+    for (const side of [-1, 1]) {
+      const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.064, isShirt ? 0.14 : 0.22, 0.014), trimMat);
+      lapel.position.set(side * 0.056, topY - (isShirt ? 0.08 : 0.12), frontZ * 0.94);
+      lapel.rotation.z = side * -0.26;
+      lapel.rotation.y = side * 0.24;
+      group.add(lapel);
+    }
+    if (details.collar === 'lapel') {
+      const piping = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.20, 0.016), accentMat);
+      piping.position.set(-0.032, topY - 0.12, frontZ * 0.97);
+      piping.rotation.z = 0.24;
+      group.add(piping);
+    }
+  } else {
+    // Crisp ribbed crewneck collar (T-shirt / Dress / Crew)
+    const neckRib = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.013, 12, 32), trimMat);
+    neckRib.rotation.x = Math.PI / 2;
+    neckRib.position.set(0, topY + 0.002, -0.004);
+    neckRib.scale.set(1.0, 0.85, 1.0);
+    group.add(neckRib);
+  }
+
+  // ===== FRONT ZIPPER, BUTTONS & POCKETS (CONTOURED TO CHEST/TORSO SURFACE) =====
+  const bodyH = topY - bottomY;
+
+  if (details.zipper !== 'none' && details.zipper !== 'hidden_side') {
+    const zipH = details.zipper === 'half_zip' ? bodyH * 0.42 : bodyH - 0.04;
+    const zip = new THREE.Mesh(new THREE.BoxGeometry(0.010, zipH, 0.008), hardwareMat);
+    zip.position.set(0, topY - 0.03 - zipH / 2, frontZ * 0.98);
+    group.add(zip);
+  }
+
+  if (details.buttons !== 'none' && details.buttons !== 'concealed') {
+    const count = Math.min(5, Math.max(2, Math.floor(bodyH * 4.5)));
+    for (let i = 0; i < count; i++) {
+      const btnY = topY - 0.14 - i * 0.105;
+      if (btnY < bottomY + 0.06) break;
+      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.006, 16), hardwareMat);
+      btn.rotation.x = Math.PI / 2;
+      btn.position.set(0, btnY, frontZ * 0.98);
+      group.add(btn);
+    }
+  }
+
+  if (details.pockets !== 'none') {
+    if (details.pockets === 'kangaroo') {
+      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.19 * fitEase, 0.12, 0.014), trimMat);
+      pouch.position.set(0, bottomY + Math.min(0.18, bodyH * 0.28), frontZ * 0.96);
+      group.add(pouch);
+    } else {
+      const pH = details.pockets === 'cargo' ? 0.11 : details.pockets === 'welt' ? 0.018 : 0.095;
+      const pW = details.pockets === 'cargo' ? 0.088 : 0.076;
+      const pY = details.pockets === 'patch' ? chestY - 0.04 : bottomY + Math.min(0.24, bodyH * 0.30);
+      for (const side of [-1, 1]) {
+        const pMesh = new THREE.Mesh(new THREE.BoxGeometry(pW, pH, 0.010), trimMat);
+        pMesh.position.set(side * 0.082 * fitEase, pY, frontZ * 0.95);
+        pMesh.rotation.y = side * 0.22;
+        group.add(pMesh);
+      }
+    }
   }
 
   return { group, texture };
@@ -476,6 +679,86 @@ function disposeGroup(group: THREE.Object3D) {
       else obj.material?.dispose();
     }
   });
+}
+
+/**
+ * Applies a clean, 100% symmetric editorial A-pose to Mixamo xbot.glb bones
+ * (no contrapposto torso twist) and extracts exact normalized world-space joint anchors.
+ */
+function applySymmetricFashionPoseAndExtractAnchors(model: THREE.Object3D): BodyAnchors {
+  const bones = new Map<string, THREE.Object3D>();
+  model.traverse((node) => {
+    if (node.name) bones.set(node.name, node);
+  });
+
+  const setRot = (name: string, x: number, y: number, z: number) => {
+    const b = bones.get(name);
+    if (b) b.rotation.set(x, y, z);
+  };
+
+  // Symmetric relaxed A-pose: arms naturally angled ~18 deg from body, slight natural elbow curve
+  setRot('mixamorig:LeftShoulder', 0, 0, -0.10);
+  setRot('mixamorig:RightShoulder', 0, 0, 0.10);
+  setRot('mixamorig:LeftArm', 0.04, 0, -1.20);
+  setRot('mixamorig:RightArm', 0.04, 0, 1.20);
+  setRot('mixamorig:LeftForeArm', 0, -0.10, 0.06);
+  setRot('mixamorig:RightForeArm', 0, 0.10, -0.06);
+
+  model.updateMatrixWorld(true);
+
+  // Normalize GLB height to 1.70 units with feet resting at y = 0
+  const box = new THREE.Box3().setFromObject(model);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+
+  if (size.y > 0.01) {
+    const normScale = 1.70 / size.y;
+    model.scale.setScalar(normScale);
+    model.position.set(
+      -center.x * normScale,
+      -box.min.y * normScale,
+      -center.z * normScale,
+    );
+    model.updateMatrixWorld(true);
+  }
+
+  const getPos = (name: string, fallback: THREE.Vector3): THREE.Vector3 => {
+    const b = bones.get(name);
+    if (!b) return fallback.clone();
+    const v = new THREE.Vector3();
+    b.getWorldPosition(v);
+    return v;
+  };
+
+  const neck = getPos('mixamorig:Neck', new THREE.Vector3(0, DEFAULT_ANCHORS.neckY, 0));
+  const spine2 = getPos('mixamorig:Spine2', new THREE.Vector3(0, DEFAULT_ANCHORS.chestY, 0));
+  const spine = getPos('mixamorig:Spine', new THREE.Vector3(0, DEFAULT_ANCHORS.waistY, 0));
+  const hips = getPos('mixamorig:Hips', new THREE.Vector3(0, DEFAULT_ANCHORS.hipsY, 0));
+
+  const leftShoulder = getPos('mixamorig:LeftArm', DEFAULT_ANCHORS.leftShoulder);
+  const rightShoulder = getPos('mixamorig:RightArm', DEFAULT_ANCHORS.rightShoulder);
+
+  return {
+    neckY: neck.y,
+    shoulderY: (leftShoulder.y + rightShoulder.y) / 2,
+    chestY: spine2.y + 0.04,
+    waistY: spine.y,
+    hipsY: hips.y,
+    leftShoulder,
+    leftElbow: getPos('mixamorig:LeftForeArm', DEFAULT_ANCHORS.leftElbow),
+    leftWrist: getPos('mixamorig:LeftHand', DEFAULT_ANCHORS.leftWrist),
+    rightShoulder,
+    rightElbow: getPos('mixamorig:RightForeArm', DEFAULT_ANCHORS.rightElbow),
+    rightWrist: getPos('mixamorig:RightHand', DEFAULT_ANCHORS.rightWrist),
+    leftHip: getPos('mixamorig:LeftUpLeg', DEFAULT_ANCHORS.leftHip),
+    leftKnee: getPos('mixamorig:LeftLeg', DEFAULT_ANCHORS.leftKnee),
+    leftAnkle: getPos('mixamorig:LeftFoot', DEFAULT_ANCHORS.leftAnkle),
+    rightHip: getPos('mixamorig:RightUpLeg', DEFAULT_ANCHORS.rightHip),
+    rightKnee: getPos('mixamorig:RightLeg', DEFAULT_ANCHORS.rightKnee),
+    rightAnkle: getPos('mixamorig:RightFoot', DEFAULT_ANCHORS.rightAnkle),
+  };
 }
 
 export function ThreeGarmentViewer({
@@ -498,6 +781,7 @@ export function ThreeGarmentViewer({
   const [webglFailed, setWebglFailed] = useState(false);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [glbReady, setGlbReady] = useState(false);
+  const [bodyAnchors, setBodyAnchors] = useState<BodyAnchors>(DEFAULT_ANCHORS);
 
   useEffect(() => {
     const desired = -(directionIndex * (Math.PI / 2));
@@ -530,12 +814,10 @@ export function ThreeGarmentViewer({
       }
     }
 
-    // Cap pixel ratio to prevent iOS WKWebView GPU memory exhaustion on 3x Retina displays
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    // Keep shadow maps disabled for 100% iOS Telegram WebView stability; use studio floor disc instead
     renderer.shadowMap.enabled = false;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -555,7 +837,6 @@ export function ThreeGarmentViewer({
     camera.position.set(0, 0.96, 3.65);
     camera.lookAt(0, 0.88, 0);
 
-    // Balanced 4-point fashion studio lighting
     const hemi = new THREE.HemisphereLight(0xffffff, 0xe5e2dc, 1.25);
     scene.add(hemi);
 
@@ -571,7 +852,6 @@ export function ThreeGarmentViewer({
     rimLight.position.set(0, 2.6, -3.2);
     scene.add(rimLight);
 
-    // Lightweight soft floor shadow disc + minimalist podium
     const shadowTex = buildFloorShadowTexture();
     const shadowDisc = new THREE.Mesh(
       new THREE.CircleGeometry(0.62, 48),
@@ -593,8 +873,7 @@ export function ThreeGarmentViewer({
     figureRoot.scale.copy(targetScaleRef.current);
 
     const bodyHolder = new THREE.Group();
-    const placeholder = buildEditorialHumanFigure();
-    bodyHolder.add(placeholder);
+    bodyHolder.add(buildEditorialHumanFigure());
     figureRoot.add(bodyHolder);
 
     const garmentHolder = new THREE.Group();
@@ -607,9 +886,7 @@ export function ThreeGarmentViewer({
     figureRootRef.current = figureRoot;
     garmentHolderRef.current = garmentHolder;
 
-    // Load real articulated anatomical 3D human mesh (/models/xbot.glb)
     let cancelled = false;
-    let mixer: THREE.AnimationMixer | null = null;
     const glbMannequinMat = new THREE.MeshStandardMaterial({
       color: 0xd6d3cd,
       roughness: 0.48,
@@ -634,40 +911,16 @@ export function ThreeGarmentViewer({
           }
         });
 
-        // Apply built-in relaxed standing "idle" pose so arms hang naturally inside sleeves instead of T-pose
-        const idleClip = gltf.animations?.find((clip) => clip.name.toLowerCase() === 'idle') ?? gltf.animations?.[0];
-        if (idleClip) {
-          mixer = new THREE.AnimationMixer(model);
-          const action = mixer.clipAction(idleClip);
-          action.play();
-          mixer.update(0.1);
-          model.updateMatrixWorld(true);
-        }
+        // Pose xbot.glb into a clean symmetric A-pose and read exact bone anchors
+        const extractedAnchors = applySymmetricFashionPoseAndExtractAnchors(model);
 
-        // Normalize GLB height to 1.70 units with feet resting at y = 0
-        const box = new THREE.Box3().setFromObject(model);
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-
-        if (size.y > 0.01) {
-          const normScale = 1.70 / size.y;
-          model.scale.setScalar(normScale);
-          model.position.set(
-            -center.x * normScale,
-            -box.min.y * normScale,
-            -center.z * normScale,
-          );
-        }
-
-        // Swap placeholder with real sculpted GLB figure
         while (bodyHolder.children.length > 0) {
           const child = bodyHolder.children[0]!;
           bodyHolder.remove(child);
           disposeGroup(child);
         }
         bodyHolder.add(model);
+        setBodyAnchors(extractedAnchors);
         setGlbReady(true);
       },
       undefined,
@@ -704,7 +957,6 @@ export function ThreeGarmentViewer({
 
     return () => {
       cancelled = true;
-      mixer?.stopAllAction();
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
       renderer!.domElement.removeEventListener('webglcontextlost', onContextLost);
@@ -727,14 +979,14 @@ export function ThreeGarmentViewer({
       holder.remove(holder.children[0]!);
     }
 
-    const { group, texture } = buildTailoredGarmentGroup(garmentType, fabric, details);
+    const { group, texture } = buildTailoredGarmentGroup(garmentType, fabric, details, bodyAnchors);
     holder.add(group);
 
     return () => {
       disposeGroup(group);
       texture.dispose();
     };
-  }, [garmentType, fabric, details, viewMode, webglFailed]);
+  }, [garmentType, fabric, details, bodyAnchors, viewMode, webglFailed]);
 
   const fallbackAngle: PreviewAngle =
     directionIndex === 0 ? 'front' : directionIndex === 2 ? 'back' : 'side';
@@ -742,7 +994,6 @@ export function ThreeGarmentViewer({
 
   return (
     <div className="relative flex h-full min-h-[380px] flex-col items-center justify-between overflow-hidden border border-gray-200 bg-gradient-to-b from-[#FAF9F6] via-[#F6F5F1] to-[#ECEAE4]">
-      {/* Dedicated non-overlapping top header bar for angle, fabric, body metrics, and 3D/2D toggle */}
       <div className="z-10 flex w-full flex-wrap items-center justify-between gap-2 border-b border-gray-200/70 bg-paper/90 px-3 py-2 backdrop-blur-sm">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="border border-gray-200 bg-milk px-2.5 py-1 text-xs font-semibold text-ink">
