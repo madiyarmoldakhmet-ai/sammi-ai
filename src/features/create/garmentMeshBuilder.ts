@@ -876,7 +876,7 @@ export function buildShrinkwrappedGarment(
     foldAmp: number;
     rings: number;
     segs: number;
-  }): { mesh: THREE.Mesh; sampleR: (y: number, theta: number) => number } => {
+  }): { mesh: THREE.Mesh; sampleR: (y: number, theta: number) => number; sampleCollar: (theta: number) => { r: number; y: number } } => {
     const {
       yBottom,
       yTopBack,
@@ -933,35 +933,22 @@ export function buildShrinkwrappedGarment(
         r = flaredR + pleat;
       }
 
-      // On tops (T-shirt, Shirt, Dress, Coat, Jacket), smoothly slope the trapezius inward to hug the real neck base!
-      if (!isBottom && yTopBack > env.shoulderY) {
-        const frontMask = Math.pow(Math.max(0, Math.cos(theta)), 1.6);
-        const yTopAtAngle = yTopBack - neckDropFront * frontMask;
-        const shoulderSlopeStart = env.shoulderY - 0.015;
-        if (y > shoulderSlopeStart) {
-          const tSlope = THREE.MathUtils.clamp(
-            (y - shoulderSlopeStart) / Math.max(0.03, yTopAtAngle - shoulderSlopeStart),
-            0,
-            1,
-          );
-          // Smooth S-curve across trapezius into snug circular neck base (~8.6cm radius)
-          const smoothT = tSlope * tSlope * (3 - 2 * tSlope);
-          const targetNeckR = 0.084 + Math.abs(Math.sin(theta)) * 0.014 + Math.max(0, Math.cos(theta)) * 0.010;
-          r = THREE.MathUtils.lerp(r, Math.min(r, targetNeckR), smoothT);
-        }
-      }
-
+      // Keep full outer shoulder coverage all the way to yTopBack — shoulder-to-neck closure
+      // is sculpted cleanly by the dedicated domed shoulder-yoke rings above yTopBack!
       const heightFrac = THREE.MathUtils.clamp((yTopBack - y) / Math.max(0.2, yTopBack - yBottom), 0, 1);
-      // Taper micro-folds to ZERO at top neckline (0) and bottom hem (1) so border edges stay razor crisp!
       const borderFade = Math.sin(heightFrac * Math.PI);
       const subtleFolds =
         (Math.sin(theta * 7 + y * 5) * 0.6 + Math.sin(theta * 13 - y * 3) * 0.4) * foldAmp * borderFade;
       return r + subtleFolds;
     };
 
-    // Precompute ring radii grid so we can cleanly smooth top/bottom border rings without jagged edges!
+    // Precompute vertical body rings + (for tops) 5 domed shoulder-yoke rings closing cleanly onto the neck base!
+    const hasShoulderYoke = !isBottom && yTopBack > env.shoulderY;
+    const yokeRings = hasShoulderYoke ? 5 : 0;
+    const totalRings = rings + yokeRings;
     const gridR: Float32Array[] = [];
     const gridY: Float32Array[] = [];
+
     for (let i = 0; i <= rings; i++) {
       const v = i / rings;
       const rRow = new Float32Array(segs);
@@ -974,19 +961,51 @@ export function buildShrinkwrappedGarment(
         yRow[j] = y;
         rRow[j] = evalRadius(y, theta);
       }
-      // Extra angular smoothing near bottom hem & top neckline so hems and collars are silky curves!
-      const passes = i <= 3 || i >= rings - 3 ? 6 : 2;
+      const passes = i <= 3 || i >= rings - 2 ? 6 : 2;
       smoothRadiusRing(rRow, passes, true);
       gridR.push(rRow);
       gridY.push(yRow);
+    }
+
+    // REAL BLENDER SHOULDER YOKE: 5 rings curving UP & INWARD over the trapezius/deltoid tops
+    // directly into a snug anatomical circular neckline hugging the base of the neck!
+    if (hasShoulderYoke) {
+      const baseRRow = gridR[rings]!;
+      const baseYRow = gridY[rings]!;
+      for (let k = 1; k <= yokeRings; k++) {
+        const t = k / yokeRings; // 0 -> 1 from outer shoulder ridge to snug neck collar
+        // Arch gently UP over the trapezius (sin arch + subtle rise toward neck base)
+        const riseT = Math.pow(t, 0.72);
+        // Pull radius smoothly inward ONLY as we clear the top of the shoulders (concavely domed over deltoid!)
+        const inwardT = Math.pow(t, 1.35);
+        const rRow = new Float32Array(segs);
+        const yRow = new Float32Array(segs);
+        for (let j = 0; j < segs; j++) {
+          const theta = (j / segs) * Math.PI * 2 - Math.PI;
+          const frontMask = Math.pow(Math.max(0, Math.cos(theta)), 1.6);
+          const sideMask = Math.abs(Math.sin(theta));
+          // True circular neck base (~8.2cm radius)
+          const neckR = 0.080 + sideMask * 0.008 + Math.max(0, Math.cos(theta)) * 0.004;
+          const startR = baseRRow[j]!;
+          rRow[j] = THREE.MathUtils.lerp(startR, Math.min(startR, neckR), inwardT);
+
+          // Rise over the deltoid/trapezius tops (~+3.6cm at sides/back, curving cleanly down at front neckline)
+          const shoulderClearance = 0.036 * (1 - frontMask * 0.65);
+          const arch = Math.sin(t * Math.PI) * 0.012 * (0.35 + sideMask * 0.65);
+          yRow[j] = baseYRow[j]! + shoulderClearance * riseT + arch;
+        }
+        smoothRadiusRing(rRow, 6, false);
+        gridR.push(rRow);
+        gridY.push(yRow);
+      }
     }
 
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
 
-    for (let i = 0; i <= rings; i++) {
-      const v = i / rings;
+    for (let i = 0; i <= totalRings; i++) {
+      const v = i / totalRings;
       const rRow = gridR[i]!;
       const yRow = gridY[i]!;
       for (let j = 0; j <= segs; j++) {
@@ -1000,7 +1019,7 @@ export function buildShrinkwrappedGarment(
     }
 
     const stride = segs + 1;
-    for (let i = 0; i < rings; i++) {
+    for (let i = 0; i < totalRings; i++) {
       for (let j = 0; j < segs; j++) {
         const a = i * stride + j;
         const b = a + 1;
@@ -1017,7 +1036,59 @@ export function buildShrinkwrappedGarment(
     geom.setIndex(indices);
     geom.computeVertexNormals();
 
-    return { mesh: new THREE.Mesh(geom, fabricMat), sampleR: evalRadius };
+    // Expose top collar ring (actual snug neckline!) so collar rib trims hug the neck directly!
+    const topCollarR = gridR[totalRings]!;
+    const topCollarY = gridY[totalRings]!;
+    const sampleCollar = (theta: number) => {
+      const normT = ((theta + Math.PI) / (Math.PI * 2) + 10) % 1;
+      const idx = ((Math.round(normT * segs) % segs) + segs) % segs;
+      return { r: topCollarR[idx]!, y: topCollarY[idx]! };
+    };
+
+    return { mesh: new THREE.Mesh(geom, fabricMat), sampleR: evalRadius, sampleCollar };
+  };
+
+  // Builds a crisp 3D rolled collar rib hugging the exact snug top collar ring of the shoulder yoke
+  const buildCollarRingBand = (
+    sampleCollar: (theta: number) => { r: number; y: number },
+    bandHeight: number,
+    radialOffset: number,
+    segs: number,
+    mat: THREE.Material,
+  ): THREE.Mesh => {
+    const positions: number[] = [];
+    const indices: number[] = [];
+    const subRings = 4;
+
+    for (let i = 0; i <= subRings; i++) {
+      const f = i / subRings;
+      const bulge = Math.sin(f * Math.PI) * 0.003;
+      for (let j = 0; j <= segs; j++) {
+        const theta = (j / segs) * Math.PI * 2 - Math.PI;
+        const c = sampleCollar(theta);
+        const r = c.r + radialOffset + bulge;
+        const y = c.y - (1 - f) * bandHeight + bandHeight * 0.35;
+        positions.push(Math.sin(theta) * r, y, Math.cos(theta) * r);
+      }
+    }
+
+    const stride = segs + 1;
+    for (let i = 0; i < subRings; i++) {
+      for (let j = 0; j < segs; j++) {
+        const a = i * stride + j;
+        const b = a + 1;
+        const c = (i + 1) * stride + j;
+        const d = c + 1;
+        indices.push(a, b, c);
+        indices.push(b, d, c);
+      }
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setIndex(indices);
+    geom.computeVertexNormals();
+    return new THREE.Mesh(geom, mat);
   };
 
   // Builds a crisp, smooth 3D rolled collar / waistband / hem rib directly aligned to the contoured ring
@@ -1162,34 +1233,44 @@ export function buildShrinkwrappedGarment(
       group.add(mesh);
       group.add(buildTrimBand(sampleR, waistTopY + 0.004, 0, 0.036, 0.003, 56, trimMat));
     } else {
-      // Trousers & Jeans: streamlined pelvis-to-leg transition (NO hip saddlebags, NO horizontal shelf, NO crotch gap!)
+      // Trousers & Jeans: smooth vertical tailored drape from waist -> hips -> thighs -> ankles
+      // (ZERO saddlebag puffiness, ZERO rear glute shelf, ZERO pelvis-to-leg seam crease!)
       const isJeans = garmentType === 'jeans';
-      const ease = (isJeans ? 0.012 : 0.014) + fitAdd;
+      const ease = (isJeans ? 0.011 : 0.013) + fitAdd;
 
-      // Pelvis wrap with smooth bottom taper right into the upper thighs + closed crotch gusset
-      const pelvisBottomY = env.hipsY - 0.15;
+      const pelvisBottomY = env.hipsY - 0.16;
       const pelvisRings = 24;
       const pelvisSegs = 56;
       const pPos: number[] = [];
       const pUvs: number[] = [];
       const pIdx: number[] = [];
 
+      // Precompute hip peak radius per angle so trousers hang straight down from glutes/hips instead of undercutting!
+      const hipPeakR = new Float32Array(pelvisSegs);
+      for (let j = 0; j < pelvisSegs; j++) {
+        const theta = (j / pelvisSegs) * Math.PI * 2 - Math.PI;
+        hipPeakR[j] = Math.max(
+          sampleTorsoBodyR(env, env.hipsY, theta),
+          sampleTorsoBodyR(env, env.hipsY - 0.05, theta),
+        );
+      }
+      smoothRadiusRing(hipPeakR, 8, true);
+
       const waistSampleR = (y: number, theta: number) => sampleTorsoBodyR(env, y, theta) + ease;
 
       for (let i = 0; i <= pelvisRings; i++) {
         const v = i / pelvisRings;
         const y = THREE.MathUtils.lerp(pelvisBottomY, waistTopY, v);
-        // Gently pull the bottom 30% of the pelvis wrap inward into the leg columns so there is ZERO stepped shelf!
-        const lowerBlend = v < 0.32 ? 1 - v / 0.32 : 0;
         const rowR = new Float32Array(pelvisSegs);
         for (let j = 0; j < pelvisSegs; j++) {
           const theta = (j / pelvisSegs) * Math.PI * 2 - Math.PI;
           const bodyR = sampleTorsoBodyR(env, y, theta);
-          // Slight horizontal smoothing on outer hips + gentle inward tuck at very bottom edge
-          const hipTuck = lowerBlend * (0.014 + Math.abs(Math.sin(theta)) * 0.008);
-          rowR[j] = Math.max(bodyR + 0.005, bodyR + ease - hipTuck);
+          // Below hip apex: drape gently straight down from hipPeakR (eliminating rear glute shelf & V-seam!)
+          const belowHip = y < env.hipsY ? THREE.MathUtils.clamp((env.hipsY - y) / 0.16, 0, 1) : 0;
+          const straightDrapeR = THREE.MathUtils.lerp(bodyR, hipPeakR[j]! * 0.96, belowHip * 0.72);
+          rowR[j] = Math.max(bodyR + 0.008, straightDrapeR + ease);
         }
-        smoothRadiusRing(rowR, 5, true);
+        smoothRadiusRing(rowR, 7, true);
         for (let j = 0; j <= pelvisSegs; j++) {
           const u = j / pelvisSegs;
           const theta = u * Math.PI * 2 - Math.PI;
@@ -1209,9 +1290,9 @@ export function buildShrinkwrappedGarment(
           pIdx.push(a, b, c, b, d, c);
         }
       }
-      // Close bottom inseam cap cleanly to eliminate any 180-degree triangular inner-thigh gap
+      // Closed bottom inseam gusset so 180° back view has zero inner-thigh gap
       const centerIdx = pPos.length / 3;
-      pPos.push(0, pelvisBottomY + 0.025, 0);
+      pPos.push(0, pelvisBottomY + 0.018, 0);
       pUvs.push(0.5, 0);
       for (let j = 0; j < pelvisSegs; j++) {
         pIdx.push(centerIdx, j + 1, j);
@@ -1226,19 +1307,19 @@ export function buildShrinkwrappedGarment(
       group.add(buildTrimBand(waistSampleR, waistTopY + 0.004, 0, 0.032, 0.0025, 56, trimMat));
 
       const legEndT = details.length === 'cropped' ? 0.78 : 0.98;
-      const straightness = isJeans ? 0.18 : 0.34;
+      const straightness = isJeans ? 0.22 : 0.38;
 
-      // Start leg tubes cleanly inside the pelvis (t = -0.02) matching hip fullness so hip -> thigh is one continuous line!
+      // Start leg tubes cleanly inside pelvis with SLIMMER easeStart (ease - 0.001) so legs NEVER flare wider than hips!
       for (const leg of [env.leftLeg, env.rightLeg]) {
         group.add(
           buildShrinkwrappedLimbMesh(
             leg,
-            -0.02,
+            0.04,
             legEndT,
-            ease + 0.006,
-            ease + (isJeans ? 0.003 : 0.011),
+            ease - 0.001,
+            ease + (isJeans ? 0.004 : 0.011),
             straightness,
-            0.0018,
+            0.0016,
             28,
             28,
             fabricMat,
@@ -1293,7 +1374,7 @@ export function buildShrinkwrappedGarment(
           ? 0.020
           : 0.042;
 
-  const { mesh: torsoMesh, sampleR } = buildContouredTorsoMesh({
+  const { mesh: torsoMesh, sampleR, sampleCollar } = buildContouredTorsoMesh({
     yBottom,
     yTopBack,
     neckDropFront,
@@ -1349,24 +1430,24 @@ export function buildShrinkwrappedGarment(
       new THREE.SphereGeometry(0.135 + fitAdd * 0.6, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.66),
       trimMat,
     );
-    hood.position.set(0, yTopBack + 0.024, -0.068);
+    hood.position.set(0, yTopBack + 0.042, -0.068);
     hood.rotation.x = -0.52;
     group.add(hood);
-    group.add(buildTrimBand(sampleR, yTopBack + 0.006, neckDropFront, 0.024, 0.003, 64, trimMat));
+    group.add(buildCollarRingBand(sampleCollar, 0.022, 0.003, 64, trimMat));
   } else if (details.collar === 'stand') {
-    group.add(buildTrimBand(sampleR, yTopBack + 0.048, 0.008, 0.056, 0.004, 64, trimMat));
+    group.add(buildCollarRingBand(sampleCollar, 0.052, 0.0035, 64, trimMat));
   } else if (details.collar === 'lapel' || details.collar === 'classic') {
-    group.add(buildTrimBand(sampleR, yTopBack + 0.014, neckDropFront * 0.72, 0.026, 0.0035, 64, trimMat));
+    group.add(buildCollarRingBand(sampleCollar, 0.024, 0.0035, 64, trimMat));
     buildFlushLapels(
       sampleR,
-      yTopBack - neckDropFront * 0.65,
+      yTopBack - neckDropFront * 0.55,
       isShirt ? env.chestY - 0.02 : env.chestY - 0.10,
       isShirt ? 0.22 : 0.34,
       details.collar === 'lapel',
     );
   } else {
-    // Crisp curved crewneck / V-neck rib band
-    group.add(buildTrimBand(sampleR, yTopBack + 0.004, neckDropFront, 0.022, 0.0035, 64, trimMat));
+    // Crisp curved crewneck / V-neck rib band hugging the real neck base!
+    group.add(buildCollarRingBand(sampleCollar, 0.020, 0.003, 64, trimMat));
   }
 
   // ===== SURFACE-CONFORMING HARDWARE (ZIPPER, BUTTONS, POCKETS) =====
