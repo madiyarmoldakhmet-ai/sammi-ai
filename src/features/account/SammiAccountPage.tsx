@@ -161,7 +161,7 @@ export function SammiAccountPage() {
                       Исполнитель: <strong>{order.atelierName}</strong> · {order.deliveryCity}
                     </p>
                   </div>
-                  <div className="text-right">
+                  <div className="text-left sm:text-right">
                     <p className="text-lg font-semibold">{formatKzt(order.totalKzt)}</p>
                     <p className="text-xs font-medium text-brand-600">{orderStatusLabel(order.fulfillmentStatus)}</p>
                   </div>

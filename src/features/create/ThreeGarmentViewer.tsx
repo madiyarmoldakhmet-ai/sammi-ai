@@ -350,22 +350,22 @@ function buildTailoredGarmentGroup(
       garmentType === 'dress' ? 1.48 : garmentType === 'coat' ? 1.24 : details.fit === 'oversized' ? 1.08 : 1.0;
 
     const garmentPts = [
-      new THREE.Vector2(0.198 * fitScale * hemFactor, 0),
-      new THREE.Vector2(0.195 * fitScale * ((hemFactor + 1) / 2), bodyHeight * 0.28),
-      new THREE.Vector2(0.178 * fitScale * waistFactor, bodyHeight * 0.58),
-      new THREE.Vector2(0.202 * fitScale, bodyHeight * 0.82),
-      new THREE.Vector2(0.208 * fitScale, bodyHeight * 0.95),
-      new THREE.Vector2(0.095, bodyHeight),
+      new THREE.Vector2(0.205 * fitScale * hemFactor, 0),
+      new THREE.Vector2(0.205 * fitScale * ((hemFactor + 1) / 2), bodyHeight * 0.28),
+      new THREE.Vector2(0.192 * fitScale * waistFactor, bodyHeight * 0.58),
+      new THREE.Vector2(0.212 * fitScale, bodyHeight * 0.82),
+      new THREE.Vector2(0.215 * fitScale, bodyHeight * 0.95),
+      new THREE.Vector2(0.098, bodyHeight),
     ];
     const body = new THREE.Mesh(new THREE.LatheGeometry(garmentPts, 44), fabricMat);
     body.position.set(0, bottomY, 0);
-    body.scale.set(1.08, 1.0, 0.76);
+    body.scale.set(1.08, 1.0, 0.84);
     group.add(body);
 
-    const shoulder = new THREE.Mesh(new THREE.CapsuleGeometry(0.074 * fitScale, 0.37 * fitScale, 10, 22), fabricMat);
+    const shoulder = new THREE.Mesh(new THREE.CapsuleGeometry(0.078 * fitScale, 0.38 * fitScale, 10, 22), fabricMat);
     shoulder.rotation.z = Math.PI / 2;
-    shoulder.position.set(0, 1.365, -0.004);
-    shoulder.scale.set(1, 0.96, 0.84);
+    shoulder.position.set(0, 1.368, -0.008);
+    shoulder.scale.set(1, 0.98, 0.88);
     group.add(shoulder);
 
     if (details.sleeves !== 'sleeveless') {

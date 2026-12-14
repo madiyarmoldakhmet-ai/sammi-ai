@@ -11,7 +11,7 @@ export function OrderTimeline({ status }: { status: OrderLifecycleStatus }) {
         return (
           <li
             key={step.key}
-            className={`border px-2.5 py-2 text-xs transition-colors ${
+            className={`min-w-0 border px-2 py-2 text-[11px] transition-colors ${
               isCurrent
                 ? 'border-brand-500 bg-brand-50 font-semibold text-brand-600'
                 : isDone
@@ -22,7 +22,7 @@ export function OrderTimeline({ status }: { status: OrderLifecycleStatus }) {
             <span className="block text-[10px] uppercase tracking-wider opacity-75">
               {idx + 1}.
             </span>
-            <span className="mt-0.5 block leading-tight">{step.shortLabel}</span>
+            <span className="mt-0.5 block break-words leading-tight">{step.shortLabel}</span>
           </li>
         );
       })}

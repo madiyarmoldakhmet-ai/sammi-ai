@@ -195,7 +195,7 @@ export function AtelierPortalPage() {
                           Покупатель: <strong>{order.buyerName}</strong> · {order.buyerPhone} · {order.deliveryCity}
                         </p>
                       </div>
-                      <div className="text-right">
+                      <div className="text-left sm:text-right">
                         <p className="text-lg font-bold">{formatKzt(order.totalKzt)}</p>
                         <p className="text-xs text-gray-600">
                           Оплата: <strong>{paymentStatusLabel(order.paymentStatus)}</strong>

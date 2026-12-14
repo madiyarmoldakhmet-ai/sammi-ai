@@ -161,6 +161,7 @@ export function CreateWizardPage() {
 
   // AI Chat state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [pendingPhotoUrl, setPendingPhotoUrl] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<GeminiStatus | null>(null);
@@ -184,6 +185,12 @@ export function CreateWizardPage() {
       alive = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (activePanel !== 'none' && typeof window !== 'undefined' && window.innerWidth < 1024) {
+      drawerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [activePanel]);
 
   // "Готово" (Atelier selection & Kaspi payment) state
   const [selectedAtelierId, setSelectedAtelierId] = useState<string>('');
@@ -558,14 +565,15 @@ export function CreateWizardPage() {
               </div>
               <button
                 type="button"
+                aria-label="Закрыть окно размеров"
                 onClick={() => {
                   setSizeMode('skipped');
                   markSizePromptSeen();
                   setShowSizeModal(false);
                 }}
-                className="border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:border-ink hover:text-ink"
+                className="border border-gray-200 px-2.5 py-1 text-xs text-gray-600 hover:border-ink hover:text-ink"
               >
-                Пропустить
+                ✕
               </button>
             </div>
 
@@ -765,7 +773,7 @@ export function CreateWizardPage() {
 
         {/* Inline Right Panel inside the same canvas (never navigates away) */}
         {activePanel !== 'none' ? (
-          <aside className="max-h-[560px] overflow-y-auto border border-gray-200 bg-paper p-5 lg:col-span-5">
+          <aside ref={drawerRef} className="max-h-[560px] overflow-y-auto border border-gray-200 bg-paper p-5 lg:col-span-5">
             {/* PANEL: DETAILS (GREEN BUTTON) */}
             {activePanel === 'details' ? (
               <div className="space-y-5">
@@ -1383,7 +1391,7 @@ export function CreateWizardPage() {
             id="ai-chat-input"
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
-            placeholder="Опишите идею: длинное пурпурное пальто, карманы, свободная посадка..."
+            placeholder="Опишите идею: чёрное пальто, карманы, свободная посадка..."
             className="w-full min-w-0 flex-1 border border-gray-200 bg-milk px-4 py-2.5 text-sm outline-none focus:border-ink"
           />
 
