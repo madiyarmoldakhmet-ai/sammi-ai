@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { getFirebaseDb } from '@/shared/lib/firebase';
 import { usePlatformStore } from './platformStore';
 import type { AtelierOrganization, ReadyProduct } from './types';
@@ -31,7 +31,7 @@ export function useFirestoreSync() {
       unsubs.push(unsubProducts);
 
       const unsubAteliers = onSnapshot(
-        collection(db, 'ateliers'),
+        query(collection(db, 'ateliers'), where('verificationStatus', '==', 'approved')),
         (snap) => {
           if (snap.empty) return;
           const remote = snap.docs.map((d) => ({ ...(d.data() as AtelierOrganization), id: d.id }));

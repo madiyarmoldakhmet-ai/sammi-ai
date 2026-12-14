@@ -1,0 +1,615 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model (SAMMI Fashion-Tech Platform)
+    // ===============================================================
+    //
+    // Collection: fabrics/{fabricId}
+    // Document ID: fabricId (string)
+    // Fields:
+    //   - name: string (required, 1..120) - Fabric display name
+    //   - colorFamily: string (required, 1..40) - Color family identifier
+    //   - hex: string (required, 4..9, #RGB or #RRGGBB) - Primary swatch hex
+    //   - materialType: string (required, 1..60) - Material category
+    //   - composition: string (required, 1..200) - Fiber composition
+    //   - weightGsm: int (required, 1..2000) - Fabric density in GSM
+    //   - priceDeltaKzt: int (required, 0..10000000) - Price delta in KZT
+    //   - active: bool (required) - Whether visible in public catalog
+    //   - id: string (optional, 1..128, immutable)
+    //   - colorFamilyLabel: string (optional, 1..60)
+    //   - shadeName: string (optional, 1..80)
+    //   - secondaryHex: string (optional, 4..9)
+    //   - texturePattern: string (optional, enum)
+    //   - notes: string (optional, 0..1000)
+    //   - createdAt: timestamp | ISO string (optional, immutable)
+    //   - updatedAt: timestamp | ISO string (optional)
+    //
+    // Collection: products/{productId}
+    // Document ID: productId (string)
+    // Fields:
+    //   - ownerUid: string (required, 1..128, immutable for non-admin) - Seller Firebase Auth UID
+    //   - title: string (required, 2..120) - Product title
+    //   - category: string (required, enum of BuyCategorySlug) - Garment category
+    //   - priceKzt: int (required, 1..100000000) - Price in KZT (> 0)
+    //   - sizes: list<string> (required, 1..6, elements in StandardSize) - Available sizes
+    //   - id: string (optional, 1..128, immutable)
+    //   - description: string (optional, 0..2000)
+    //   - fabricComposition: string (optional, 0..300)
+    //   - fabricCare: string (optional, 0..300)
+    //   - manufacturerId: string (optional, 1..128)
+    //   - manufacturerName: string (optional, 1..120)
+    //   - manufacturerCity: string (optional, 1..80)
+    //   - sellerPhone: string (optional, 0..40)
+    //   - kaspiPhone: string (optional, 0..40)
+    //   - kaspiQrDataUrl: string (optional, 0..150000)
+    //   - instagramUrl: string (optional, valid http/https URL, <= 300)
+    //   - tiktokUrl: string (optional, valid http/https URL, <= 300)
+    //   - colors: list<map> (optional, 0..20)
+    //   - photos: list<map> (optional, 0..20)
+    //   - reviews: list<map> (optional, 0..200)
+    //   - popular: bool (optional)
+    //   - inStock: bool (optional)
+    //   - stockCount: int (optional, 0..100000)
+    //   - createdAt: timestamp | ISO string (optional, immutable)
+    //   - updatedAt: timestamp | ISO string (optional)
+    //
+    // Collection: ateliers/{atelierId}
+    // Document ID: atelierId (string)
+    // Fields:
+    //   - ownerUid: string (required, 1..128, immutable for non-admin) - Atelier owner UID
+    //   - name: string (required, 2..120) - Atelier/manufacturer display name
+    //   - type: string (required, enum: 'atelier' | 'manufacturer' | 'designer')
+    //   - city: string (required, 2..80)
+    //   - verificationStatus: string (required, enum: 'pending' | 'approved' | 'rejected')
+    //     * Owner creates with 'pending'; only admin can change to 'approved'/'rejected'
+    //   - id: string (optional, 1..128, immutable)
+    //   - country: string (optional, 2..80)
+    //   - description: string (optional, 0..2000)
+    //   - specializations: list<string> (optional, 0..9, elements in CreateGarmentType)
+    //   - turnaroundDays: string (optional, 1..60)
+    //   - baseTailoringKzt: int (optional, 0..10000000)
+    //   - reviews: list<map> (optional, 0..200)
+    //   - completedOrders: int (optional, 0..1000000, admin-only mutable)
+    //   - portfolio: list<map> (optional, 0..30)
+    //   - contactEmail: string (optional, valid email)
+    //   - contactPhone: string (optional, 0..40)
+    //   - kaspiPhone: string (optional, 0..40)
+    //   - kaspiQrDataUrl: string (optional, 0..150000)
+    //   - instagramUrl: string (optional, valid http/https URL, <= 300)
+    //   - tiktokUrl: string (optional, valid http/https URL, <= 300)
+    //   - rejectionNote: string (optional, 0..1000, admin-only)
+    //   - createdAt: timestamp | ISO string (optional, immutable)
+    //   - updatedAt: timestamp | ISO string (optional)
+    //
+    // Collection: orders/{orderId}
+    // Document ID: orderId (string)
+    // Fields:
+    //   - buyerUid: string (required, 1..128, immutable) - Buyer Firebase Auth UID
+    //   - atelierOwnerUid: string (required, 1..128, immutable for non-admin) - Assigned atelier owner UID
+    //   - orderNumber: string (required, 3..64, immutable)
+    //   - orderType: string (required, enum: 'ready_made' | 'custom_design', immutable)
+    //   - atelierId: string (required, 1..128, immutable for non-admin)
+    //   - subtotalKzt: int (required, 0..100000000, immutable for non-admin)
+    //   - deliveryKzt: int (required, 0..10000000, immutable for non-admin)
+    //   - totalKzt: int (required, 1..110000000, immutable for non-admin)
+    //   - paymentMethod: string (required, enum: 'kaspi_qr' | 'kaspi_pay' | 'card' | 'invoice')
+    //   - paymentStatus: string (required, enum: 'unpaid' | 'pending' | 'pending_verification' | 'paid' | 'refunded')
+    //   - fulfillmentStatus: string (required, enum of OrderLifecycleStatus)
+    //   - atelierDecision: string (required, enum: 'pending' | 'accepted' | 'rejected')
+    //   - id, isGuestOrder, buyerName, buyerEmail, buyerPhone, deliveryCity,
+    //     deliveryAddress, deliveryNotes, atelierName, kaspiPhone, kaspiQrDataUrl,
+    //     items, customDesign, atelierRejectionReason, createdAt, updatedAt (optional, bounded)
+    //
+    // Collection: users/{userId}
+    // Document ID: userId (must match Firebase Auth UID)
+    // Fields:
+    //   - name: string (required, 1..120)
+    //   - role: string (required, enum: 'buyer' | 'atelier' | 'admin', immutable for owner; owner cannot create 'admin')
+    //   - id: string (optional, 1..128, immutable)
+    //   - email: string (optional, valid email)
+    //   - phone: string (optional, 0..40)
+    //   - city: string (optional, 0..80)
+    //   - status: string (optional, enum: 'active' | 'blocked', immutable for owner)
+    //   - ordersCount: int (optional, 0..1000000, immutable for owner)
+    //   - savedStandardSize: string (optional, enum of StandardSize)
+    //   - savedMeasurements: map (optional, strictly allowed keys)
+    //   - favorites: list<string> (optional, 0..200)
+    //   - addresses: list<map> (optional, 0..20)
+    //   - createdAt: timestamp | ISO string (optional, immutable)
+    //   - updatedAt: timestamp | ISO string (optional)
+    //
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && request.auth.token.admin == true;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() &&
+             resource.data.ownerUid is string &&
+             request.auth.uid == resource.data.ownerUid;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    function ownerUidUnchanged() {
+      return 'ownerUid' in request.resource.data &&
+             request.resource.data.ownerUid is string &&
+             request.resource.data.ownerUid == request.auth.uid;
+    }
+
+    function ownerUidNotModified() {
+      return request.resource.data.ownerUid == resource.data.ownerUid;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+             url.size() <= 300 &&
+             (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isValidOptionalUrl(data, field) {
+      return !(field in data) || data[field] == '' || isValidUrl(data[field]);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidOptionalEmail(data, field) {
+      return !(field in data) || data[field] == '' || isValidEmail(data[field]);
+    }
+
+    function isValidHexColor(val) {
+      return val is string && val.matches('^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$');
+    }
+
+    function isValidTimestampOrIso(val) {
+      return val is timestamp ||
+             (val is string &&
+              val.size() >= 10 &&
+              val.size() <= 40 &&
+              val.matches('^\\d{4}-\\d{2}-\\d{2}.*'));
+    }
+
+    function isValidOptionalTimestampOrIso(data, field) {
+      return !(field in data) || isValidTimestampOrIso(data[field]);
+    }
+
+    function isValidOptionalInt(data, field, minVal, maxVal) {
+      return !(field in data) ||
+             (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isValidStandardSize(val) {
+      return val in ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+    }
+
+    function isValidCategorySlug(val) {
+      return val in [
+        't-shirts', 'shirts', 'trousers', 'jeans', 'skirts',
+        'dresses', 'jackets', 'coats', 'hoodies'
+      ];
+    }
+
+    function isValidGarmentTypeList(val) {
+      return val is list &&
+             val.size() <= 9 &&
+             val.hasOnly([
+               'tshirt', 'hoodie', 'shirt', 'trousers', 'jeans',
+               'skirt', 'dress', 'jacket', 'coat'
+             ]);
+    }
+
+    function isValidOrderLifecycleStatus(val) {
+      return val in [
+        'pending_confirmation',
+        'confirmed',
+        'sent_to_production',
+        'in_production',
+        'ready',
+        'shipped',
+        'delivered'
+      ];
+    }
+
+    function isValidPaymentStatus(val) {
+      return val in ['unpaid', 'pending', 'pending_verification', 'paid', 'refunded'];
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidFabric(data) {
+      return hasRequiredFields(data, [
+               'name', 'colorFamily', 'hex', 'materialType',
+               'composition', 'weightGsm', 'priceDeltaKzt', 'active'
+             ]) &&
+             hasOnlyAllowedFields(data, [
+               'id', 'name', 'colorFamily', 'colorFamilyLabel', 'shadeName',
+               'hex', 'secondaryHex', 'materialType', 'composition',
+               'weightGsm', 'texturePattern', 'priceDeltaKzt', 'notes',
+               'active', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidString(data.name, 1, 120) &&
+             isValidString(data.colorFamily, 1, 40) &&
+             isValidOptionalString(data, 'colorFamilyLabel', 1, 60) &&
+             isValidOptionalString(data, 'shadeName', 1, 80) &&
+             isValidHexColor(data.hex) &&
+             (!('secondaryHex' in data) || isValidHexColor(data.secondaryHex)) &&
+             isValidString(data.materialType, 1, 60) &&
+             isValidString(data.composition, 1, 200) &&
+             data.weightGsm is int && data.weightGsm >= 1 && data.weightGsm <= 2000 &&
+             (!('texturePattern' in data) ||
+              data.texturePattern in ['plain', 'twill', 'rib', 'satin', 'linen', 'fleece', 'boucle']) &&
+             data.priceDeltaKzt is int && data.priceDeltaKzt >= 0 && data.priceDeltaKzt <= 10000000 &&
+             isValidOptionalString(data, 'notes', 0, 1000) &&
+             data.active is bool &&
+             isValidOptionalTimestampOrIso(data, 'createdAt') &&
+             isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidProduct(data) {
+      return hasRequiredFields(data, [
+               'ownerUid', 'title', 'priceKzt', 'sizes', 'category'
+             ]) &&
+             hasOnlyAllowedFields(data, [
+               'id', 'ownerUid', 'title', 'category', 'priceKzt', 'description',
+               'fabricComposition', 'fabricCare', 'manufacturerId',
+               'manufacturerName', 'manufacturerCity', 'sellerPhone',
+               'kaspiPhone', 'kaspiQrDataUrl', 'instagramUrl', 'tiktokUrl',
+               'sizes', 'colors', 'photos', 'reviews', 'popular', 'inStock',
+               'stockCount', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidString(data.ownerUid, 1, 128) &&
+             isValidString(data.title, 2, 120) &&
+             isValidCategorySlug(data.category) &&
+             data.priceKzt is int && data.priceKzt > 0 && data.priceKzt <= 100000000 &&
+             data.sizes is list && data.sizes.size() >= 1 && data.sizes.size() <= 6 &&
+             data.sizes.hasOnly(['XS', 'S', 'M', 'L', 'XL', 'XXL']) &&
+             isValidOptionalString(data, 'description', 0, 2000) &&
+             isValidOptionalString(data, 'fabricComposition', 0, 300) &&
+             isValidOptionalString(data, 'fabricCare', 0, 300) &&
+             isValidOptionalString(data, 'manufacturerId', 1, 128) &&
+             isValidOptionalString(data, 'manufacturerName', 1, 120) &&
+             isValidOptionalString(data, 'manufacturerCity', 1, 80) &&
+             isValidOptionalString(data, 'sellerPhone', 0, 40) &&
+             isValidOptionalString(data, 'kaspiPhone', 0, 40) &&
+             isValidOptionalString(data, 'kaspiQrDataUrl', 0, 150000) &&
+             isValidOptionalUrl(data, 'instagramUrl') &&
+             isValidOptionalUrl(data, 'tiktokUrl') &&
+             isValidOptionalList(data, 'colors', 20) &&
+             isValidOptionalList(data, 'photos', 20) &&
+             isValidOptionalList(data, 'reviews', 200) &&
+             isValidOptionalBool(data, 'popular') &&
+             isValidOptionalBool(data, 'inStock') &&
+             isValidOptionalInt(data, 'stockCount', 0, 100000) &&
+             isValidOptionalTimestampOrIso(data, 'createdAt') &&
+             isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidAtelier(data) {
+      return hasRequiredFields(data, [
+               'ownerUid', 'name', 'type', 'city', 'verificationStatus'
+             ]) &&
+             hasOnlyAllowedFields(data, [
+               'id', 'ownerUid', 'name', 'type', 'city', 'country',
+               'description', 'specializations', 'turnaroundDays',
+               'baseTailoringKzt', 'reviews', 'completedOrders', 'portfolio',
+               'contactEmail', 'contactPhone', 'kaspiPhone', 'kaspiQrDataUrl',
+               'instagramUrl', 'tiktokUrl', 'verificationStatus',
+               'rejectionNote', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidString(data.ownerUid, 1, 128) &&
+             isValidString(data.name, 2, 120) &&
+             data.type in ['atelier', 'manufacturer', 'designer'] &&
+             isValidString(data.city, 2, 80) &&
+             isValidOptionalString(data, 'country', 2, 80) &&
+             isValidOptionalString(data, 'description', 0, 2000) &&
+             (!('specializations' in data) || isValidGarmentTypeList(data.specializations)) &&
+             isValidOptionalString(data, 'turnaroundDays', 1, 60) &&
+             isValidOptionalInt(data, 'baseTailoringKzt', 0, 10000000) &&
+             isValidOptionalList(data, 'reviews', 200) &&
+             isValidOptionalInt(data, 'completedOrders', 0, 1000000) &&
+             isValidOptionalList(data, 'portfolio', 30) &&
+             isValidOptionalEmail(data, 'contactEmail') &&
+             isValidOptionalString(data, 'contactPhone', 0, 40) &&
+             isValidOptionalString(data, 'kaspiPhone', 0, 40) &&
+             isValidOptionalString(data, 'kaspiQrDataUrl', 0, 150000) &&
+             isValidOptionalUrl(data, 'instagramUrl') &&
+             isValidOptionalUrl(data, 'tiktokUrl') &&
+             data.verificationStatus in ['pending', 'approved', 'rejected'] &&
+             isValidOptionalString(data, 'rejectionNote', 0, 1000) &&
+             isValidOptionalTimestampOrIso(data, 'createdAt') &&
+             isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidOrder(data) {
+      return hasRequiredFields(data, [
+               'buyerUid', 'atelierOwnerUid', 'orderNumber', 'orderType',
+               'atelierId', 'subtotalKzt', 'deliveryKzt', 'totalKzt',
+               'paymentMethod', 'paymentStatus', 'fulfillmentStatus',
+               'atelierDecision'
+             ]) &&
+             hasOnlyAllowedFields(data, [
+               'id', 'buyerUid', 'atelierOwnerUid', 'orderNumber', 'orderType',
+               'isGuestOrder', 'buyerName', 'buyerEmail', 'buyerPhone',
+               'deliveryCity', 'deliveryAddress', 'deliveryNotes',
+               'atelierId', 'atelierName', 'kaspiPhone', 'kaspiQrDataUrl',
+               'items', 'customDesign', 'subtotalKzt', 'deliveryKzt',
+               'totalKzt', 'paymentMethod', 'paymentStatus',
+               'fulfillmentStatus', 'atelierDecision',
+               'atelierRejectionReason', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidString(data.buyerUid, 1, 128) &&
+             isValidString(data.atelierOwnerUid, 1, 128) &&
+             isValidString(data.orderNumber, 3, 64) &&
+             data.orderType in ['ready_made', 'custom_design'] &&
+             isValidOptionalBool(data, 'isGuestOrder') &&
+             isValidOptionalString(data, 'buyerName', 1, 120) &&
+             isValidOptionalEmail(data, 'buyerEmail') &&
+             isValidOptionalString(data, 'buyerPhone', 0, 40) &&
+             isValidOptionalString(data, 'deliveryCity', 1, 80) &&
+             isValidOptionalString(data, 'deliveryAddress', 1, 300) &&
+             isValidOptionalString(data, 'deliveryNotes', 0, 1000) &&
+             isValidString(data.atelierId, 1, 128) &&
+             isValidOptionalString(data, 'atelierName', 1, 120) &&
+             isValidOptionalString(data, 'kaspiPhone', 0, 40) &&
+             isValidOptionalString(data, 'kaspiQrDataUrl', 0, 150000) &&
+             isValidOptionalList(data, 'items', 50) &&
+             (!('customDesign' in data) ||
+              (data.customDesign is map &&
+               data.customDesign.keys().hasOnly([
+                 'projectId', 'title', 'garmentType', 'prompt', 'fabricName',
+                 'fabricShade', 'fabricHex', 'fabricComposition',
+                 'fabricMaterialType', 'details', 'sizing', 'referenceImageUrl'
+               ]))) &&
+             data.subtotalKzt is int && data.subtotalKzt >= 0 && data.subtotalKzt <= 100000000 &&
+             data.deliveryKzt is int && data.deliveryKzt >= 0 && data.deliveryKzt <= 10000000 &&
+             data.totalKzt is int && data.totalKzt > 0 && data.totalKzt <= 110000000 &&
+             data.paymentMethod in ['kaspi_qr', 'kaspi_pay', 'card', 'invoice'] &&
+             isValidPaymentStatus(data.paymentStatus) &&
+             isValidOrderLifecycleStatus(data.fulfillmentStatus) &&
+             data.atelierDecision in ['pending', 'accepted', 'rejected'] &&
+             isValidOptionalString(data, 'atelierRejectionReason', 0, 1000) &&
+             isValidOptionalTimestampOrIso(data, 'createdAt') &&
+             isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidAtelierOrderPaymentTransition() {
+      let prev = resource.data.paymentStatus;
+      let next = request.resource.data.paymentStatus;
+      return next == prev ||
+             (prev in ['pending', 'pending_verification'] && next == 'paid') ||
+             (prev in ['pending', 'pending_verification', 'paid'] && next == 'refunded');
+    }
+
+    function isValidAtelierOrderDecisionTransition() {
+      let prev = resource.data.atelierDecision;
+      let next = request.resource.data.atelierDecision;
+      return next == prev ||
+             (prev == 'pending' && next in ['accepted', 'rejected']);
+    }
+
+    function isValidBuyerOrderUpdate() {
+      return isAuthenticated() &&
+             resource.data.buyerUid == request.auth.uid &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paymentStatus', 'updatedAt']) &&
+             resource.data.paymentStatus == 'pending' &&
+             request.resource.data.paymentStatus == 'pending_verification';
+    }
+
+    function isValidAtelierOrderUpdate() {
+      return isAuthenticated() &&
+             resource.data.atelierOwnerUid == request.auth.uid &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'fulfillmentStatus',
+               'atelierDecision',
+               'atelierRejectionReason',
+               'paymentStatus',
+               'updatedAt'
+             ]) &&
+             isValidAtelierOrderPaymentTransition() &&
+             isValidAtelierOrderDecisionTransition();
+    }
+
+    function isValidUser(data) {
+      return hasRequiredFields(data, ['name', 'role']) &&
+             hasOnlyAllowedFields(data, [
+               'id', 'name', 'email', 'phone', 'role', 'city', 'status',
+               'ordersCount', 'savedStandardSize', 'savedMeasurements',
+               'favorites', 'addresses', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidString(data.name, 1, 120) &&
+             isValidOptionalEmail(data, 'email') &&
+             isValidOptionalString(data, 'phone', 0, 40) &&
+             data.role in ['buyer', 'atelier', 'admin'] &&
+             isValidOptionalString(data, 'city', 0, 80) &&
+             (!('status' in data) || data.status in ['active', 'blocked']) &&
+             isValidOptionalInt(data, 'ordersCount', 0, 1000000) &&
+             (!('savedStandardSize' in data) || isValidStandardSize(data.savedStandardSize)) &&
+             (!('savedMeasurements' in data) ||
+              (data.savedMeasurements is map &&
+               data.savedMeasurements.keys().hasOnly([
+                 'heightCm', 'chestCm', 'waistCm', 'hipsCm',
+                 'shoulderWidthCm', 'sleeveLengthCm', 'garmentLengthCm', 'inseamCm'
+               ]))) &&
+             isValidOptionalList(data, 'favorites', 200) &&
+             isValidOptionalList(data, 'addresses', 20) &&
+             isValidOptionalTimestampOrIso(data, 'createdAt') &&
+             isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Fabrics catalog: public read for active fabrics (or admin); admin-only writes
+    match /fabrics/{fabricId} {
+      allow read: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin() && isValidFabric(request.resource.data);
+      allow update: if isAdmin() &&
+                       isValidFabric(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // Ready-made products: public read; owner or admin write with strict validation
+    match /products/{productId} {
+      allow read: if true;
+      allow create: if isAuthenticated() &&
+                       isValidProduct(request.resource.data) &&
+                       (ownerUidUnchanged() || isAdmin());
+      allow update: if isAuthenticated() &&
+                       isValidProduct(request.resource.data) &&
+                       ((isDocOwner() &&
+                         ownerUidNotModified() &&
+                         areImmutableFieldsUnchanged(['id', 'ownerUid', 'createdAt'])) ||
+                        (isAdmin() &&
+                         areImmutableFieldsUnchanged(['id', 'createdAt'])));
+      allow delete: if isDocOwner() || isAdmin();
+    }
+
+    // Ateliers & manufacturers: public read when approved, or owner/admin;
+    // owner creates with verificationStatus == 'pending'; only admin approves/rejects
+    match /ateliers/{atelierId} {
+      allow read: if resource.data.verificationStatus == 'approved' ||
+                     isDocOwner() ||
+                     isAdmin();
+      allow create: if isAuthenticated() &&
+                       isValidAtelier(request.resource.data) &&
+                       ((ownerUidUnchanged() &&
+                         request.resource.data.verificationStatus == 'pending' &&
+                         !('rejectionNote' in request.resource.data) &&
+                         (!('completedOrders' in request.resource.data) ||
+                          request.resource.data.completedOrders == 0)) ||
+                        isAdmin());
+      allow update: if isAuthenticated() &&
+                       isValidAtelier(request.resource.data) &&
+                       ((isDocOwner() &&
+                         ownerUidNotModified() &&
+                         areImmutableFieldsUnchanged([
+                           'id', 'ownerUid', 'verificationStatus',
+                           'rejectionNote', 'completedOrders', 'createdAt'
+                         ])) ||
+                        (isAdmin() &&
+                         areImmutableFieldsUnchanged(['id', 'createdAt'])));
+      allow delete: if isAdmin();
+    }
+
+    // Orders: private to buyer, assigned atelier owner, or admin
+    match /orders/{orderId} {
+      allow read: if isAuthenticated() &&
+                     (resource.data.buyerUid == request.auth.uid ||
+                      resource.data.atelierOwnerUid == request.auth.uid ||
+                      isAdmin());
+      allow create: if isAuthenticated() &&
+                       isValidOrder(request.resource.data) &&
+                       (request.resource.data.buyerUid == request.auth.uid || isAdmin()) &&
+                       request.resource.data.paymentStatus in ['pending', 'pending_verification'] &&
+                       request.resource.data.fulfillmentStatus == 'pending_confirmation' &&
+                       request.resource.data.atelierDecision == 'pending' &&
+                       !('atelierRejectionReason' in request.resource.data);
+      allow update: if isAuthenticated() &&
+                       isValidOrder(request.resource.data) &&
+                       (isValidBuyerOrderUpdate() ||
+                        isValidAtelierOrderUpdate() ||
+                        (isAdmin() &&
+                         areImmutableFieldsUnchanged(['id', 'buyerUid', 'createdAt'])));
+      allow delete: if isAdmin();
+    }
+
+    // User profiles (PII): strictly owner-only read/write (plus admin); role immutable for owner
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() &&
+                       isValidUser(request.resource.data) &&
+                       uidUnchanged() &&
+                       ((isOwner(userId) &&
+                         request.resource.data.role in ['buyer', 'atelier'] &&
+                         (!('status' in request.resource.data) ||
+                          request.resource.data.status == 'active') &&
+                         (!('ordersCount' in request.resource.data) ||
+                          request.resource.data.ordersCount == 0)) ||
+                        isAdmin());
+      allow update: if isAuthenticated() &&
+                       isValidUser(request.resource.data) &&
+                       uidNotModified() &&
+                       ((isOwner(userId) &&
+                         request.resource.data.role == resource.data.role &&
+                         areImmutableFieldsUnchanged([
+                           'id', 'role', 'status', 'ordersCount', 'createdAt'
+                         ])) ||
+                        (isAdmin() &&
+                         areImmutableFieldsUnchanged(['id', 'createdAt'])));
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // ===============================================================
+    // Default Deny Everything Else
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
