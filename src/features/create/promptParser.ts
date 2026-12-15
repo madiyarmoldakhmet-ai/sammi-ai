@@ -63,7 +63,11 @@ export const DEFAULT_GARMENT_DETAILS: Record<CreateGarmentType, CreateGarmentDet
   },
 };
 
-export function interpretDesignPrompt(prompt: string, currentGarment: CreateGarmentType): ParsedPromptResult {
+export function interpretDesignPrompt(
+  prompt: string,
+  currentGarment: CreateGarmentType,
+  currentDetails?: Partial<CreateGarmentDetails>,
+): ParsedPromptResult {
   const q = prompt.toLowerCase();
   const patch: Partial<CreateGarmentDetails> = {};
   const notes: string[] = [];
@@ -155,15 +159,38 @@ export function interpretDesignPrompt(prompt: string, currentGarment: CreateGarm
     notes.push('Посадка: расслабленный крой');
   }
 
-  // Length
-  if (/(укороч|кроп|crop|мини)/i.test(q)) {
+  // Length (supports comparative Russian: "короче", "ещё короче", "мини", "покороче", "длиннее")
+  const prevLen = currentDetails?.length;
+  const prevAdj = currentDetails?.lengthAdjustCm ?? 0;
+  if (/(ультра-?мини|супер-?мини|очень коротк|сильно короч|ещ[её] короч|micro|ultra-?mini)/i.test(q)) {
     patch.length = 'cropped';
-    notes.push('Длина: укороченная');
-  } else if (/(макси|в пол|длинн|удлин|maxi)/i.test(q)) {
-    patch.length = currentGarment === 'dress' || currentGarment === 'skirt' ? 'maxi' : 'elongated';
+    patch.lengthAdjustCm = Math.max(-20, Math.min(prevAdj - 8, -8));
+    notes.push(`Длина: ультра-мини (${patch.lengthAdjustCm} см от базы)`);
+  } else if (/(укороч|кроп|crop|мини|коротк|короче|покороче|short|mini)/i.test(q)) {
+    patch.length = 'cropped';
+    if (prevLen === 'cropped') {
+      patch.lengthAdjustCm = Math.max(-20, prevAdj - 6);
+      notes.push(`Длина: ещё короче (${patch.lengthAdjustCm} см)`);
+    } else {
+      patch.lengthAdjustCm = 0;
+      notes.push('Длина: короткая / мини');
+    }
+  } else if (/(макси|в пол|maxi)/i.test(q)) {
+    patch.length = 'maxi';
+    patch.lengthAdjustCm = 0;
+    notes.push('Длина: макси (в пол)');
+  } else if (/(длинн|удлин|подлиннее|elongated)/i.test(q)) {
+    patch.length =
+      currentGarment === 'dress' || currentGarment === 'skirt'
+        ? prevLen === 'midi'
+          ? 'maxi'
+          : 'midi'
+        : 'elongated';
+    patch.lengthAdjustCm = prevLen === patch.length ? Math.min(20, prevAdj + 6) : 0;
     notes.push('Длина: удлинённая');
   } else if (/(миди|midi)/i.test(q)) {
     patch.length = 'midi';
+    patch.lengthAdjustCm = 0;
     notes.push('Длина: миди');
   }
 

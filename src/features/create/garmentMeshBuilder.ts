@@ -863,9 +863,10 @@ export function buildShrinkwrappedGarment(
           ? 0.002
           : 0.006;
 
+  const lengthAdjustM = THREE.MathUtils.clamp((details.lengthAdjustCm ?? 0) * 0.01, -0.24, 0.24);
   const lenDelta =
     details.length === 'cropped'
-      ? -0.09
+      ? -0.18
       : details.length === 'elongated'
         ? 0.14
         : details.length === 'midi'
@@ -1260,8 +1261,18 @@ export function buildShrinkwrappedGarment(
     const waistTopY = env.waistY + 0.005;
 
     if (garmentType === 'skirt') {
-      const skirtLen = THREE.MathUtils.clamp(0.52 + lenDelta * 0.65, 0.30, 0.84);
-      const yBottom = Math.max(0.12, waistTopY - skirtLen);
+      const baseSkirtLen =
+        details.length === 'cropped'
+          ? 0.33 // True mini skirt (mid-thigh, ~33cm from waist)
+          : details.length === 'regular'
+            ? 0.45 // Classic above-knee
+            : details.length === 'elongated'
+              ? 0.55 // Knee length
+              : details.length === 'midi'
+                ? 0.70 // Mid-calf midi
+                : 0.88; // Floor maxi
+      const skirtLen = THREE.MathUtils.clamp(baseSkirtLen + lengthAdjustM, 0.24, 0.92);
+      const yBottom = Math.max(0.11, waistTopY - skirtLen);
       const { mesh, sampleR } = buildContouredTorsoMesh({
         yBottom,
         yTopBack: waistTopY,
@@ -1284,7 +1295,8 @@ export function buildShrinkwrappedGarment(
       const isJeans = garmentType === 'jeans';
       const ease = (isJeans ? 0.012 : 0.015) + fitAdd;
       const crotchY = env.hipsY - 0.125;
-      const legEndT = details.length === 'cropped' ? 0.78 : 0.98;
+      const baseLegEndT = details.length === 'cropped' ? 0.72 : 0.98;
+      const legEndT = THREE.MathUtils.clamp(baseLegEndT + lengthAdjustM * 1.4, 0.24, 0.99);
       const straightness = isJeans ? 0.20 : 0.36;
 
       const waistSampleR = (y: number, theta: number) => sampleTorsoBodyR(env, y, theta) + ease;
@@ -1585,15 +1597,39 @@ export function buildShrinkwrappedGarment(
   const baseEase =
     (isTshirt ? 0.016 : isShirt ? 0.017 : isDress ? 0.017 : isHoodie ? 0.021 : isJacket ? 0.022 : 0.024) + fitAdd;
 
-  const baseBottomY = isCoat
-    ? 0.44
-    : isDress
-      ? 0.48
-      : isHoodie || isJacket
-        ? 0.81
-        : 0.84;
-
-  const yBottom = THREE.MathUtils.clamp(baseBottomY - lenDelta * 0.55, 0.18, 1.02);
+  const yBottom = isDress
+    ? THREE.MathUtils.clamp(
+        (details.length === 'cropped'
+          ? 0.70 // True mini dress (mid-thigh)
+          : details.length === 'regular'
+            ? 0.57 // Above-knee
+            : details.length === 'elongated'
+              ? 0.48 // Knee length
+              : details.length === 'midi'
+                ? 0.33 // Midi
+                : 0.15) - lengthAdjustM,
+        0.13,
+        0.80,
+      )
+    : isCoat
+      ? THREE.MathUtils.clamp(
+          (details.length === 'cropped'
+            ? 0.70
+            : details.length === 'regular'
+              ? 0.52
+              : details.length === 'elongated'
+                ? 0.38
+                : details.length === 'midi'
+                  ? 0.30
+                  : 0.18) - lengthAdjustM,
+          0.16,
+          0.86,
+        )
+      : THREE.MathUtils.clamp(
+          (isHoodie || isJacket ? 0.81 : 0.84) - lenDelta * 0.65 - lengthAdjustM,
+          0.52,
+          1.08,
+        );
   const yTopBack = env.neckY + 0.002;
   const neckDropFront =
     details.collar === 'v_neck'

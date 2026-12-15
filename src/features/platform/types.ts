@@ -193,6 +193,7 @@ export interface CreateGarmentDetails {
   cuffs: 'none' | 'ribbed' | 'buttoned' | 'raw';
   hood: boolean;
   length: 'cropped' | 'regular' | 'elongated' | 'midi' | 'maxi';
+  lengthAdjustCm?: number; // Fine continuous adjustment in cm (-20 .. +20)
   fit: 'slim' | 'regular' | 'relaxed' | 'oversized';
   printText: string;
   pattern: 'solid' | 'minimal_stripe' | 'geometric' | 'monogram';

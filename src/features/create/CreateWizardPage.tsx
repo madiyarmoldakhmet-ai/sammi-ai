@@ -520,11 +520,22 @@ export function CreateWizardPage() {
         );
 
         const nextGarment = res.garmentType ?? garmentType;
+        const patchWithLength = { ...res.detailsPatch };
+        // Ensure comparative Russian "короче / ещё короче" ALWAYS visibly shortens even if already cropped
+        if (/(ещ[её]\s+короч|сильно\s+короч|ультра-?мини|супер-?мини)/i.test(text) && patchWithLength.lengthAdjustCm === undefined) {
+          patchWithLength.length = 'cropped';
+          patchWithLength.lengthAdjustCm = Math.max(-20, (details.lengthAdjustCm ?? 0) - 8);
+        } else if (/(короче|покороче)/i.test(text) && details.length === 'cropped' && patchWithLength.lengthAdjustCm === undefined) {
+          patchWithLength.length = 'cropped';
+          patchWithLength.lengthAdjustCm = Math.max(-20, (details.lengthAdjustCm ?? 0) - 6);
+        } else if (/(длиннее|подлиннее)/i.test(text) && patchWithLength.lengthAdjustCm === undefined && patchWithLength.length === details.length) {
+          patchWithLength.lengthAdjustCm = Math.min(20, (details.lengthAdjustCm ?? 0) + 6);
+        }
         if (res.garmentType && res.garmentType !== garmentType) {
           setGarmentType(res.garmentType);
-          setDetails({ ...DEFAULT_GARMENT_DETAILS[res.garmentType], ...res.detailsPatch });
+          setDetails({ ...DEFAULT_GARMENT_DETAILS[res.garmentType], ...patchWithLength });
         } else {
-          setDetails((prev) => ({ ...prev, ...res.detailsPatch }));
+          setDetails((prev) => ({ ...prev, ...patchWithLength }));
         }
         if (res.colorFamily) setSelectedColorFamily(res.colorFamily);
         const matchedFabric = pickMatchingFabric(fabrics, res.colorFamily, res.materialType);
@@ -574,7 +585,7 @@ export function CreateWizardPage() {
     }
 
     if (text) {
-      const parsed = interpretDesignPrompt(text, garmentType);
+      const parsed = interpretDesignPrompt(text, garmentType, details);
       const nextGarment = parsed.garmentType ?? garmentType;
       if (parsed.garmentType && parsed.garmentType !== garmentType) {
         setGarmentType(parsed.garmentType);
@@ -1208,12 +1219,21 @@ export function CreateWizardPage() {
                   </label>
                   <label className="space-y-0.5">
                     <span className="font-semibold">Длина</span>
-                    <select value={details.length} onChange={(e) => handleUpdateDetails({ length: e.target.value as CreateGarmentDetails['length'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
-                      <option value="cropped">Укороченная</option>
-                      <option value="regular">Стандартная</option>
-                      <option value="elongated">Удлинённая</option>
+                    <select
+                      value={details.length}
+                      onChange={(e) =>
+                        handleUpdateDetails({
+                          length: e.target.value as CreateGarmentDetails['length'],
+                          lengthAdjustCm: 0,
+                        })
+                      }
+                      className="w-full border border-gray-200 bg-milk px-2 py-1.5"
+                    >
+                      <option value="cropped">Мини / укороченная</option>
+                      <option value="regular">Выше колена / стандартная</option>
+                      <option value="elongated">По колено / удлинённая</option>
                       <option value="midi">Миди</option>
-                      <option value="maxi">Макси</option>
+                      <option value="maxi">Макси (в пол)</option>
                     </select>
                   </label>
                   <label className="space-y-0.5">
@@ -1258,6 +1278,61 @@ export function CreateWizardPage() {
                     <span className="font-semibold">Надпись / принт</span>
                     <input value={details.printText} maxLength={22} placeholder="Текст" onChange={(e) => handleUpdateDetails({ printText: e.target.value })} className="w-full border border-gray-200 bg-milk px-2 py-1.5" />
                   </label>
+                  <div className="col-span-2 space-y-1.5 border border-gray-200 bg-milk px-3 py-2 sm:col-span-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-ink">
+                        Точная длина:{' '}
+                        <span className="text-brand-600">
+                          {(details.lengthAdjustCm ?? 0) === 0
+                            ? 'базовая'
+                            : `${(details.lengthAdjustCm ?? 0) > 0 ? '+' : ''}${details.lengthAdjustCm} см`}
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateDetails({
+                              lengthAdjustCm: Math.max(-20, (details.lengthAdjustCm ?? 0) - 5),
+                            })
+                          }
+                          className="border border-gray-300 bg-paper px-2 py-0.5 text-[11px] font-semibold text-ink hover:border-ink"
+                        >
+                          Короче −5 см
+                        </button>
+                        {(details.lengthAdjustCm ?? 0) !== 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateDetails({ lengthAdjustCm: 0 })}
+                            className="border border-gray-300 bg-paper px-2 py-0.5 text-[11px] text-gray-600 hover:border-ink"
+                          >
+                            Сброс
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateDetails({
+                              lengthAdjustCm: Math.min(20, (details.lengthAdjustCm ?? 0) + 5),
+                            })
+                          }
+                          className="border border-gray-300 bg-paper px-2 py-0.5 text-[11px] font-semibold text-ink hover:border-ink"
+                        >
+                          Длиннее +5 см
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Точная корректировка длины изделия в сантиметрах"
+                      min={-20}
+                      max={20}
+                      step={1}
+                      value={details.lengthAdjustCm ?? 0}
+                      onChange={(e) => handleUpdateDetails({ lengthAdjustCm: Number(e.target.value) })}
+                      className="w-full accent-brand-500"
+                    />
+                  </div>
                 </div>
               </div>
             )}

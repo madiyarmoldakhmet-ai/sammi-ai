@@ -36,4 +36,18 @@ describe('interpretDesignPrompt', () => {
     expect(res.garmentType).toBeUndefined();
     expect(res.styleNotes.length).toBeGreaterThan(0);
   });
+
+  it('shortens skirt on comparative "короче" and steps down further on repeated "ещё короче"', () => {
+    const first = interpretDesignPrompt('сделай юбку короче', 'skirt', { length: 'midi', lengthAdjustCm: 0 });
+    expect(first.detailsPatch.length).toBe('cropped');
+    expect(first.detailsPatch.lengthAdjustCm).toBe(0);
+
+    const second = interpretDesignPrompt('сделай короче', 'skirt', { length: 'cropped', lengthAdjustCm: 0 });
+    expect(second.detailsPatch.length).toBe('cropped');
+    expect(second.detailsPatch.lengthAdjustCm).toBe(-6);
+
+    const ultra = interpretDesignPrompt('ещё короче мини', 'skirt', { length: 'cropped', lengthAdjustCm: -6 });
+    expect(ultra.detailsPatch.length).toBe('cropped');
+    expect(ultra.detailsPatch.lengthAdjustCm).toBe(-14);
+  });
 });

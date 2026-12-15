@@ -34,8 +34,8 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
 
 Допустимые значения полей:
 - garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat"
-- colorFamily: "purple" | "black" | "milk" | "gray" | "blue" | "beige" | "emerald" | "burgundy"
-- materialType: "Хлопок" | "Шерсть" | "Деним" | "Шёлк" | "Лён" | "Полиэстер"
+- colorFamily: "purple" | "pink" | "red" | "burgundy" | "terracotta" | "yellow" | "beige" | "brown" | "milk" | "gray" | "black" | "emerald" | "mint" | "sky" | "blue" | "navy"
+- materialType: "Хлопок" | "Шерсть" | "Деним" | "Шёлк" | "Лён" | "Полиэстер" | "Кашемир" | "Вельвет" | "Эко-кожа" | "Твид"
 - detailsPatch (только изменяемые поля):
   - pockets: "none" | "patch" | "welt" | "kangaroo" | "cargo"
   - buttons: "none" | "minimal" | "horn" | "metal" | "concealed"
@@ -44,7 +44,8 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - sleeves: "short" | "long" | "dropped" | "sleeveless" | "raglan"
   - cuffs: "none" | "ribbed" | "buttoned" | "raw"
   - hood: boolean
-  - length: "cropped" | "regular" | "elongated" | "midi" | "maxi"
+  - length: "cropped" | "regular" | "elongated" | "midi" | "maxi" ("cropped" = мини / укороченная, "regular" = выше колена / стандартная, "elongated" = по колено / удлинённая, "midi" = миди, "maxi" = макси в пол)
+  - lengthAdjustCm: число от -20 до +20 (точная корректировка длины в см; отрицательное значение делает изделие заметно короче — если пользователь пишет «короче», «ещё короче», «мини», «короткая юбка/платье/топ», ставь length: "cropped" и при запросе «ещё короче / ультра-мини» добавляй отрицательный lengthAdjustCm от -6 до -14)
   - fit: "slim" | "regular" | "relaxed" | "oversized"
   - printText: string (до 24 символов, только если пользователь явно просит надпись)
   - pattern: "solid" | "minimal_stripe" | "geometric" | "monogram"
