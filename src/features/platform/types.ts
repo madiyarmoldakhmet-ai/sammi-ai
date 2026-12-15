@@ -110,13 +110,27 @@ export type PlacedDetailKind =
   | 'button_classic'
   | 'button_pearl'
   | 'button_gold'
+  | 'button_wood'
+  | 'button_heart'
+  | 'toggle_horn'
+  | 'snap_button'
   | 'pocket_patch'
   | 'pocket_cargo'
+  | 'pocket_welt'
+  | 'pocket_zip'
+  | 'pocket_heart'
   | 'zipper_silver'
+  | 'belt_buckle'
+  | 'stud_metal'
+  | 'grommet_eyelet'
+  | 'chain_accent'
+  | 'safety_pin'
   | 'bow_ribbon'
   | 'patch_sammi'
-  | 'stud_metal'
-  | 'belt_buckle';
+  | 'rhinestone_star'
+  | 'flower_rosette'
+  | 'ribbon_lace'
+  | 'epaulette_strap';
 
 export interface PlacedGarmentDetail {
   id: string;

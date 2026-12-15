@@ -25,7 +25,12 @@ import {
   setSavedBrowserGeminiKey,
   type GeminiStatus,
 } from './createAiClient';
-import { PLACED_DETAIL_CATALOG } from './detailMeshes';
+import {
+  DETAIL_CATEGORIES,
+  DETAIL_COLOR_SWATCHES,
+  PLACED_DETAIL_CATALOG,
+  type DetailCategoryId,
+} from './detailMeshes';
 import {
   ThreeGarmentViewer,
   type BodyType,
@@ -169,6 +174,8 @@ export function CreateWizardPage() {
   const [activePanel, setActivePanel] = useState<SidePanel>('none');
   const [detailsFullScreen, setDetailsFullScreen] = useState(false);
   const [detailsStudioTab, setDetailsStudioTab] = useState<'elements' | 'cut'>('elements');
+  const [detailCategory, setDetailCategory] = useState<DetailCategoryId>('all');
+  const [selectedDetailColor, setSelectedDetailColor] = useState<string>('auto');
   const [directionIndex, setDirectionIndex] = useState<ViewDirectionIndex>(0);
   const [bodyType, setBodyType] = useState<BodyType>('female');
   const [heightCm, setHeightCm] = useState<number>(buyerProfile.savedMeasurements.heightCm ?? 168);
@@ -412,6 +419,11 @@ export function CreateWizardPage() {
     pushHistory(garmentType, nextDetails, placedDetails);
   }
 
+  function handleSelectDetailColor(hex: string) {
+    setSelectedDetailColor(hex);
+    setDraftDetail((prev) => (prev ? { ...prev, colorHex: hex } : null));
+  }
+
   function handleStartDragDetail(kind: PlacedDetailKind) {
     const meta = PLACED_DETAIL_CATALOG.find((c) => c.kind === kind);
     if (!meta) return;
@@ -421,6 +433,7 @@ export function CreateWizardPage() {
     const nx = Math.sin(angleRad);
     const nz = Math.cos(angleRad);
     const rad = isBottom ? 0.19 : 0.165;
+    const activeColor = selectedDetailColor === 'auto' ? meta.defaultColor : selectedDetailColor;
     setDraftDetail({
       id: `det-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
       kind: meta.kind,
@@ -432,7 +445,7 @@ export function CreateWizardPage() {
       ny: 0,
       nz,
       scale: meta.defaultScale,
-      colorHex: meta.defaultColor,
+      colorHex: activeColor,
     });
   }
 
@@ -980,21 +993,128 @@ export function CreateWizardPage() {
             </div>
 
             {detailsStudioTab === 'elements' ? (
-              <div className="space-y-3">
-                <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
-                  {PLACED_DETAIL_CATALOG.map((item) => {
+              <div className="space-y-2.5">
+                {/* Category filter pills for all 24 3D details */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {DETAIL_CATEGORIES.map((cat) => {
+                    const count =
+                      cat.id === 'all'
+                        ? PLACED_DETAIL_CATALOG.length
+                        : PLACED_DETAIL_CATALOG.filter((d) => d.category === cat.id).length;
+                    const active = detailCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setDetailCategory(cat.id)}
+                        className={`border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? 'border-ink bg-ink text-paper'
+                            : 'border-gray-200 bg-milk text-ink hover:border-ink'
+                        }`}
+                      >
+                        {cat.label} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Live Detail Color Picker (16 curated swatches + В цвет ткани + custom RGB picker) */}
+                <div className="flex flex-wrap items-center gap-1.5 border border-gray-200 bg-milk px-2.5 py-2">
+                  <span className="mr-1 text-[11px] font-semibold text-ink">Цвет детали:</span>
+                  {DETAIL_COLOR_SWATCHES.map((sw) => {
+                    const currentColor = draftDetail?.colorHex ?? selectedDetailColor;
+                    const isActive = currentColor === sw.hex;
+                    if (sw.hex === 'fabric') {
+                      return (
+                        <button
+                          key={sw.id}
+                          type="button"
+                          onClick={() => handleSelectDetailColor('fabric')}
+                          title={sw.label}
+                          aria-label={sw.label}
+                          className={`inline-flex items-center gap-1 border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                            isActive
+                              ? 'border-brand-500 bg-brand-50 text-brand-700 ring-1 ring-brand-500'
+                              : 'border-gray-300 bg-paper text-ink hover:border-ink'
+                          }`}
+                        >
+                          <span
+                            className="h-2.5 w-2.5 rounded-full border border-black/20"
+                            style={{ backgroundColor: selectedFabric.hex }}
+                          />
+                          <span>В цвет ткани</span>
+                        </button>
+                      );
+                    }
+                    return (
+                      <button
+                        key={sw.id}
+                        type="button"
+                        onClick={() => handleSelectDetailColor(sw.hex)}
+                        title={sw.label}
+                        aria-label={`Цвет детали: ${sw.label}`}
+                        className={`h-6 w-6 rounded-full border transition-transform hover:scale-110 ${
+                          isActive
+                            ? 'scale-110 border-brand-600 ring-2 ring-brand-500 ring-offset-1'
+                            : 'border-black/25'
+                        }`}
+                        style={{ backgroundColor: sw.hex }}
+                      />
+                    );
+                  })}
+                  <label
+                    className="inline-flex cursor-pointer items-center gap-1 border border-gray-300 bg-paper px-2 py-0.5 text-[10px] font-semibold text-ink hover:border-ink"
+                    title="Выбрать любой произвольный цвет"
+                  >
+                    <span>🎨 Свой</span>
+                    <input
+                      type="color"
+                      aria-label="Выбрать произвольный цвет детали"
+                      value={
+                        (draftDetail?.colorHex && draftDetail.colorHex.startsWith('#')
+                          ? draftDetail.colorHex
+                          : selectedDetailColor.startsWith('#')
+                            ? selectedDetailColor
+                            : '#7C3AED')
+                      }
+                      onChange={(e) => handleSelectDetailColor(e.target.value)}
+                      className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                    />
+                  </label>
+                </div>
+
+                {/* Draggable 3D details grid (24 items) */}
+                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 md:grid-cols-8">
+                  {PLACED_DETAIL_CATALOG.filter(
+                    (item) => detailCategory === 'all' || item.category === detailCategory,
+                  ).map((item) => {
                     const isSelected = draftDetail?.kind === item.kind;
+                    const dotColor =
+                      selectedDetailColor === 'auto'
+                        ? item.defaultColor === 'fabric'
+                          ? selectedFabric.hex
+                          : item.defaultColor
+                        : selectedDetailColor === 'fabric'
+                          ? selectedFabric.hex
+                          : selectedDetailColor;
                     return (
                       <button
                         key={item.kind}
                         type="button"
                         onClick={() => handleStartDragDetail(item.kind)}
-                        className={`flex flex-col items-center justify-center gap-1 border px-1.5 py-2 text-center transition-colors ${
+                        title={item.label}
+                        className={`relative flex flex-col items-center justify-center gap-1 border px-1.5 py-2 text-center transition-colors ${
                           isSelected
                             ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500'
                             : 'border-gray-200 bg-milk hover:border-ink'
                         }`}
                       >
+                        <span
+                          className="absolute right-1 top-1 h-2 w-2 rounded-full border border-black/20"
+                          style={{ backgroundColor: dotColor }}
+                          aria-hidden="true"
+                        />
                         <span className="text-lg leading-none" aria-hidden="true">{item.icon}</span>
                         <span className="text-[10px] font-semibold leading-tight text-ink">{item.shortLabel}</span>
                       </button>
@@ -1010,6 +1130,14 @@ export function CreateWizardPage() {
                         key={pd.id}
                         className="inline-flex items-center gap-1 border border-gray-200 bg-milk px-2 py-0.5 text-[11px] text-ink"
                       >
+                        <span
+                          className="h-2.5 w-2.5 rounded-full border border-black/20"
+                          style={{
+                            backgroundColor:
+                              !pd.colorHex || pd.colorHex === 'fabric' ? selectedFabric.hex : pd.colorHex,
+                          }}
+                          aria-hidden="true"
+                        />
                         {pd.label} #{idx + 1}
                         <button
                           type="button"
@@ -1024,7 +1152,7 @@ export function CreateWizardPage() {
                   </div>
                 ) : (
                   <p className="text-[11px] text-gray-600">
-                    Нажмите на пуговицу, карман, молнию или бант → перетащите прямо по юбке, пальто или футболке → нажмите «Поставить».
+                    Выберите цвет и деталь → перетащите её прямо по одежде → нажмите «Поставить».
                   </p>
                 )}
 

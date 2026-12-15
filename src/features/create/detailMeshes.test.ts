@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { buildPlacedDetailMesh, PLACED_DETAIL_CATALOG } from './detailMeshes';
+import {
+  buildPlacedDetailMesh,
+  DETAIL_CATEGORIES,
+  DETAIL_COLOR_SWATCHES,
+  PLACED_DETAIL_CATALOG,
+} from './detailMeshes';
 import { getClothPhysicsProfile } from './clothPhysics';
 import { COLOR_FAMILIES, SEED_FABRICS } from '@/features/platform/platformData';
 import type { FabricMaterialType } from '@/features/platform/types';
 
 describe('detailMeshes & expanded fabrics', () => {
-  it('builds a valid Three.js mesh group for every catalog placed detail', () => {
-    expect(PLACED_DETAIL_CATALOG.length).toBeGreaterThanOrEqual(10);
+  it('builds a valid Three.js mesh group for all 24 catalog placed details and applies custom colors', () => {
+    expect(PLACED_DETAIL_CATALOG.length).toBe(24);
+    expect(DETAIL_CATEGORIES.length).toBe(5);
+    expect(DETAIL_COLOR_SWATCHES.length).toBe(16);
 
     for (const item of PLACED_DETAIL_CATALOG) {
       const group = buildPlacedDetailMesh(
@@ -22,6 +29,7 @@ describe('detailMeshes & expanded fabrics', () => {
           ny: 0,
           nz: 1,
           scale: 1,
+          colorHex: '#EC4899',
         },
         '#7C3AED',
         true,
@@ -33,6 +41,26 @@ describe('detailMeshes & expanded fabrics', () => {
       expect(Number.isFinite(group.position.y)).toBe(true);
       expect(Number.isFinite(group.position.z)).toBe(true);
     }
+
+    // Verify "fabric" color inheritance works without throwing
+    const matchFabricGroup = buildPlacedDetailMesh(
+      {
+        id: 'test-fabric-match',
+        kind: 'pocket_heart',
+        label: 'Карман-сердце',
+        x: 0,
+        y: 1,
+        z: 0.15,
+        nx: 0,
+        ny: 0,
+        nz: 1,
+        scale: 1,
+        colorHex: 'fabric',
+      },
+      '#DC2626',
+      false,
+    );
+    expect(matchFabricGroup.children.length).toBeGreaterThan(0);
   });
 
   it('covers all 16 color families and 10 material types with cloth physics profiles', () => {
