@@ -11,10 +11,12 @@ import { COLOR_FAMILIES, SEED_FABRICS } from '@/features/platform/platformData';
 import type { FabricMaterialType } from '@/features/platform/types';
 
 describe('detailMeshes & expanded fabrics', () => {
-  it('builds a valid Three.js mesh group for all 24 catalog placed details and applies custom colors', () => {
-    expect(PLACED_DETAIL_CATALOG.length).toBe(24);
-    expect(DETAIL_CATEGORIES.length).toBe(5);
+  it('builds a valid Three.js mesh group for all 34 catalog placed details and applies custom colors', () => {
+    expect(PLACED_DETAIL_CATALOG.length).toBe(34);
+    expect(DETAIL_CATEGORIES.length).toBe(6);
     expect(DETAIL_COLOR_SWATCHES.length).toBe(16);
+    expect(PLACED_DETAIL_CATALOG.filter((d) => d.category === 'buttons').length).toBe(12);
+    expect(PLACED_DETAIL_CATALOG.filter((d) => d.category === 'bows').length).toBe(6);
 
     for (const item of PLACED_DETAIL_CATALOG) {
       const group = buildPlacedDetailMesh(

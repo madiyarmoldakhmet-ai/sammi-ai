@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PlacedDetailKind, PlacedGarmentDetail } from '@/features/platform/types';
 
-export type DetailCategoryId = 'all' | 'buttons' | 'pockets' | 'hardware' | 'decor';
+export type DetailCategoryId = 'all' | 'buttons' | 'bows' | 'pockets' | 'hardware' | 'decor';
 
 export interface DetailCategoryMeta {
   id: DetailCategoryId;
@@ -10,10 +10,11 @@ export interface DetailCategoryMeta {
 
 export const DETAIL_CATEGORIES: readonly DetailCategoryMeta[] = [
   { id: 'all', label: 'Все' },
-  { id: 'buttons', label: 'Пуговицы и застёжки' },
+  { id: 'buttons', label: 'Пуговицы' },
+  { id: 'bows', label: 'Банты' },
   { id: 'pockets', label: 'Карманы' },
   { id: 'hardware', label: 'Фурнитура' },
-  { id: 'decor', label: 'Декор и акценты' },
+  { id: 'decor', label: 'Декор' },
 ];
 
 export interface DetailColorSwatch {
@@ -52,14 +53,27 @@ export interface DetailCatalogEntry {
 }
 
 export const PLACED_DETAIL_CATALOG: readonly DetailCatalogEntry[] = [
-  // Buttons & Closures (7)
-  { kind: 'button_classic', category: 'buttons', label: 'Пуговица классическая', shortLabel: 'Пуговица', icon: '🔘', defaultColor: '#27272A', defaultScale: 1.0 },
-  { kind: 'button_pearl', category: 'buttons', label: 'Перламутровая пуговица', shortLabel: 'Жемчуг', icon: '⚪', defaultColor: '#FAF7F0', defaultScale: 1.0 },
-  { kind: 'button_gold', category: 'buttons', label: 'Металлическая пуговица', shortLabel: 'Золотая', icon: '🟡', defaultColor: '#D4AF37', defaultScale: 1.0 },
-  { kind: 'button_wood', category: 'buttons', label: 'Деревянная пуговица', shortLabel: 'Дерево', icon: '🟤', defaultColor: '#6B4226', defaultScale: 1.05 },
+  // Buttons — Round, Square, Diamond, Oval, Hexagon, Flower, Heart, Pearl, Gold, Wood, Toggle, Snap (12)
+  { kind: 'button_classic', category: 'buttons', label: 'Пуговица круглая (классика)', shortLabel: 'Круглая', icon: '🔘', defaultColor: '#27272A', defaultScale: 1.0 },
+  { kind: 'button_square', category: 'buttons', label: 'Пуговица квадратная', shortLabel: 'Квадратная', icon: '◼️', defaultColor: '#18181B', defaultScale: 1.0 },
+  { kind: 'button_diamond', category: 'buttons', label: 'Пуговица ромб', shortLabel: 'Ромб', icon: '◆', defaultColor: '#D4AF37', defaultScale: 1.0 },
+  { kind: 'button_oval', category: 'buttons', label: 'Пуговица овальная', shortLabel: 'Овальная', icon: '⬭', defaultColor: '#5C3A21', defaultScale: 1.0 },
+  { kind: 'button_hex', category: 'buttons', label: 'Пуговица шестигранная', shortLabel: 'Шестигран.', icon: '⬡', defaultColor: '#D4D4D8', defaultScale: 1.0 },
+  { kind: 'button_flower', category: 'buttons', label: 'Пуговица-цветок', shortLabel: 'Цветок-пуг.', icon: '✿', defaultColor: '#FAF7F0', defaultScale: 1.0 },
   { kind: 'button_heart', category: 'buttons', label: 'Пуговица-сердце', shortLabel: 'Сердце', icon: '🩷', defaultColor: '#EC4899', defaultScale: 1.0 },
+  { kind: 'button_pearl', category: 'buttons', label: 'Перламутровая пуговица', shortLabel: 'Жемчуг', icon: '⚪', defaultColor: '#FAF7F0', defaultScale: 1.0 },
+  { kind: 'button_gold', category: 'buttons', label: 'Золотая пуговица', shortLabel: 'Золотая', icon: '🟡', defaultColor: '#D4AF37', defaultScale: 1.0 },
+  { kind: 'button_wood', category: 'buttons', label: 'Деревянная пуговица', shortLabel: 'Дерево', icon: '🟤', defaultColor: '#6B4226', defaultScale: 1.05 },
   { kind: 'toggle_horn', category: 'buttons', label: 'Застёжка-клык (дафлкот)', shortLabel: 'Клык', icon: '🦴', defaultColor: '#5C3A21', defaultScale: 1.0 },
   { kind: 'snap_button', category: 'buttons', label: 'Кнопка-застёжка', shortLabel: 'Кнопка', icon: '⊙', defaultColor: '#D4D4D8', defaultScale: 1.0 },
+
+  // Bows — Classic, Oversized Butterfly, Minimalist Tie, Double-Layer, Long Streamers, Pearl Center (6)
+  { kind: 'bow_ribbon', category: 'bows', label: 'Бант классический', shortLabel: 'Бант класс.', icon: '🎀', defaultColor: '#EC4899', defaultScale: 1.0 },
+  { kind: 'bow_butterfly', category: 'bows', label: 'Пышный бант-бабочка', shortLabel: 'Пышный', icon: '🦋', defaultColor: '#DC2626', defaultScale: 1.05 },
+  { kind: 'bow_minimal', category: 'bows', label: 'Тонкий бант-шнурок (balletcore)', shortLabel: 'Тонкий', icon: '〰️', defaultColor: '#18181B', defaultScale: 1.0 },
+  { kind: 'bow_double', category: 'bows', label: 'Двойной многослойный бант', shortLabel: 'Двойной', icon: '🎗️', defaultColor: '#7C3AED', defaultScale: 1.0 },
+  { kind: 'bow_long_tails', category: 'bows', label: 'Бант с длинными лентами', shortLabel: 'Длин. ленты', icon: '🎀', defaultColor: '#FAF7F0', defaultScale: 1.0 },
+  { kind: 'bow_pearl', category: 'bows', label: 'Бант с жемчужиной в центре', shortLabel: 'С жемчугом', icon: '🦪', defaultColor: '#18181B', defaultScale: 1.0 },
 
   // Pockets (5)
   { kind: 'pocket_patch', category: 'pockets', label: 'Накладной карман', shortLabel: 'Накладной', icon: '▢', defaultColor: 'fabric', defaultScale: 1.0 },
@@ -76,8 +90,7 @@ export const PLACED_DETAIL_CATALOG: readonly DetailCatalogEntry[] = [
   { kind: 'chain_accent', category: 'hardware', label: 'Декоративная цепь', shortLabel: 'Цепь', icon: '⛓️', defaultColor: '#D4D4D8', defaultScale: 1.0 },
   { kind: 'safety_pin', category: 'hardware', label: 'Декор-булавка', shortLabel: 'Булавка', icon: '🧷', defaultColor: '#D4AF37', defaultScale: 1.0 },
 
-  // Decor & Couture Accents (6)
-  { kind: 'bow_ribbon', category: 'decor', label: 'Бант / лента', shortLabel: 'Бант', icon: '🎀', defaultColor: '#EC4899', defaultScale: 1.0 },
+  // Decor & Couture Accents (5)
   { kind: 'patch_sammi', category: 'decor', label: 'Шеврон / нашивка SAMMI', shortLabel: 'Нашивка', icon: '🏷️', defaultColor: '#7C3AED', defaultScale: 1.0 },
   { kind: 'rhinestone_star', category: 'decor', label: 'Страз-звезда', shortLabel: 'Звезда', icon: '⭐', defaultColor: '#FAF7F0', defaultScale: 1.0 },
   { kind: 'flower_rosette', category: 'decor', label: 'Объёмный цветок (розетка)', shortLabel: 'Цветок', icon: '🌹', defaultColor: '#DC2626', defaultScale: 1.0 },
@@ -109,11 +122,42 @@ function createStarShape(outerR: number, innerR: number, points = 5): THREE.Shap
   return s;
 }
 
+function createRoundedSquareShape(half: number, radius: number): THREE.Shape {
+  const s = new THREE.Shape();
+  const r = Math.min(radius, half * 0.45);
+  s.moveTo(-half + r, -half);
+  s.lineTo(half - r, -half);
+  s.quadraticCurveTo(half, -half, half, -half + r);
+  s.lineTo(half, half - r);
+  s.quadraticCurveTo(half, half, half - r, half);
+  s.lineTo(-half + r, half);
+  s.quadraticCurveTo(-half, half, -half, half - r);
+  s.lineTo(-half, -half + r);
+  s.quadraticCurveTo(-half, -half, -half + r, -half);
+  return s;
+}
+
 function resolveDetailColor(colorHex: string | undefined, fabricHex: string, fallbackHex: string): THREE.Color {
   if (!colorHex || colorHex === 'fabric') {
     return new THREE.Color(fabricHex || fallbackHex);
   }
   return new THREE.Color(colorHex);
+}
+
+function addThreadHoles(
+  group: THREE.Group,
+  positions: readonly (readonly [number, number])[],
+  mainColor: THREE.Color,
+  z = 0.0042,
+) {
+  const holeColor = mainColor.getHSL({ h: 0, s: 0, l: 0 }).l > 0.55 ? 0x52525b : 0x09090b;
+  const holeMat = new THREE.MeshBasicMaterial({ color: holeColor });
+  for (const [hx, hy] of positions) {
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.0014, 0.0014, 0.0018, 8), holeMat);
+    hole.rotation.x = Math.PI / 2;
+    hole.position.set(hx, hy, z);
+    group.add(hole);
+  }
 }
 
 /**
@@ -153,14 +197,92 @@ export function buildPlacedDetailMesh(
     rim.position.z = 0.003;
     group.add(rim);
 
-    const holeColor = mainColor.getHSL({ h: 0, s: 0, l: 0 }).l > 0.55 ? 0x52525b : 0x09090b;
-    const holeMat = new THREE.MeshBasicMaterial({ color: holeColor });
-    for (const [hx, hy] of [[-0.0036, 0.0036], [0.0036, 0.0036], [-0.0036, -0.0036], [0.0036, -0.0036]] as const) {
-      const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.0014, 0.0014, 0.0018, 8), holeMat);
-      hole.rotation.x = Math.PI / 2;
-      hole.position.set(hx, hy, 0.0034);
-      group.add(hole);
+    addThreadHoles(group, [[-0.0036, 0.0036], [0.0036, 0.0036], [-0.0036, -0.0036], [0.0036, -0.0036]], mainColor, 0.0034);
+  } else if (detail.kind === 'button_square') {
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: mainColor,
+      roughness: 0.34,
+      metalness: 0.18,
+      clearcoat: 0.35,
+    });
+    const geom = new THREE.ExtrudeGeometry(createRoundedSquareShape(0.0145, 0.0032), {
+      depth: 0.0052,
+      bevelEnabled: true,
+      bevelThickness: 0.0014,
+      bevelSize: 0.0012,
+      bevelSegments: 2,
+    });
+    const body = new THREE.Mesh(geom, mat);
+    body.position.z = 0.0005;
+    group.add(body);
+    addThreadHoles(group, [[-0.004, 0.004], [0.004, 0.004], [-0.004, -0.004], [0.004, -0.004]], mainColor, 0.0068);
+  } else if (detail.kind === 'button_diamond') {
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: mainColor,
+      roughness: 0.22,
+      metalness: 0.65,
+      clearcoat: 0.55,
+    });
+    const geom = new THREE.ExtrudeGeometry(createRoundedSquareShape(0.014, 0.0022), {
+      depth: 0.0048,
+      bevelEnabled: true,
+      bevelThickness: 0.002,
+      bevelSize: 0.0016,
+      bevelSegments: 2,
+    });
+    const diamond = new THREE.Mesh(geom, mat);
+    diamond.rotation.z = Math.PI / 4;
+    diamond.position.z = 0.0008;
+    group.add(diamond);
+    addThreadHoles(group, [[0, 0.0042], [0, -0.0042]], mainColor, 0.0072);
+  } else if (detail.kind === 'button_oval') {
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: mainColor,
+      roughness: 0.38,
+      metalness: 0.15,
+      clearcoat: 0.3,
+    });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.0145, 0.0055, 22), mat);
+    disc.rotation.x = Math.PI / 2;
+    disc.scale.set(0.76, 1.32, 1);
+    group.add(disc);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.0124, 0.002, 10, 22), mat);
+    rim.scale.set(0.76, 1.32, 1);
+    rim.position.z = 0.0028;
+    group.add(rim);
+    addThreadHoles(group, [[0, 0.0048], [0, -0.0048]], mainColor, 0.0034);
+  } else if (detail.kind === 'button_hex') {
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: mainColor,
+      roughness: 0.28,
+      metalness: 0.55,
+      clearcoat: 0.35,
+    });
+    const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.0155, 0.016, 0.0058, 6), mat);
+    hex.rotation.x = Math.PI / 2;
+    group.add(hex);
+    addThreadHoles(group, [[-0.0038, 0], [0.0038, 0]], mainColor, 0.0034);
+  } else if (detail.kind === 'button_flower') {
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: mainColor,
+      roughness: 0.24,
+      metalness: 0.1,
+      clearcoat: 0.65,
+    });
+    for (let i = 0; i < 5; i++) {
+      const a = (i * Math.PI * 2) / 5 + Math.PI / 2;
+      const petal = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0075, 0.005, 14), mat);
+      petal.rotation.x = Math.PI / 2;
+      petal.position.set(Math.cos(a) * 0.0085, Math.sin(a) * 0.0085, 0.0025);
+      group.add(petal);
     }
+    const center = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0055, 12, 10),
+      new THREE.MeshPhysicalMaterial({ color: mainColor.clone().multiplyScalar(0.85), roughness: 0.2, clearcoat: 0.8 }),
+    );
+    center.scale.set(1, 1, 0.65);
+    center.position.z = 0.005;
+    group.add(center);
   } else if (detail.kind === 'button_heart') {
     const mat = new THREE.MeshPhysicalMaterial({
       color: mainColor,
@@ -204,6 +326,68 @@ export function buildPlacedDetailMesh(
     const inner = new THREE.Mesh(new THREE.TorusGeometry(0.0065, 0.0014, 8, 18), metalMat);
     inner.position.z = 0.0046;
     group.add(inner);
+  } else if (
+    detail.kind === 'bow_ribbon' ||
+    detail.kind === 'bow_butterfly' ||
+    detail.kind === 'bow_minimal' ||
+    detail.kind === 'bow_double' ||
+    detail.kind === 'bow_long_tails' ||
+    detail.kind === 'bow_pearl'
+  ) {
+    const isMinimal = detail.kind === 'bow_minimal';
+    const isButterfly = detail.kind === 'bow_butterfly';
+    const isDouble = detail.kind === 'bow_double';
+    const isLong = detail.kind === 'bow_long_tails';
+    const isPearlBow = detail.kind === 'bow_pearl';
+
+    const ribbonMat = new THREE.MeshPhysicalMaterial({
+      color: mainColor,
+      roughness: isButterfly || isPearlBow ? 0.24 : 0.34,
+      sheen: 0.8,
+      sheenRoughness: 0.35,
+    });
+
+    const knotR = isMinimal ? 0.007 : isButterfly ? 0.015 : 0.012;
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(knotR, 16, 12), ribbonMat);
+    knot.scale.set(0.92, 0.85, 0.72);
+    knot.position.z = 0.008;
+    group.add(knot);
+
+    if (isPearlBow) {
+      const pearl = new THREE.Mesh(
+        new THREE.SphereGeometry(0.0085, 16, 14),
+        new THREE.MeshPhysicalMaterial({ color: 0xfaf7ef, roughness: 0.12, metalness: 0.05, clearcoat: 1.0 }),
+      );
+      pearl.position.z = 0.015;
+      group.add(pearl);
+    }
+
+    const loopR = isMinimal ? 0.015 : isButterfly ? 0.026 : 0.018;
+    const loopTube = isMinimal ? 0.003 : isButterfly ? 0.0095 : 0.0065;
+    const loopX = isMinimal ? 0.019 : isButterfly ? 0.032 : 0.024;
+    const tailW = isMinimal ? 0.005 : isButterfly ? 0.016 : 0.011;
+    const tailLen = isLong ? 0.095 : isMinimal ? 0.052 : 0.048;
+
+    for (const side of [-1, 1]) {
+      const loop = new THREE.Mesh(new THREE.TorusGeometry(loopR, loopTube, 10, 22), ribbonMat);
+      loop.position.set(side * loopX, 0.004, 0.007);
+      loop.scale.set(isButterfly ? 1.35 : 1.25, isButterfly ? 0.92 : 0.76, 0.62);
+      loop.rotation.z = side * (isButterfly ? 0.12 : 0.18);
+      group.add(loop);
+
+      if (isDouble) {
+        const outerLoop = new THREE.Mesh(new THREE.TorusGeometry(loopR * 1.32, loopTube * 0.85, 10, 22), ribbonMat);
+        outerLoop.position.set(side * (loopX * 1.18), -0.005, 0.0045);
+        outerLoop.scale.set(1.25, 0.72, 0.55);
+        outerLoop.rotation.z = side * -0.15;
+        group.add(outerLoop);
+      }
+
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(tailW, tailLen, 0.0028), ribbonMat);
+      tail.position.set(side * (isMinimal ? 0.011 : 0.015), -(tailLen * 0.55), 0.005);
+      tail.rotation.z = side * (isLong ? 0.13 : 0.24);
+      group.add(tail);
+    }
   } else if (detail.kind === 'pocket_patch' || detail.kind === 'pocket_cargo') {
     const isCargo = detail.kind === 'pocket_cargo';
     const baseColor = isMatchFabric ? new THREE.Color(fabricHex).multiplyScalar(0.88) : mainColor;
@@ -348,30 +532,6 @@ export function buildPlacedDetailMesh(
     const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.015, 0.006), metalMat);
     clasp.position.set(0.026, 0, 0.005);
     group.add(clasp);
-  } else if (detail.kind === 'bow_ribbon') {
-    const ribbonMat = new THREE.MeshPhysicalMaterial({
-      color: mainColor,
-      roughness: 0.34,
-      sheen: 0.75,
-      sheenRoughness: 0.4,
-    });
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 16, 12), ribbonMat);
-    knot.scale.set(0.9, 0.85, 0.7);
-    knot.position.z = 0.008;
-    group.add(knot);
-
-    for (const side of [-1, 1]) {
-      const loop = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0065, 10, 20), ribbonMat);
-      loop.position.set(side * 0.024, 0.004, 0.007);
-      loop.scale.set(1.25, 0.78, 0.65);
-      loop.rotation.z = side * 0.18;
-      group.add(loop);
-
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.048, 0.003), ribbonMat);
-      tail.position.set(side * 0.014, -0.028, 0.005);
-      tail.rotation.z = side * 0.24;
-      group.add(tail);
-    }
   } else if (detail.kind === 'patch_sammi') {
     const badgeMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.68 });
     const borderMat = new THREE.MeshStandardMaterial({ color: mainColor, roughness: 0.42 });
