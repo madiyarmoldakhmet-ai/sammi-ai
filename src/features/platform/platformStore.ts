@@ -88,6 +88,10 @@ export interface PlatformStoreState {
     buyerName: string;
     buyerEmail: string;
     buyerPhone: string;
+    authorAge?: number;
+    parentName?: string;
+    parentPhone?: string;
+    parentConsentConfirmed?: boolean;
     deliveryCity: string;
     deliveryAddress: string;
     deliveryNotes?: string;
@@ -102,6 +106,10 @@ export interface PlatformStoreState {
     buyerName: string;
     buyerEmail: string;
     buyerPhone: string;
+    authorAge?: number;
+    parentName?: string;
+    parentPhone?: string;
+    parentConsentConfirmed?: boolean;
     deliveryCity: string;
     deliveryAddress: string;
     deliveryNotes?: string;
@@ -349,6 +357,10 @@ export const usePlatformStore = create<PlatformStoreState>()(
           buyerName: args.buyerName,
           buyerEmail: args.buyerEmail,
           buyerPhone: args.buyerPhone,
+          authorAge: args.authorAge,
+          parentName: args.parentName,
+          parentPhone: args.parentPhone,
+          parentConsentConfirmed: args.parentConsentConfirmed,
           deliveryCity: args.deliveryCity,
           deliveryAddress: args.deliveryAddress,
           deliveryNotes: args.deliveryNotes,
@@ -412,6 +424,10 @@ export const usePlatformStore = create<PlatformStoreState>()(
           buyerName: args.buyerName,
           buyerEmail: args.buyerEmail,
           buyerPhone: args.buyerPhone,
+          authorAge: args.authorAge,
+          parentName: args.parentName,
+          parentPhone: args.parentPhone,
+          parentConsentConfirmed: args.parentConsentConfirmed,
           deliveryCity: args.deliveryCity,
           deliveryAddress: args.deliveryAddress,
           deliveryNotes: args.deliveryNotes,
@@ -430,6 +446,7 @@ export const usePlatformStore = create<PlatformStoreState>()(
             fabricComposition: args.fabric.composition,
             fabricMaterialType: args.fabric.materialType,
             details: args.project.details,
+            placedDetails: args.project.placedDetails,
             sizing: args.project.sizing,
             referenceImageUrl: args.project.referenceImageUrl,
           },
@@ -621,6 +638,20 @@ export const usePlatformStore = create<PlatformStoreState>()(
     }),
     {
       name: 'sammi-platform-store-v2',
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState ?? {}) as Partial<PlatformStoreState>;
+        const existingFabrics = Array.isArray(persisted.fabrics) ? persisted.fabrics : [];
+        const existingIds = new Set(existingFabrics.map((f) => f.id));
+        const mergedFabrics = [
+          ...existingFabrics,
+          ...SEED_FABRICS.filter((f) => !existingIds.has(f.id)),
+        ];
+        return {
+          ...currentState,
+          ...persisted,
+          fabrics: mergedFabrics,
+        };
+      },
     },
   ),
 );

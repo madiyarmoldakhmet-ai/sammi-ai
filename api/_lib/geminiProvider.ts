@@ -1,8 +1,13 @@
 import { z } from 'zod';
 
 const GARMENT_TYPES = ['tshirt', 'hoodie', 'shirt', 'trousers', 'jeans', 'skirt', 'dress', 'jacket', 'coat'] as const;
-const COLOR_FAMILIES = ['purple', 'black', 'milk', 'gray', 'blue', 'beige', 'emerald', 'burgundy'] as const;
-const MATERIAL_TYPES = ['Хлопок', 'Шерсть', 'Деним', 'Шёлк', 'Лён', 'Полиэстер'] as const;
+const COLOR_FAMILIES = [
+  'purple', 'pink', 'red', 'burgundy', 'terracotta', 'yellow', 'beige', 'brown',
+  'milk', 'gray', 'black', 'emerald', 'mint', 'sky', 'blue', 'navy',
+] as const;
+const MATERIAL_TYPES = [
+  'Хлопок', 'Шерсть', 'Деним', 'Шёлк', 'Лён', 'Полиэстер', 'Кашемир', 'Вельвет', 'Эко-кожа', 'Твид',
+] as const;
 
 const POCKETS = ['none', 'patch', 'welt', 'kangaroo', 'cargo'] as const;
 const BUTTONS = ['none', 'minimal', 'horn', 'metal', 'concealed'] as const;

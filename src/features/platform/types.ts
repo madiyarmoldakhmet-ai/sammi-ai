@@ -78,13 +78,21 @@ export interface SizeSelection {
 
 export type ColorFamilyId =
   | 'purple'
-  | 'black'
+  | 'pink'
+  | 'red'
+  | 'burgundy'
+  | 'terracotta'
+  | 'yellow'
+  | 'beige'
+  | 'brown'
   | 'milk'
   | 'gray'
-  | 'blue'
-  | 'beige'
+  | 'black'
   | 'emerald'
-  | 'burgundy';
+  | 'mint'
+  | 'sky'
+  | 'blue'
+  | 'navy';
 
 export type FabricMaterialType =
   | 'Хлопок'
@@ -92,7 +100,37 @@ export type FabricMaterialType =
   | 'Деним'
   | 'Шёлк'
   | 'Лён'
-  | 'Полиэстер';
+  | 'Полиэстер'
+  | 'Кашемир'
+  | 'Вельвет'
+  | 'Эко-кожа'
+  | 'Твид';
+
+export type PlacedDetailKind =
+  | 'button_classic'
+  | 'button_pearl'
+  | 'button_gold'
+  | 'pocket_patch'
+  | 'pocket_cargo'
+  | 'zipper_silver'
+  | 'bow_ribbon'
+  | 'patch_sammi'
+  | 'stud_metal'
+  | 'belt_buckle';
+
+export interface PlacedGarmentDetail {
+  id: string;
+  kind: PlacedDetailKind;
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  ny: number;
+  nz: number;
+  scale: number;
+  colorHex?: string;
+}
 
 export interface FabricItem {
   id: string;
@@ -145,7 +183,9 @@ export interface CustomDesignProject {
   aiStyleNotes: string[];
   fabricId: string;
   details: CreateGarmentDetails;
+  placedDetails?: PlacedGarmentDetail[];
   sizing: SizeSelection;
+  authorAge?: number;
   referenceImageUrl?: string | null;
   previewImageUrl?: string | null;
   createdAt: string;
@@ -223,6 +263,10 @@ export interface OrderRecord {
   buyerName: string;
   buyerEmail: string;
   buyerPhone: string;
+  authorAge?: number;
+  parentName?: string;
+  parentPhone?: string;
+  parentConsentConfirmed?: boolean;
   deliveryCity: string;
   deliveryAddress: string;
   deliveryNotes?: string;
@@ -250,6 +294,7 @@ export interface OrderRecord {
     fabricComposition: string;
     fabricMaterialType: FabricMaterialType;
     details: CreateGarmentDetails;
+    placedDetails?: PlacedGarmentDetail[];
     sizing: SizeSelection;
     referenceImageUrl?: string | null;
   };

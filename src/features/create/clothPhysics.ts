@@ -28,9 +28,19 @@ export function getClothPhysicsProfile(
       gravityScale: 0.85,
     };
   }
-  if (materialType === 'Деним' || texturePattern === 'twill') {
+  if (materialType === 'Эко-кожа') {
     return {
-      label: 'Деним · плотный структурный крой',
+      label: 'Эко-кожа · плотный матовый силуэт',
+      mass: 1.50,
+      stiffness: 0.88,
+      damping: 0.91,
+      windResponsiveness: 0.35,
+      gravityScale: 1.05,
+    };
+  }
+  if (materialType === 'Деним' || materialType === 'Твид' || texturePattern === 'twill') {
+    return {
+      label: materialType === 'Твид' ? 'Твид · фактурный структурный крой' : 'Деним · плотный структурный крой',
       mass: 1.45,
       stiffness: 0.84,
       damping: 0.92,
@@ -38,9 +48,20 @@ export function getClothPhysicsProfile(
       gravityScale: 1.05,
     };
   }
-  if (materialType === 'Шерсть' || texturePattern === 'fleece' || texturePattern === 'boucle') {
+  if (
+    materialType === 'Шерсть' ||
+    materialType === 'Кашемир' ||
+    materialType === 'Вельвет' ||
+    texturePattern === 'fleece' ||
+    texturePattern === 'boucle'
+  ) {
     return {
-      label: 'Шерсть / Флис · тяжёлый мягкий драп',
+      label:
+        materialType === 'Кашемир'
+          ? 'Кашемир · мягкий благородный драп'
+          : materialType === 'Вельвет'
+            ? 'Вельвет · бархатистый плотный драп'
+            : 'Шерсть / Флис · тяжёлый мягкий драп',
       mass: 1.30,
       stiffness: 0.72,
       damping: 0.935,

@@ -12,6 +12,8 @@ import {
   type CustomDesignProject,
   type CustomMeasurements,
   type FabricMaterialType,
+  type PlacedDetailKind,
+  type PlacedGarmentDetail,
   type SizeSelection,
   type StandardSize,
 } from '@/features/platform/types';
@@ -23,10 +25,22 @@ import {
   setSavedBrowserGeminiKey,
   type GeminiStatus,
 } from './createAiClient';
-import { ThreeGarmentViewer, type BodyType, type ViewDirectionIndex } from './ThreeGarmentViewer';
+import { PLACED_DETAIL_CATALOG } from './detailMeshes';
+import {
+  ThreeGarmentViewer,
+  type BodyType,
+  type SurfaceHitPoint,
+  type ViewDirectionIndex,
+} from './ThreeGarmentViewer';
 import { DEFAULT_GARMENT_DETAILS, interpretDesignPrompt, pickMatchingFabric } from './promptParser';
 
-type SidePanel = 'none' | 'details' | 'fabrics' | 'body' | 'done';
+type SidePanel = 'none' | 'fabrics' | 'body' | 'done';
+
+interface DesignHistoryEntry {
+  garmentType: CreateGarmentType;
+  details: CreateGarmentDetails;
+  placedDetails: PlacedGarmentDetail[];
+}
 
 interface ChatMessage {
   id: string;
@@ -36,7 +50,17 @@ interface ChatMessage {
 }
 
 const MATERIAL_FILTERS: readonly ('Все' | FabricMaterialType)[] = [
-  'Все', 'Хлопок', 'Шерсть', 'Деним', 'Шёлк', 'Лён', 'Полиэстер',
+  'Все',
+  'Хлопок',
+  'Шерсть',
+  'Кашемир',
+  'Шёлк',
+  'Лён',
+  'Деним',
+  'Твид',
+  'Вельвет',
+  'Эко-кожа',
+  'Полиэстер',
 ];
 
 const LOCKED_PREMIUM_DETAILS = [
@@ -143,6 +167,8 @@ export function CreateWizardPage() {
   // Unified workspace state
   const [projectId] = useState(() => `design-${Date.now().toString(36)}`);
   const [activePanel, setActivePanel] = useState<SidePanel>('none');
+  const [detailsFullScreen, setDetailsFullScreen] = useState(false);
+  const [detailsStudioTab, setDetailsStudioTab] = useState<'elements' | 'cut'>('elements');
   const [directionIndex, setDirectionIndex] = useState<ViewDirectionIndex>(0);
   const [bodyType, setBodyType] = useState<BodyType>('female');
   const [heightCm, setHeightCm] = useState<number>(buyerProfile.savedMeasurements.heightCm ?? 168);
@@ -151,11 +177,17 @@ export function CreateWizardPage() {
   const [projectTitle, setProjectTitle] = useState('Мой дизайн SAMMI');
   const [fabricId, setFabricId] = useState<string>(fabrics[0]?.id ?? 'fab-violet-cotton');
   const [details, setDetails] = useState<CreateGarmentDetails>(DEFAULT_GARMENT_DETAILS.coat);
+  const [placedDetails, setPlacedDetails] = useState<PlacedGarmentDetail[]>([]);
+  const [draftDetail, setDraftDetail] = useState<PlacedGarmentDetail | null>(null);
+  const [history, setHistory] = useState<DesignHistoryEntry[]>([
+    { garmentType: 'coat', details: DEFAULT_GARMENT_DETAILS.coat, placedDetails: [] },
+  ]);
+  const [historyIdx, setHistoryIdx] = useState(0);
   const [referenceImageUrl, setReferenceImageUrl] = useState<string | null>(null);
   const [extractedHex, setExtractedHex] = useState<string | null>(null);
 
-  // Fabric panel filters
-  const [selectedColorFamily, setSelectedColorFamily] = useState<ColorFamilyId | 'all'>('purple');
+  // Fabric panel filters (default 'all' so user immediately sees all 44 fabrics & 16 colors!)
+  const [selectedColorFamily, setSelectedColorFamily] = useState<ColorFamilyId | 'all'>('all');
   const [selectedMaterialType, setSelectedMaterialType] = useState<'Все' | FabricMaterialType>('Все');
   const [fabricSearch, setFabricSearch] = useState('');
 
@@ -192,7 +224,12 @@ export function CreateWizardPage() {
     }
   }, [activePanel]);
 
-  // "Готово" (Atelier selection & Kaspi payment) state
+  // "Готово" (Save vs Buy + Author Age & Parent Phone for < 14 + Atelier & Kaspi) state
+  const [doneStep, setDoneStep] = useState<'choice' | 'saved' | 'buy'>('choice');
+  const [authorAgeInput, setAuthorAgeInput] = useState<string>('');
+  const [parentName, setParentName] = useState<string>('');
+  const [parentPhone, setParentPhone] = useState<string>('');
+  const [parentConsent, setParentConsent] = useState<boolean>(false);
   const [selectedAtelierId, setSelectedAtelierId] = useState<string>('');
   const [orderPhone, setOrderPhone] = useState(buyerProfile.phone || '');
   const [orderCity, setOrderCity] = useState(buyerProfile.city || 'Алматы');
@@ -323,15 +360,100 @@ export function CreateWizardPage() {
     );
   }
 
+  function pushHistory(nextGarment: CreateGarmentType, nextDetails: CreateGarmentDetails, nextPlaced: PlacedGarmentDetail[]) {
+    setHistory((prev) => {
+      const sliced = prev.slice(0, historyIdx + 1);
+      return [...sliced, { garmentType: nextGarment, details: nextDetails, placedDetails: nextPlaced }].slice(-40);
+    });
+    setHistoryIdx((idx) => Math.min(idx + 1, 39));
+  }
+
+  function handleUndo() {
+    if (historyIdx <= 0) return;
+    const nextIdx = historyIdx - 1;
+    const entry = history[nextIdx];
+    if (!entry) return;
+    setHistoryIdx(nextIdx);
+    setGarmentType(entry.garmentType);
+    setDetails(entry.details);
+    setPlacedDetails(entry.placedDetails);
+    setDraftDetail(null);
+  }
+
+  function handleRedo() {
+    if (historyIdx >= history.length - 1) return;
+    const nextIdx = historyIdx + 1;
+    const entry = history[nextIdx];
+    if (!entry) return;
+    setHistoryIdx(nextIdx);
+    setGarmentType(entry.garmentType);
+    setDetails(entry.details);
+    setPlacedDetails(entry.placedDetails);
+    setDraftDetail(null);
+  }
+
   function handleRotateClockwise() {
     setDirectionIndex((prev) => ((prev + 1) % 4) as ViewDirectionIndex);
   }
 
   function handleSelectGarment(next: CreateGarmentType) {
+    const nextDetails = { ...DEFAULT_GARMENT_DETAILS[next] };
     setGarmentType(next);
-    setDetails({ ...DEFAULT_GARMENT_DETAILS[next] });
+    setDetails(nextDetails);
+    setDraftDetail(null);
+    pushHistory(next, nextDetails, placedDetails);
     const label = CREATE_GARMENT_OPTIONS.find((g) => g.id === next)?.label ?? 'Изделие';
     setProjectTitle(`Мой дизайн: ${label}`);
+  }
+
+  function handleUpdateDetails(patch: Partial<CreateGarmentDetails>) {
+    const nextDetails = { ...details, ...patch };
+    setDetails(nextDetails);
+    pushHistory(garmentType, nextDetails, placedDetails);
+  }
+
+  function handleStartDragDetail(kind: PlacedDetailKind) {
+    const meta = PLACED_DETAIL_CATALOG.find((c) => c.kind === kind);
+    if (!meta) return;
+    const isBottom = garmentType === 'skirt' || garmentType === 'trousers' || garmentType === 'jeans';
+    const spawnY = isBottom ? 0.72 : 1.15;
+    const angleRad = directionIndex * (Math.PI / 2);
+    const nx = Math.sin(angleRad);
+    const nz = Math.cos(angleRad);
+    const rad = isBottom ? 0.19 : 0.165;
+    setDraftDetail({
+      id: `det-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      kind: meta.kind,
+      label: meta.shortLabel,
+      x: nx * rad,
+      y: spawnY,
+      z: nz * rad,
+      nx,
+      ny: 0,
+      nz,
+      scale: meta.defaultScale,
+      colorHex: meta.defaultColor,
+    });
+  }
+
+  function handleMoveDraftDetail(hit: SurfaceHitPoint) {
+    setDraftDetail((prev) =>
+      prev ? { ...prev, x: hit.x, y: hit.y, z: hit.z, nx: hit.nx, ny: hit.ny, nz: hit.nz } : null,
+    );
+  }
+
+  function handleConfirmPlaceDetail() {
+    if (!draftDetail) return;
+    const nextPlaced = [...placedDetails, draftDetail];
+    setPlacedDetails(nextPlaced);
+    setDraftDetail(null);
+    pushHistory(garmentType, details, nextPlaced);
+  }
+
+  function handleRemovePlacedDetail(id: string) {
+    const nextPlaced = placedDetails.filter((item) => item.id !== id);
+    setPlacedDetails(nextPlaced);
+    pushHistory(garmentType, details, nextPlaced);
   }
 
   function handlePhotoSelected(e: ChangeEvent<HTMLInputElement>) {
@@ -470,6 +592,14 @@ export function CreateWizardPage() {
     ]);
   }
 
+  const parsedAuthorAge = (() => {
+    const clean = authorAgeInput.trim();
+    if (!clean) return null;
+    const n = Number(clean);
+    return Number.isFinite(n) && n >= 4 && n <= 110 ? Math.floor(n) : null;
+  })();
+  const isMinorAuthor = parsedAuthorAge !== null && parsedAuthorAge < 14;
+
   function buildProject(): CustomDesignProject {
     const sizing: SizeSelection =
       sizeMode === 'standard'
@@ -484,11 +614,13 @@ export function CreateWizardPage() {
       title: projectTitle.trim() || `SAMMI ${gLabel}`,
       garmentType,
       prompt: messages.filter((m) => m.sender === 'user').map((m) => m.text).join(' | ') || gLabel,
-      aiSummary: `${gLabel}, ткань ${selectedFabric.name} (${selectedFabric.shadeName})`,
+      aiSummary: `${gLabel}, ткань ${selectedFabric.name} (${selectedFabric.shadeName})${placedDetails.length > 0 ? `, деталей на модели: ${placedDetails.length}` : ''}`,
       aiStyleNotes: [`Посадка: ${details.fit}`, `Длина: ${details.length}`],
       fabricId: selectedFabric.id,
       details,
+      placedDetails,
       sizing,
+      authorAge: parsedAuthorAge ?? undefined,
       referenceImageUrl,
       createdAt: now,
       updatedAt: now,
@@ -496,21 +628,46 @@ export function CreateWizardPage() {
   }
 
   function handleOpenDonePanel() {
+    setCreatedOrderId(null);
+    setOrderError(null);
+    setDoneStep('choice');
+    setActivePanel('done');
+  }
+
+  function handleSaveOnlyDesign() {
     const proj = buildProject();
     saveDesignProject(proj);
     setSavedNotice(`Дизайн «${proj.title}» сохранён в Личном кабинете.`);
-    setCreatedOrderId(null);
-    setActivePanel('done');
+    setDoneStep('saved');
   }
 
   function handleCreateAtelierOrder(e: FormEvent) {
     e.preventDefault();
     setOrderError(null);
+    if (parsedAuthorAge === null) {
+      setOrderError('Укажите возраст автора дизайна (полных лет).');
+      return;
+    }
+    if (isMinorAuthor) {
+      if (parentName.trim().length < 2) {
+        setOrderError('Автору меньше 14 лет — укажите имя родителя или законного представителя.');
+        return;
+      }
+      if (parentPhone.trim().length < 6) {
+        setOrderError('Автору меньше 14 лет — укажите номер телефона родителя для подтверждения заказа.');
+        return;
+      }
+      if (!parentConsent) {
+        setOrderError('Подтвердите согласие родителя / законного представителя на оформление заказа.');
+        return;
+      }
+    }
     if (!selectedAtelier) {
       setOrderError('Выберите ателье-партнёра.');
       return;
     }
-    if (orderPhone.trim().length < 6) {
+    const effectivePhone = isMinorAuthor ? parentPhone.trim() : orderPhone.trim();
+    if (effectivePhone.length < 6) {
       setOrderError('Введите номер телефона для связи и оплаты через Kaspi.');
       return;
     }
@@ -521,7 +678,11 @@ export function CreateWizardPage() {
       atelier: selectedAtelier,
       buyerName: registeredUser?.nickname || buyerProfile.name || 'Покупатель SAMMI',
       buyerEmail: buyerProfile.email || (registeredUser?.contact.includes('@') ? registeredUser.contact : '—'),
-      buyerPhone: orderPhone.trim(),
+      buyerPhone: effectivePhone,
+      authorAge: parsedAuthorAge,
+      parentName: isMinorAuthor ? parentName.trim() : undefined,
+      parentPhone: isMinorAuthor ? parentPhone.trim() : undefined,
+      parentConsentConfirmed: isMinorAuthor ? parentConsent : undefined,
       deliveryCity: orderCity.trim() || 'Алматы',
       deliveryAddress: orderAddress.trim() || 'Уточнить с ателье',
       paymentMethod: 'kaspi_qr',
@@ -667,38 +828,336 @@ export function CreateWizardPage() {
         </div>
       ) : null}
 
-      {/* Top Single-Canvas Control Bar: GREEN "Детали", "Ткани", "Размеры", PINK "Готово" */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border border-gray-200 bg-paper px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setActivePanel((p) => (p === 'details' ? 'none' : 'details'))}
-            aria-expanded={activePanel === 'details'}
-            className={`px-5 py-2.5 text-sm font-semibold text-white transition-colors ${
-              activePanel === 'details' ? 'bg-emerald-700 ring-2 ring-emerald-400' : 'bg-emerald-600 hover:bg-emerald-700'
-            }`}
-          >
-            Детали
-          </button>
+      {/* FULL-SCREEN INTERACTIVE "ДЕТАЛИ" STUDIO (drag buttons/pockets/bows onto ANY 3D garment + Поставить + < > Undo/Redo) */}
+      {detailsFullScreen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Полноэкранный редактор деталей"
+          className="fixed inset-0 z-50 flex flex-col bg-[#F6F5F1]"
+        >
+          {/* Full-screen top bar: < > Undo/Redo, Rotate 90°, Done */}
+          <div className="flex items-center justify-between gap-2 border-b border-gray-200 bg-paper px-3 py-2.5 sm:px-5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={historyIdx <= 0}
+                aria-label="Отмотать назад (Отменить)"
+                title="Отмотать назад"
+                className="flex h-9 w-9 items-center justify-center border border-gray-300 bg-milk text-base font-bold text-ink transition-colors hover:border-ink disabled:opacity-35"
+              >
+                &lt;
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={historyIdx >= history.length - 1}
+                aria-label="Вперёд (Вернуть)"
+                title="Вернуть действие"
+                className="flex h-9 w-9 items-center justify-center border border-gray-300 bg-milk text-base font-bold text-ink transition-colors hover:border-ink disabled:opacity-35"
+              >
+                &gt;
+              </button>
+              <span className="ml-1 hidden text-xs font-semibold text-gray-600 sm:inline">
+                Установлено: <strong className="text-ink">{placedDetails.length}</strong>
+              </span>
+            </div>
 
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRotateClockwise}
+                className="inline-flex items-center gap-1 border border-gray-300 bg-milk px-3 py-2 text-xs font-semibold text-ink hover:border-ink"
+              >
+                <span aria-hidden="true">↻</span>
+                <span>90°</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftDetail(null);
+                  setDetailsFullScreen(false);
+                }}
+                className="bg-ink px-4 py-2 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-500"
+              >
+                Готово
+              </button>
+            </div>
+          </div>
+
+          {/* Center Full-Screen Interactive 3D Viewport */}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <ThreeGarmentViewer
+              garmentType={garmentType}
+              fabric={selectedFabric}
+              details={details}
+              directionIndex={directionIndex}
+              onRotateClockwise={handleRotateClockwise}
+              bodyType={bodyType}
+              heightCm={heightCm}
+              weightKg={weightKg}
+              placedDetails={placedDetails}
+              draftDetail={draftDetail}
+              onMoveDraftDetail={handleMoveDraftDetail}
+              fullScreen
+            />
+
+            {/* Floating "Поставить" bar when dragging a detail onto the garment */}
+            {draftDetail ? (
+              <div className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 border border-gray-200 bg-paper/95 px-3 py-2 shadow-lg backdrop-blur-sm">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftDetail((d) => (d ? { ...d, scale: Math.max(0.65, +(d.scale - 0.15).toFixed(2)) } : null))
+                  }
+                  aria-label="Уменьшить деталь"
+                  className="flex h-8 w-8 items-center justify-center border border-gray-300 bg-milk text-sm font-bold"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftDetail((d) => (d ? { ...d, scale: Math.min(1.8, +(d.scale + 0.15).toFixed(2)) } : null))
+                  }
+                  aria-label="Увеличить деталь"
+                  className="flex h-8 w-8 items-center justify-center border border-gray-300 bg-milk text-sm font-bold"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmPlaceDetail}
+                  className="bg-emerald-600 px-5 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-sm hover:bg-emerald-700"
+                >
+                  ✓ Поставить
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDraftDetail(null)}
+                  className="border border-gray-300 bg-milk px-3 py-2 text-xs font-medium text-gray-700 hover:border-ink"
+                >
+                  Отмена
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Bottom Full-Screen Detail Palette Tray */}
+          <div className="max-h-[40dvh] overflow-y-auto border-t border-gray-200 bg-paper px-3 py-3 sm:px-5">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDetailsStudioTab('elements')}
+                  className={`border px-3 py-1.5 text-xs font-semibold ${
+                    detailsStudioTab === 'elements'
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : 'border-gray-200 bg-milk text-ink'
+                  }`}
+                >
+                  Элементы (тащить на вещь)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailsStudioTab('cut')}
+                  className={`border px-3 py-1.5 text-xs font-semibold ${
+                    detailsStudioTab === 'cut'
+                      ? 'border-ink bg-ink text-paper'
+                      : 'border-gray-200 bg-milk text-ink'
+                  }`}
+                >
+                  Фасон и крой
+                </button>
+              </div>
+
+              {placedDetails.length > 0 ? (
+                <span className="text-[11px] text-gray-600">
+                  На изделии: <strong>{placedDetails.length}</strong>
+                </span>
+              ) : null}
+            </div>
+
+            {detailsStudioTab === 'elements' ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
+                  {PLACED_DETAIL_CATALOG.map((item) => {
+                    const isSelected = draftDetail?.kind === item.kind;
+                    return (
+                      <button
+                        key={item.kind}
+                        type="button"
+                        onClick={() => handleStartDragDetail(item.kind)}
+                        className={`flex flex-col items-center justify-center gap-1 border px-1.5 py-2 text-center transition-colors ${
+                          isSelected
+                            ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500'
+                            : 'border-gray-200 bg-milk hover:border-ink'
+                        }`}
+                      >
+                        <span className="text-lg leading-none" aria-hidden="true">{item.icon}</span>
+                        <span className="text-[10px] font-semibold leading-tight text-ink">{item.shortLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {placedDetails.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-gray-100 pt-2">
+                    <span className="text-[11px] font-medium text-gray-600">Поставлено:</span>
+                    {placedDetails.map((pd, idx) => (
+                      <span
+                        key={pd.id}
+                        className="inline-flex items-center gap-1 border border-gray-200 bg-milk px-2 py-0.5 text-[11px] text-ink"
+                      >
+                        {pd.label} #{idx + 1}
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePlacedDetail(pd.id)}
+                          aria-label={`Удалить ${pd.label}`}
+                          className="ml-0.5 text-gray-500 hover:text-danger"
+                        >
+                          ✕
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-gray-600">
+                    Нажмите на пуговицу, карман, молнию или бант → перетащите прямо по юбке, пальто или футболке → нажмите «Поставить».
+                  </p>
+                )}
+
+                <div className="flex flex-wrap gap-1.5 border-t border-gray-100 pt-2">
+                  {LOCKED_PREMIUM_DETAILS.map((item) => (
+                    <span
+                      key={item.name}
+                      className="inline-flex items-center gap-1 border border-dashed border-gray-200 bg-gray-50 px-2.5 py-1 text-[10px] text-gray-400"
+                    >
+                      🔒 {item.name}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {CREATE_GARMENT_OPTIONS.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => handleSelectGarment(g.id)}
+                      className={`border px-2.5 py-1 text-xs font-medium ${
+                        garmentType === g.id ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk hover:border-ink'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                  <label className="space-y-0.5">
+                    <span className="font-semibold">Воротник</span>
+                    <select value={details.collar} onChange={(e) => handleUpdateDetails({ collar: e.target.value as CreateGarmentDetails['collar'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
+                      <option value="crew">Круглый</option>
+                      <option value="classic">Классический</option>
+                      <option value="stand">Стойка</option>
+                      <option value="lapel">Лацканы</option>
+                      <option value="v_neck">V-вырез</option>
+                      <option value="hood">Капюшон</option>
+                    </select>
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="font-semibold">Рукава</span>
+                    <select value={details.sleeves} onChange={(e) => handleUpdateDetails({ sleeves: e.target.value as CreateGarmentDetails['sleeves'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
+                      <option value="short">Короткие</option>
+                      <option value="long">Длинные</option>
+                      <option value="dropped">Спущенное плечо</option>
+                      <option value="raglan">Реглан</option>
+                      <option value="sleeveless">Без рукавов</option>
+                    </select>
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="font-semibold">Длина</span>
+                    <select value={details.length} onChange={(e) => handleUpdateDetails({ length: e.target.value as CreateGarmentDetails['length'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
+                      <option value="cropped">Укороченная</option>
+                      <option value="regular">Стандартная</option>
+                      <option value="elongated">Удлинённая</option>
+                      <option value="midi">Миди</option>
+                      <option value="maxi">Макси</option>
+                    </select>
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="font-semibold">Посадка</span>
+                    <select value={details.fit} onChange={(e) => handleUpdateDetails({ fit: e.target.value as CreateGarmentDetails['fit'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
+                      <option value="slim">Приталенная</option>
+                      <option value="regular">Прямая</option>
+                      <option value="relaxed">Свободная</option>
+                      <option value="oversized">Oversized</option>
+                    </select>
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="font-semibold">Карманы</span>
+                    <select value={details.pockets} onChange={(e) => handleUpdateDetails({ pockets: e.target.value as CreateGarmentDetails['pockets'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
+                      <option value="none">Без карманов</option>
+                      <option value="patch">Накладные</option>
+                      <option value="welt">Прорезные</option>
+                      <option value="kangaroo">Кенгуру</option>
+                      <option value="cargo">Карго</option>
+                    </select>
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="font-semibold">Пуговицы</span>
+                    <select value={details.buttons} onChange={(e) => handleUpdateDetails({ buttons: e.target.value as CreateGarmentDetails['buttons'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
+                      <option value="none">Без пуговиц</option>
+                      <option value="minimal">Минималистичные</option>
+                      <option value="horn">Роговые</option>
+                      <option value="metal">Металлические</option>
+                      <option value="concealed">Скрытая планка</option>
+                    </select>
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="font-semibold">Молния</span>
+                    <select value={details.zipper} onChange={(e) => handleUpdateDetails({ zipper: e.target.value as CreateGarmentDetails['zipper'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
+                      <option value="none">Без молнии</option>
+                      <option value="front_full">Полная спереди</option>
+                      <option value="half_zip">Половинная</option>
+                      <option value="hidden_side">Потайная боковая</option>
+                    </select>
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="font-semibold">Надпись / принт</span>
+                    <input value={details.printText} maxLength={22} placeholder="Текст" onChange={(e) => handleUpdateDetails({ printText: e.target.value })} className="w-full border border-gray-200 bg-milk px-2 py-1.5" />
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Top Single-Canvas Control Bar: "Ткани", "Фигура", "Размеры", PINK "Готово" (Green "Детали" now lives on the 3D canvas!) */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border border-gray-200 bg-paper px-3.5 py-2.5 sm:px-4 sm:py-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setActivePanel((p) => (p === 'fabrics' ? 'none' : 'fabrics'))}
             aria-expanded={activePanel === 'fabrics'}
-            className={`border px-5 py-2.5 text-sm font-semibold transition-colors ${
+            className={`border px-4 py-2 text-xs font-semibold transition-colors sm:px-5 sm:py-2.5 sm:text-sm ${
               activePanel === 'fabrics'
                 ? 'border-brand-600 bg-brand-500 text-paper'
                 : 'border-brand-500 bg-brand-50 text-brand-600 hover:bg-brand-100'
             }`}
           >
-            Ткани
+            Ткани ({fabrics.length})
           </button>
 
           <button
             type="button"
             onClick={() => setActivePanel((p) => (p === 'body' ? 'none' : 'body'))}
             aria-expanded={activePanel === 'body'}
-            className={`border px-4 py-2.5 text-xs font-semibold transition-colors ${
+            className={`border px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 sm:py-2.5 ${
               activePanel === 'body'
                 ? 'border-ink bg-ink text-paper'
                 : 'border-gray-200 bg-milk text-gray-800 hover:border-ink'
@@ -710,7 +1169,7 @@ export function CreateWizardPage() {
           <button
             type="button"
             onClick={() => setShowSizeModal(true)}
-            className="border border-gray-200 bg-milk px-3.5 py-2.5 text-xs font-medium text-gray-800 hover:border-ink"
+            className="border border-gray-200 bg-milk px-3 py-2 text-xs font-medium text-gray-800 hover:border-ink sm:px-3.5 sm:py-2.5"
           >
             Размер: {sizeMode === 'standard' ? standardSize : sizeMode === 'custom' ? 'Свои мерки' : 'Не указан'}
           </button>
@@ -723,7 +1182,7 @@ export function CreateWizardPage() {
           <button
             type="button"
             onClick={handleOpenDonePanel}
-            className="bg-pink-600 px-6 py-2.5 text-sm font-semibold uppercase tracking-[0.12em] text-white transition-colors hover:bg-pink-700"
+            className="bg-pink-600 px-5 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-white transition-colors hover:bg-pink-700 sm:px-6 sm:py-2.5 sm:text-sm"
           >
             Готово
           </button>
@@ -734,9 +1193,8 @@ export function CreateWizardPage() {
         <div className="mt-3"><Notice kind="success">{savedNotice}</Notice></div>
       ) : null}
 
-      {/* UNIFIED SINGLE CANVAS: 3D Model + Inline Active Drawer (Details / Fabrics / Done-Atelier) */}
+      {/* UNIFIED SINGLE CANVAS: 3D Model (with Green "Детали" button in top-right) + Inline Active Drawer */}
       <div className="mt-4 grid gap-4 lg:grid-cols-12">
-        {/* Left/Center: 3D Rotatable Model + Reference Photo Thumbnail */}
         <div className={activePanel === 'none' ? 'lg:col-span-12' : 'lg:col-span-7'}>
           <div className="relative">
             <ThreeGarmentViewer
@@ -750,10 +1208,15 @@ export function CreateWizardPage() {
               weightKg={weightKg}
               userPrompt={messages.filter((m) => m.sender === 'user').slice(-1)[0]?.text}
               referenceImageUrl={referenceImageUrl}
+              placedDetails={placedDetails}
+              onOpenDetails={() => {
+                setActivePanel('none');
+                setDetailsFullScreen(true);
+              }}
             />
 
             {referenceImageUrl ? (
-              <div className="absolute right-4 top-4 z-10 w-24 border border-gray-300 bg-paper p-1 shadow-md sm:w-28">
+              <div className="absolute left-3 top-14 z-10 w-24 border border-gray-300 bg-paper p-1 shadow-md sm:w-28">
                 <img src={referenceImageUrl} alt="Загруженный референс" className="aspect-[3/4] w-full object-cover" />
                 <div className="mt-1 flex items-center justify-between px-0.5 text-[10px] text-gray-600">
                   <span>Референс</span>
@@ -773,166 +1236,9 @@ export function CreateWizardPage() {
           </div>
         </div>
 
-        {/* Inline Right Panel inside the same canvas (never navigates away) */}
+        {/* Inline Right Panel inside the same canvas (Fabrics / Body / Done) */}
         {activePanel !== 'none' ? (
-          <aside ref={drawerRef} className="max-h-[560px] overflow-y-auto border border-gray-200 bg-paper p-5 lg:col-span-5">
-            {/* PANEL: DETAILS (GREEN BUTTON) */}
-            {activePanel === 'details' ? (
-              <div className="space-y-5">
-                <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                  <h2 className="font-display text-2xl font-bold">Детали изделия</h2>
-                  <button type="button" onClick={() => setActivePanel('none')} className="text-xs text-gray-600 hover:text-ink">
-                    Скрыть ✕
-                  </button>
-                </div>
-
-                {/* Garment type quick selector */}
-                <div className="space-y-1.5">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">Тип изделия</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {CREATE_GARMENT_OPTIONS.map((g) => (
-                      <button
-                        key={g.id}
-                        type="button"
-                        onClick={() => handleSelectGarment(g.id)}
-                        className={`border px-3 py-1.5 text-xs font-medium ${
-                          garmentType === g.id ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk hover:border-ink'
-                        }`}
-                      >
-                        {g.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2 text-xs">
-                  <label className="space-y-1">
-                    <span className="font-semibold">Карманы</span>
-                    <select value={details.pockets} onChange={(e) => setDetails({ ...details, pockets: e.target.value as CreateGarmentDetails['pockets'] })} className="w-full border border-gray-200 bg-milk px-2.5 py-2">
-                      <option value="none">Без карманов</option>
-                      <option value="patch">Накладные</option>
-                      <option value="welt">Прорезные</option>
-                      <option value="kangaroo">Кенгуру</option>
-                      <option value="cargo">Карго</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold">Пуговицы</span>
-                    <select value={details.buttons} onChange={(e) => setDetails({ ...details, buttons: e.target.value as CreateGarmentDetails['buttons'] })} className="w-full border border-gray-200 bg-milk px-2.5 py-2">
-                      <option value="none">Без пуговиц</option>
-                      <option value="minimal">Минималистичные</option>
-                      <option value="horn">Роговые</option>
-                      <option value="metal">Металлические</option>
-                      <option value="concealed">Скрытая планка</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold">Молния</span>
-                    <select value={details.zipper} onChange={(e) => setDetails({ ...details, zipper: e.target.value as CreateGarmentDetails['zipper'] })} className="w-full border border-gray-200 bg-milk px-2.5 py-2">
-                      <option value="none">Без молнии</option>
-                      <option value="front_full">Полная спереди</option>
-                      <option value="half_zip">Половинная</option>
-                      <option value="hidden_side">Потайная боковая</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold">Воротник</span>
-                    <select value={details.collar} onChange={(e) => setDetails({ ...details, collar: e.target.value as CreateGarmentDetails['collar'] })} className="w-full border border-gray-200 bg-milk px-2.5 py-2">
-                      <option value="crew">Круглый</option>
-                      <option value="classic">Классический</option>
-                      <option value="stand">Стойка</option>
-                      <option value="lapel">Лацканы</option>
-                      <option value="v_neck">V-вырез</option>
-                      <option value="hood">Капюшон</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold">Рукава</span>
-                    <select value={details.sleeves} onChange={(e) => setDetails({ ...details, sleeves: e.target.value as CreateGarmentDetails['sleeves'] })} className="w-full border border-gray-200 bg-milk px-2.5 py-2">
-                      <option value="short">Короткие</option>
-                      <option value="long">Длинные</option>
-                      <option value="dropped">Спущенное плечо</option>
-                      <option value="raglan">Реглан</option>
-                      <option value="sleeveless">Без рукавов</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold">Манжеты</span>
-                    <select value={details.cuffs} onChange={(e) => setDetails({ ...details, cuffs: e.target.value as CreateGarmentDetails['cuffs'] })} className="w-full border border-gray-200 bg-milk px-2.5 py-2">
-                      <option value="none">Без манжет</option>
-                      <option value="ribbed">Резинка</option>
-                      <option value="buttoned">На пуговицах</option>
-                      <option value="raw">Свободный край</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold">Длина</span>
-                    <select value={details.length} onChange={(e) => setDetails({ ...details, length: e.target.value as CreateGarmentDetails['length'] })} className="w-full border border-gray-200 bg-milk px-2.5 py-2">
-                      <option value="cropped">Укороченная</option>
-                      <option value="regular">Стандартная</option>
-                      <option value="elongated">Удлинённая</option>
-                      <option value="midi">Миди</option>
-                      <option value="maxi">Макси</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold">Форма / посадка</span>
-                    <select value={details.fit} onChange={(e) => setDetails({ ...details, fit: e.target.value as CreateGarmentDetails['fit'] })} className="w-full border border-gray-200 bg-milk px-2.5 py-2">
-                      <option value="slim">Приталенная</option>
-                      <option value="regular">Прямая</option>
-                      <option value="relaxed">Свободная</option>
-                      <option value="oversized">Oversized</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold">Узор</span>
-                    <select value={details.pattern} onChange={(e) => setDetails({ ...details, pattern: e.target.value as CreateGarmentDetails['pattern'] })} className="w-full border border-gray-200 bg-milk px-2.5 py-2">
-                      <option value="solid">Однотонный</option>
-                      <option value="minimal_stripe">Полосы</option>
-                      <option value="geometric">Геометрия</option>
-                      <option value="monogram">Монограмма SAMMI</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold">Надпись / принт</span>
-                    <input value={details.printText} maxLength={22} placeholder="Текст на изделии" onChange={(e) => setDetails({ ...details, printText: e.target.value })} className="w-full border border-gray-200 bg-milk px-2.5 py-2" />
-                  </label>
-                </div>
-
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold">
-                  <input type="checkbox" checked={details.hood} onChange={(e) => setDetails({ ...details, hood: e.target.checked })} className="h-4 w-4 accent-brand-500" />
-                  Капюшон
-                </label>
-
-                {/* Locked / future elements with Lock icon */}
-                <div className="space-y-2 border-t border-gray-100 pt-4">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-600">
-                    Дополнительные модули (скоро)
-                  </p>
-                  {LOCKED_PREMIUM_DETAILS.map((item) => (
-                    <button
-                      key={item.name}
-                      type="button"
-                      disabled
-                      className="flex w-full cursor-not-allowed items-center justify-between border border-dashed border-gray-200 bg-gray-50 px-3 py-2 text-left text-xs text-gray-400"
-                    >
-                      <span>🔒 {item.name}</span>
-                      <span className="text-[10px]">{item.reason}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
+          <aside ref={drawerRef} className="max-h-[580px] overflow-y-auto border border-gray-200 bg-paper p-5 lg:col-span-5">
             {/* PANEL: FABRICS (NO PRICES SHOWN DURING DESIGN!) */}
             {activePanel === 'fabrics' ? (
               <div className="space-y-4">
@@ -1146,17 +1452,82 @@ export function CreateWizardPage() {
               </div>
             ) : null}
 
-            {/* PANEL: DONE -> REAL PARTNER ATELIERS & KASPI QR (PRICE APPEARS ONLY HERE!) */}
+            {/* PANEL: DONE -> CHOICE "СОХРАНИТЬ" vs "КУПИТЬ" + AUTHOR AGE (<14 PARENT PHONE LIKE IVL) + ATELIER & KASPI */}
             {activePanel === 'done' ? (
               <div className="space-y-5">
                 <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                  <h2 className="font-display text-2xl font-bold">Выбор ателье</h2>
+                  <h2 className="font-display text-2xl font-bold">
+                    {doneStep === 'choice'
+                      ? 'Что сделать с дизайном?'
+                      : doneStep === 'saved'
+                        ? 'Дизайн сохранён'
+                        : 'Купить / Заказать пошив'}
+                  </h2>
                   <button type="button" onClick={() => setActivePanel('none')} className="text-xs text-gray-600 hover:text-ink">
                     Назад к дизайну ✕
                   </button>
                 </div>
 
-                {createdOrder ? (
+                {doneStep === 'choice' ? (
+                  <div className="space-y-3">
+                    <p className="text-xs leading-relaxed text-gray-600">
+                      Ваш дизайн <strong>«{projectTitle}»</strong> ({selectedFabric.name}
+                      {placedDetails.length > 0 ? `, деталей на модели: ${placedDetails.length}` : ''}) готов. Выберите дальнейшее действие:
+                    </p>
+
+                    <button
+                      type="button"
+                      onClick={handleSaveOnlyDesign}
+                      className="flex w-full items-center justify-between border border-gray-300 bg-milk p-4 text-left transition-colors hover:border-ink"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-ink">💾 Сохранить в Личный кабинет</p>
+                        <p className="mt-0.5 text-xs text-gray-600">
+                          Сохранить эскиз, ткань, детали и мерки, чтобы вернуться к ним позже
+                        </p>
+                      </div>
+                      <span className="text-sm font-semibold text-gray-500">→</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrderError(null);
+                        setDoneStep('buy');
+                      }}
+                      className="flex w-full items-center justify-between bg-pink-600 p-4 text-left text-white transition-colors hover:bg-pink-700"
+                    >
+                      <div>
+                        <p className="text-sm font-bold">🛍️ Купить / Заказать пошив</p>
+                        <p className="mt-0.5 text-xs text-pink-100">
+                          Указать возраст автора, выбрать ателье-партнёра и оплатить через Kaspi
+                        </p>
+                      </div>
+                      <span className="text-sm font-semibold">→</span>
+                    </button>
+                  </div>
+                ) : doneStep === 'saved' ? (
+                  <div className="space-y-4 text-sm">
+                    <Notice kind="success">
+                      Дизайн <strong>«{projectTitle}»</strong> сохранён в вашем Личном кабинете вместе с тканью, деталями и размерами.
+                    </Notice>
+                    <div className="flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDoneStep('buy')}
+                        className="w-full bg-pink-600 py-3 text-xs font-semibold uppercase tracking-wider text-white hover:bg-pink-700"
+                      >
+                        Перейти к покупке и выбору ателье
+                      </button>
+                      <Link
+                        to="/account?tab=designs"
+                        className="block w-full border border-ink py-2.5 text-center text-xs font-semibold"
+                      >
+                        Открыть мои сохранённые дизайны
+                      </Link>
+                    </div>
+                  </div>
+                ) : createdOrder ? (
                   <div className="space-y-4 text-sm">
                     <Notice kind="success">
                       Заказ <strong>{createdOrder.orderNumber}</strong> создан и привязан к ателье <strong>{createdOrder.atelierName}</strong>.
@@ -1164,6 +1535,14 @@ export function CreateWizardPage() {
                     <div className="space-y-2 border border-gray-200 bg-milk p-4">
                       <p className="font-semibold">Оплата через Kaspi</p>
                       <p className="text-lg font-bold text-brand-600">{formatKzt(createdOrder.totalKzt)}</p>
+                      {createdOrder.authorAge ? (
+                        <p className="text-xs text-gray-700">
+                          Возраст автора: <strong>{createdOrder.authorAge} лет</strong>
+                          {createdOrder.parentPhone
+                            ? ` · Родитель: ${createdOrder.parentName || 'представитель'} (${createdOrder.parentPhone})`
+                            : ''}
+                        </p>
+                      ) : null}
                       {createdOrder.kaspiQrDataUrl ? (
                         <img src={createdOrder.kaspiQrDataUrl} alt="Kaspi QR ателье" className="mx-auto max-h-48 border border-gray-200 bg-paper p-2" />
                       ) : null}
@@ -1199,98 +1578,186 @@ export function CreateWizardPage() {
                       Отслеживать заказ в Личном кабинете
                     </Link>
                   </div>
-                ) : approvedAteliers.length === 0 ? (
-                  <div className="space-y-4 border border-gray-200 bg-milk p-5 text-sm">
-                    <p className="font-semibold text-ink">Подключённых ателье-партнёров пока нет</p>
-                    <p className="text-xs leading-relaxed text-gray-600">
-                      SAMMI не показывает выдуманных исполнителей. Ваш дизайн уже сохранён в Личном кабинете — как только реальное ателье зарегистрируется и пройдёт проверку администратора, оно появится здесь с реальными ценами, портфолио и Kaspi-реквизитами.
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <Link to="/atelier" className="bg-ink px-4 py-2 text-xs font-semibold text-paper">
-                        Подключить ателье
-                      </Link>
-                      <Link to="/account?tab=designs" className="border border-gray-300 px-4 py-2 text-xs font-medium">
-                        Мои сохранённые дизайны
-                      </Link>
-                    </div>
-                  </div>
                 ) : (
                   <form onSubmit={handleCreateAtelierOrder} className="space-y-4 text-sm">
-                    <p className="text-xs text-gray-600">
-                      Выберите действующее ателье-партнёра SAMMI. Стоимость изготовления рассчитывается после выбора ателье.
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setDoneStep('choice')}
+                      className="text-xs font-medium text-gray-600 hover:text-ink"
+                    >
+                      ← Назад к выбору (Сохранить / Купить)
+                    </button>
+
                     {orderError ? <Notice kind="error">{orderError}</Notice> : null}
 
-                    <div className="space-y-2.5">
-                      {approvedAteliers.map((at) => {
-                        const active = selectedAtelierId === at.id;
-                        const avg = averageRating(at.reviews);
-                        return (
-                          <button
-                            key={at.id}
-                            type="button"
-                            onClick={() => setSelectedAtelierId(at.id)}
-                            className={`w-full border p-3.5 text-left transition-colors ${
-                              active ? 'border-brand-500 bg-brand-50/50' : 'border-gray-200 bg-milk hover:border-ink'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <p className="font-semibold text-ink">{at.name}</p>
-                              <span className="text-xs text-gray-600">
-                                {avg ? `★ ${avg} (${at.reviews.length})` : 'Нет отзывов'}
-                              </span>
-                            </div>
-                            <p className="mt-1 text-xs text-gray-600">{at.city} · {at.turnaroundDays}</p>
-                            <p className="mt-1 text-xs text-gray-800">{at.description}</p>
-                            <p className="mt-1.5 text-[11px] text-gray-600">Контакты: {at.contactPhone} · {at.contactEmail}</p>
-                          </button>
-                        );
-                      })}
+                    {/* Author Age & Mandatory Parental Contact for < 14 (IVL-style verification) */}
+                    <div className="space-y-3 border border-gray-200 bg-milk p-3.5">
+                      <div>
+                        <label htmlFor="cr-author-age" className="block text-xs font-semibold text-ink">
+                          Возраст автора дизайна (полных лет) *
+                        </label>
+                        <input
+                          id="cr-author-age"
+                          type="number"
+                          inputMode="numeric"
+                          min={4}
+                          max={110}
+                          required
+                          placeholder="Например: 13 или 18"
+                          value={authorAgeInput}
+                          onChange={(e) => setAuthorAgeInput(e.target.value)}
+                          className="mt-1 w-full border border-gray-200 bg-paper px-3 py-2 text-sm outline-none focus:border-ink"
+                        />
+                      </div>
+
+                      {isMinorAuthor ? (
+                        <div className="space-y-2.5 border border-amber-300 bg-amber-50/90 p-3 text-xs">
+                          <p className="font-semibold text-amber-900">
+                            Автору меньше 14 лет — укажите контакты родителя / законного представителя
+                          </p>
+                          <p className="text-[11px] leading-relaxed text-amber-800">
+                            Как при оформлении билетов и заказов для несовершеннолетних, подтверждение и оплата через Kaspi проходят через родителя.
+                          </p>
+                          <div>
+                            <label htmlFor="cr-parent-name" className="block font-semibold text-ink">
+                              Имя родителя / представителя *
+                            </label>
+                            <input
+                              id="cr-parent-name"
+                              required
+                              placeholder="Например: Айгуль (мама)"
+                              value={parentName}
+                              onChange={(e) => setParentName(e.target.value)}
+                              className="mt-1 w-full border border-amber-300 bg-paper px-3 py-2 text-xs outline-none focus:border-ink"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="cr-parent-phone" className="block font-semibold text-ink">
+                              Номер телефона родителя (для Kaspi и связи) *
+                            </label>
+                            <input
+                              id="cr-parent-phone"
+                              type="tel"
+                              required
+                              autoComplete="tel"
+                              placeholder="+7 (701) 000-00-00"
+                              value={parentPhone}
+                              onChange={(e) => setParentPhone(e.target.value)}
+                              className="mt-1 w-full border border-amber-300 bg-paper px-3 py-2 text-xs outline-none focus:border-ink"
+                            />
+                          </div>
+                          <label className="flex cursor-pointer items-start gap-2 pt-1 text-[11px] text-amber-950">
+                            <input
+                              type="checkbox"
+                              checked={parentConsent}
+                              onChange={(e) => setParentConsent(e.target.checked)}
+                              className="mt-0.5 h-4 w-4 accent-brand-500"
+                            />
+                            <span>Подтверждаю согласие родителя / законного представителя на заказ и оплату</span>
+                          </label>
+                        </div>
+                      ) : null}
                     </div>
 
-                    {selectedAtelier ? (
-                      <div className="space-y-3 border-t border-gray-200 pt-4">
-                        <div className="flex items-baseline justify-between bg-milk p-3">
-                          <span className="text-xs text-gray-600">Стоимость изготовления в «{selectedAtelier.name}»</span>
-                          <span className="font-display text-2xl font-bold text-brand-600">
-                            {formatKzt(
-                              calculateAtelierOrderPriceKzt(
-                                garmentType,
-                                selectedFabric,
-                                details.printText.trim().length > 0,
-                                selectedAtelier,
-                              ),
-                            )}
-                          </span>
+                    {approvedAteliers.length === 0 ? (
+                      <div className="space-y-3 border border-gray-200 bg-milk p-4 text-sm">
+                        <p className="font-semibold text-ink">Подключённых ателье-партнёров пока нет</p>
+                        <p className="text-xs leading-relaxed text-gray-600">
+                          SAMMI не показывает выдуманных исполнителей. Вы можете сохранить дизайн сейчас — как только реальное ателье пройдёт проверку администратора, оно появится здесь с реальными ценами и Kaspi-реквизитами.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={handleSaveOnlyDesign}
+                            className="bg-ink px-4 py-2 text-xs font-semibold text-paper"
+                          >
+                            💾 Сохранить дизайн
+                          </button>
+                          <Link to="/atelier" className="border border-gray-300 px-4 py-2 text-xs font-medium">
+                            Подключить ателье
+                          </Link>
                         </div>
-                        <div>
-                          <label htmlFor="cr-phone" className="block text-xs font-semibold">Ваш номер телефона (для Kaspi)</label>
-                          <input
-                            id="cr-phone"
-                            type="tel"
-                            required
-                            autoComplete="tel"
-                            placeholder="+7 (701) 000-00-00"
-                            value={orderPhone}
-                            onChange={(e) => setOrderPhone(e.target.value)}
-                            className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2.5 text-sm"
-                          />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label htmlFor="cr-city" className="block text-xs font-semibold">Город</label>
-                            <input id="cr-city" value={orderCity} onChange={(e) => setOrderCity(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-xs" />
-                          </div>
-                          <div>
-                            <label htmlFor="cr-addr" className="block text-xs font-semibold">Адрес</label>
-                            <input id="cr-addr" value={orderAddress} onChange={(e) => setOrderAddress(e.target.value)} placeholder="Улица, дом" className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-xs" />
-                          </div>
-                        </div>
-                        <button type="submit" className="w-full bg-pink-600 py-3 text-xs font-semibold uppercase tracking-wider text-white hover:bg-pink-700">
-                          Перейти к оплате через Kaspi
-                        </button>
                       </div>
-                    ) : null}
+                    ) : (
+                      <>
+                        <p className="text-xs text-gray-600">
+                          Выберите действующее ателье-партнёра SAMMI. Стоимость изготовления рассчитывается после выбора ателье.
+                        </p>
+
+                        <div className="space-y-2.5">
+                          {approvedAteliers.map((at) => {
+                            const active = selectedAtelierId === at.id;
+                            const avg = averageRating(at.reviews);
+                            return (
+                              <button
+                                key={at.id}
+                                type="button"
+                                onClick={() => setSelectedAtelierId(at.id)}
+                                className={`w-full border p-3.5 text-left transition-colors ${
+                                  active ? 'border-brand-500 bg-brand-50/50' : 'border-gray-200 bg-milk hover:border-ink'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="font-semibold text-ink">{at.name}</p>
+                                  <span className="text-xs text-gray-600">
+                                    {avg ? `★ ${avg} (${at.reviews.length})` : 'Нет отзывов'}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-xs text-gray-600">{at.city} · {at.turnaroundDays}</p>
+                                <p className="mt-1 text-xs text-gray-800">{at.description}</p>
+                                <p className="mt-1.5 text-[11px] text-gray-600">Контакты: {at.contactPhone} · {at.contactEmail}</p>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {selectedAtelier ? (
+                          <div className="space-y-3 border-t border-gray-200 pt-4">
+                            <div className="flex items-baseline justify-between bg-milk p-3">
+                              <span className="text-xs text-gray-600">Стоимость изготовления в «{selectedAtelier.name}»</span>
+                              <span className="font-display text-2xl font-bold text-brand-600">
+                                {formatKzt(
+                                  calculateAtelierOrderPriceKzt(
+                                    garmentType,
+                                    selectedFabric,
+                                    details.printText.trim().length > 0,
+                                    selectedAtelier,
+                                  ),
+                                )}
+                              </span>
+                            </div>
+                            {!isMinorAuthor ? (
+                              <div>
+                                <label htmlFor="cr-phone" className="block text-xs font-semibold">Ваш номер телефона (для Kaspi)</label>
+                                <input
+                                  id="cr-phone"
+                                  type="tel"
+                                  required
+                                  autoComplete="tel"
+                                  placeholder="+7 (701) 000-00-00"
+                                  value={orderPhone}
+                                  onChange={(e) => setOrderPhone(e.target.value)}
+                                  className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2.5 text-sm"
+                                />
+                              </div>
+                            ) : null}
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label htmlFor="cr-city" className="block text-xs font-semibold">Город</label>
+                                <input id="cr-city" value={orderCity} onChange={(e) => setOrderCity(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-xs" />
+                              </div>
+                              <div>
+                                <label htmlFor="cr-addr" className="block text-xs font-semibold">Адрес</label>
+                                <input id="cr-addr" value={orderAddress} onChange={(e) => setOrderAddress(e.target.value)} placeholder="Улица, дом" className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-xs" />
+                              </div>
+                            </div>
+                            <button type="submit" className="w-full bg-pink-600 py-3 text-xs font-semibold uppercase tracking-wider text-white hover:bg-pink-700">
+                              Перейти к оплате через Kaspi
+                            </button>
+                          </div>
+                        ) : null}
+                      </>
+                    )}
                   </form>
                 )}
               </div>

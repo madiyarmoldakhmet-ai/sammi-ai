@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { CreateGarmentDetails, CreateGarmentType, FabricItem } from '@/features/platform/types';
+import type {
+  CreateGarmentDetails,
+  CreateGarmentType,
+  FabricItem,
+  PlacedGarmentDetail,
+} from '@/features/platform/types';
 import {
   getClothPhysicsProfile,
   type ClothMaterialPhysics,
@@ -15,6 +20,7 @@ import {
   setSavedRenderKey,
   type RenderStatus,
 } from './createRenderClient';
+import { buildPlacedDetailMesh } from './detailMeshes';
 import {
   buildShrinkwrappedGarment,
   poseAndExtractBodyEnvelope,
@@ -37,6 +43,15 @@ const BODY_TYPE_LABELS: Record<BodyType, string> = {
   neutral: 'Нейтральный',
 };
 
+export interface SurfaceHitPoint {
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  ny: number;
+  nz: number;
+}
+
 interface Props {
   garmentType: CreateGarmentType;
   fabric: FabricItem;
@@ -48,6 +63,16 @@ interface Props {
   weightKg?: number;
   userPrompt?: string;
   referenceImageUrl?: string | null;
+  /** Placed 3D detail accessories attached to the garment */
+  placedDetails?: PlacedGarmentDetail[];
+  /** Active draggable detail currently being positioned before pressing "Поставить" */
+  draftDetail?: PlacedGarmentDetail | null;
+  /** Callback when user drags the active draft detail over the 3D garment mesh */
+  onMoveDraftDetail?: (hit: SurfaceHitPoint) => void;
+  /** When provided, renders the green "Детали" button inside the top-right corner of the 3D canvas */
+  onOpenDetails?: () => void;
+  /** True inside the Full-Screen Detail Placement Studio */
+  fullScreen?: boolean;
 }
 
 function computeBodyScale(bodyType: BodyType, heightCm: number, weightKg: number): THREE.Vector3 {
@@ -103,17 +128,32 @@ export function ThreeGarmentViewer({
   weightKg = 56,
   userPrompt,
   referenceImageUrl,
+  placedDetails = [],
+  draftDetail = null,
+  onMoveDraftDetail,
+  onOpenDetails,
+  fullScreen = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const pivotRef = useRef<THREE.Group | null>(null);
   const figureRootRef = useRef<THREE.Group | null>(null);
   const garmentHolderRef = useRef<THREE.Group | null>(null);
+  const detailsHolderRef = useRef<THREE.Group | null>(null);
+  const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
   const clothSimsRef = useRef<VerletClothSimulation[]>([]);
   const targetRotRef = useRef<number>(0);
   const currentRotRef = useRef<number>(0);
   const targetScaleRef = useRef<THREE.Vector3>(computeBodyScale(bodyType, heightCm, weightKg));
-  const dragStateRef = useRef<{ active: boolean; startX: number; lastX: number; moved: boolean }>({
+  const dragStateRef = useRef<{
+    active: boolean;
+    mode: 'orbit' | 'place';
+    startX: number;
+    lastX: number;
+    moved: boolean;
+  }>({
     active: false,
+    mode: 'orbit',
     startX: 0,
     lastX: 0,
     moved: false,
@@ -194,7 +234,6 @@ export function ThreeGarmentViewer({
 
     const scene = new THREE.Scene();
 
-    // Real Blender-grade Softbox IBL Studio Environment
     let pmremTarget: THREE.WebGLRenderTarget | null = null;
     try {
       const pmrem = new THREE.PMREMGenerator(renderer);
@@ -209,8 +248,9 @@ export function ThreeGarmentViewer({
     }
 
     const camera = new THREE.PerspectiveCamera(31, 1, 0.1, 30);
-    camera.position.set(0, 0.96, 3.55);
+    camera.position.set(0, 0.96, fullScreen ? 3.25 : 3.55);
     camera.lookAt(0, 0.88, 0);
+    cameraRef.current = camera;
 
     const hemi = new THREE.HemisphereLight(0xffffff, 0xe2dfd8, 0.65);
     scene.add(hemi);
@@ -253,12 +293,16 @@ export function ThreeGarmentViewer({
     const garmentHolder = new THREE.Group();
     figureRoot.add(garmentHolder);
 
+    const detailsHolder = new THREE.Group();
+    figureRoot.add(detailsHolder);
+
     pivot.add(figureRoot);
     scene.add(pivot);
 
     pivotRef.current = pivot;
     figureRootRef.current = figureRoot;
     garmentHolderRef.current = garmentHolder;
+    detailsHolderRef.current = detailsHolder;
 
     let cancelled = false;
     const glbMannequinMat = new THREE.MeshPhysicalMaterial({
@@ -299,7 +343,7 @@ export function ThreeGarmentViewer({
 
     const resize = () => {
       const w = Math.max(240, host.clientWidth);
-      const h = Math.max(360, host.clientHeight);
+      const h = Math.max(300, host.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer!.setSize(w, h, false);
@@ -331,7 +375,6 @@ export function ThreeGarmentViewer({
       pivot.rotation.y = currentRotRef.current;
       figureRoot.scale.lerp(targetScaleRef.current, 0.16);
 
-      // Step real-time 60 FPS Verlet cloth physics driven by gravity, studio airflow, and spin inertia!
       const sims = clothSimsRef.current;
       for (let i = 0; i < sims.length; i++) {
         sims[i]!.step(dt, angularVelY);
@@ -348,19 +391,22 @@ export function ThreeGarmentViewer({
       renderer!.domElement.removeEventListener('webglcontextlost', onContextLost);
       clothSimsRef.current = [];
       disposeGroup(bodyHolder);
+      disposeGroup(detailsHolder);
       glbMannequinMat.dispose();
       glbJointMat.dispose();
       shadowTex.dispose();
       pmremTarget?.dispose();
       renderer!.dispose();
+      cameraRef.current = null;
       pivotRef.current = null;
       figureRootRef.current = null;
       garmentHolderRef.current = null;
+      detailsHolderRef.current = null;
       setBodyEnvelope(null);
     };
-  }, [viewMode, webglFailed]);
+  }, [viewMode, webglFailed, fullScreen]);
 
-  // Rebuild shrinkwrapped garment & live Verlet cloth simulation on garment/fabric/details changes
+  // Rebuild shrinkwrapped garment & live Verlet cloth simulation
   useEffect(() => {
     const holder = garmentHolderRef.current;
     if (!holder || !bodyEnvelope) return;
@@ -378,8 +424,6 @@ export function ThreeGarmentViewer({
     holder.add(group);
     clothSimsRef.current = clothSims;
     setPhysicsProfile(prof);
-
-    // Subtle initial drape settle impulse when switching fabric/garment
     clothSims.forEach((s) => s.triggerWindGust(0.35));
 
     return () => {
@@ -387,7 +431,88 @@ export function ThreeGarmentViewer({
       disposeGroup(group);
       textures.forEach((t) => t.dispose());
     };
-  }, [garmentType, fabric, details, bodyEnvelope, viewMode, webglFailed]);
+  }, [garmentType, fabric, details, bodyEnvelope, viewMode, webglFailed, fullScreen]);
+
+  // Render all placed 3D details + active draggable draft detail directly onto the garment!
+  useEffect(() => {
+    const holder = detailsHolderRef.current;
+    if (!holder) return;
+
+    while (holder.children.length > 0) {
+      const child = holder.children[0]!;
+      holder.remove(child);
+      disposeGroup(child);
+    }
+
+    for (const item of placedDetails) {
+      holder.add(buildPlacedDetailMesh(item, fabric.hex, false));
+    }
+    if (draftDetail) {
+      holder.add(buildPlacedDetailMesh(draftDetail, fabric.hex, true));
+    }
+
+    return () => {
+      while (holder.children.length > 0) {
+        const child = holder.children[0]!;
+        holder.remove(child);
+        disposeGroup(child);
+      }
+    };
+  }, [placedDetails, draftDetail, fabric.hex, viewMode, webglFailed, fullScreen, bodyEnvelope]);
+
+  // Raycast pointer onto the live 3D garment mesh and return figureRoot-local surface point + normal
+  const raycastGarmentSurface = (clientX: number, clientY: number): SurfaceHitPoint | null => {
+    const host = containerRef.current;
+    const camera = cameraRef.current;
+    const garmentHolder = garmentHolderRef.current;
+    const figureRoot = figureRootRef.current;
+    if (!host || !camera || !garmentHolder || !figureRoot) return null;
+
+    const rect = host.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+
+    const raycaster = raycasterRef.current;
+    raycaster.setFromCamera(ndc, camera);
+    garmentHolder.updateMatrixWorld(true);
+    const hits = raycaster.intersectObjects(garmentHolder.children, true);
+    if (hits.length === 0) return null;
+
+    const hit = hits[0]!;
+    const invFig = figureRoot.matrixWorld.clone().invert();
+    const localPoint = hit.point.clone().applyMatrix4(invFig);
+
+    // Compute world normal, then transform into figureRoot local space
+    let localNormal = new THREE.Vector3(0, 0, 1);
+    if (hit.face) {
+      const worldNormal = hit.face.normal
+        .clone()
+        .transformDirection(hit.object.matrixWorld)
+        .normalize();
+      localNormal = worldNormal.transformDirection(invFig).normalize();
+    } else {
+      localNormal.set(localPoint.x, 0, localPoint.z).normalize();
+    }
+
+    // Ensure normal faces outward from body spine axis
+    const radial = new THREE.Vector3(localPoint.x, 0, localPoint.z);
+    if (radial.lengthSq() > 0.0001 && localNormal.dot(radial) < 0) {
+      localNormal.negate();
+    }
+
+    return {
+      x: localPoint.x,
+      y: localPoint.y,
+      z: localPoint.z,
+      nx: localNormal.x,
+      ny: localNormal.y,
+      nz: localNormal.z,
+    };
+  };
 
   const handleWindGust = () => {
     clothSimsRef.current.forEach((s) => s.triggerWindGust(1.4));
@@ -420,13 +545,29 @@ export function ThreeGarmentViewer({
   const effectiveMode = viewMode;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    dragStateRef.current = { active: true, startX: e.clientX, lastX: e.clientX, moved: false };
+    if (draftDetail && onMoveDraftDetail) {
+      const hit = raycastGarmentSurface(e.clientX, e.clientY);
+      if (hit) {
+        dragStateRef.current = { active: true, mode: 'place', startX: e.clientX, lastX: e.clientX, moved: true };
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        onMoveDraftDetail(hit);
+        return;
+      }
+    }
+    dragStateRef.current = { active: true, mode: 'orbit', startX: e.clientX, lastX: e.clientX, moved: false };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = dragStateRef.current;
     if (!d.active) return;
+
+    if (d.mode === 'place' && draftDetail && onMoveDraftDetail) {
+      const hit = raycastGarmentSurface(e.clientX, e.clientY);
+      if (hit) onMoveDraftDetail(hit);
+      return;
+    }
+
     const dx = e.clientX - d.lastX;
     d.lastX = e.clientX;
     if (Math.abs(e.clientX - d.startX) > 6) {
@@ -443,57 +584,63 @@ export function ThreeGarmentViewer({
     if (!d.active) return;
     d.active = false;
     e.currentTarget.releasePointerCapture?.(e.pointerId);
-    if (!d.moved) {
+    if (d.mode === 'orbit' && !d.moved && !draftDetail) {
       onRotateClockwise();
     }
   };
 
   return (
-    <div className="relative flex h-full min-h-[380px] flex-col items-center justify-between overflow-hidden border border-gray-200 bg-gradient-to-b from-[#FAF9F6] via-[#F6F5F1] to-[#ECEAE4]">
-      <div className="z-10 flex w-full flex-wrap items-center justify-between gap-2 border-b border-gray-200/70 bg-paper/90 px-3 py-2 backdrop-blur-sm">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="border border-gray-200 bg-milk px-2.5 py-1 text-xs font-semibold text-ink">
-            {DIRECTION_LABELS[directionIndex]}
-          </span>
-          <span className="inline-flex items-center gap-1.5 border border-gray-200 bg-milk px-2.5 py-1 text-xs text-gray-800">
-            <span
-              className="h-2.5 w-2.5 rounded-full border border-gray-300"
-              style={{ backgroundColor: fabric.hex }}
-            />
-            {fabric.name}
-          </span>
-          <span className="hidden border border-gray-200 bg-milk px-2.5 py-1 text-[11px] text-gray-600 sm:inline">
-            {BODY_TYPE_LABELS[bodyType]} · {heightCm} см · {weightKg} кг
-            {bodyEnvelope && effectiveMode === '3d' ? ' · Verlet 3D' : ''}
-          </span>
-        </div>
+    <div
+      className={`relative flex flex-col items-center justify-between overflow-hidden border border-gray-200 bg-gradient-to-b from-[#FAF9F6] via-[#F6F5F1] to-[#ECEAE4] ${
+        fullScreen ? 'h-full min-h-0 flex-1 border-0' : 'h-full min-h-[380px]'
+      }`}
+    >
+      {/* Top viewer strip (hidden in fullScreen where the Studio renders its own Undo/Redo top bar) */}
+      {!fullScreen ? (
+        <div className="z-10 flex w-full flex-wrap items-center justify-between gap-2 border-b border-gray-200/70 bg-paper/90 px-3 py-2 backdrop-blur-sm">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="border border-gray-200 bg-milk px-2.5 py-1 text-xs font-semibold text-ink">
+              {DIRECTION_LABELS[directionIndex]}
+            </span>
+            <span className="inline-flex items-center gap-1.5 border border-gray-200 bg-milk px-2.5 py-1 text-xs text-gray-800">
+              <span
+                className="h-2.5 w-2.5 rounded-full border border-gray-300"
+                style={{ backgroundColor: fabric.hex }}
+              />
+              {fabric.name}
+            </span>
+            <span className="hidden border border-gray-200 bg-milk px-2.5 py-1 text-[11px] text-gray-600 sm:inline">
+              {BODY_TYPE_LABELS[bodyType]} · {heightCm} см · {weightKg} кг
+              {bodyEnvelope && effectiveMode === '3d' ? ' · Verlet 3D' : ''}
+            </span>
+          </div>
 
-        {/* Studio Mode Switcher: 3D Физика | AI Фото (no 2D) */}
-        <div className="flex border border-gray-200 bg-milk text-[11px] font-semibold">
-          <button
-            type="button"
-            onClick={() => setViewMode('3d')}
-            className={`px-2.5 py-1.5 transition-colors ${
-              effectiveMode === '3d' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'
-            }`}
-          >
-            3D Физика
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('photo')}
-            className={`px-2.5 py-1.5 transition-colors ${
-              effectiveMode === 'photo'
-                ? 'bg-brand-500 text-paper'
-                : 'text-brand-600 hover:bg-brand-50'
-            }`}
-          >
-            ✨ AI Фото
-          </button>
+          <div className="flex border border-gray-200 bg-milk text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setViewMode('3d')}
+              className={`px-2.5 py-1.5 transition-colors ${
+                effectiveMode === '3d' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'
+              }`}
+            >
+              3D Физика
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('photo')}
+              className={`px-2.5 py-1.5 transition-colors ${
+                effectiveMode === 'photo'
+                  ? 'bg-brand-500 text-paper'
+                  : 'text-brand-600 hover:bg-brand-50'
+              }`}
+            >
+              ✨ AI Фото
+            </button>
+          </div>
         </div>
-      </div>
+      ) : null}
 
-      {effectiveMode === 'photo' ? (
+      {effectiveMode === 'photo' && !fullScreen ? (
         <div key="view-photo" className="flex min-h-[380px] w-full flex-col items-center justify-center p-5 sm:min-h-[480px]">
           {aiPhotoUrl ? (
             <div className="flex w-full max-w-sm flex-col items-center gap-3">
@@ -641,64 +788,100 @@ export function ThreeGarmentViewer({
           <p className="max-w-sm text-xs text-gray-600">
             Откройте страницу в Safari или Chrome с поддержкой 3D, либо переключитесь на вкладку «✨ AI Фото» для рендера на живой модели.
           </p>
-          <button
-            type="button"
-            onClick={() => setViewMode('photo')}
-            className="bg-brand-500 px-4 py-2 text-xs font-semibold text-paper hover:bg-brand-600"
-          >
-            Открыть ✨ AI Фото
-          </button>
-        </div>
-      ) : (
-        <div
-          key="view-3d"
-          ref={containerRef}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onRotateClockwise();
-            }
-          }}
-          style={{ touchAction: 'pan-y' }}
-          aria-label="Потяните для вращения на 360° с физикой ткани или нажмите для поворота на 90°"
-          className="h-[380px] w-full cursor-grab active:cursor-grabbing sm:h-[480px]"
-        />
-      )}
-
-      <div className="z-10 flex w-full flex-wrap items-center justify-between gap-2 border-t border-gray-200/80 bg-paper/90 px-3 py-2.5 backdrop-blur-sm">
-        <span className="text-[11px] text-gray-600">
-          {effectiveMode === '3d'
-            ? `Физика ткани: ${physicsProfile.label} · вращайте 360°`
-            : 'Меняйте ракурс (90°) и перерендеривайте фото с любой стороны'}
-        </span>
-        <div className="flex items-center gap-1.5">
-          {effectiveMode === '3d' ? (
+          {!fullScreen ? (
             <button
               type="button"
-              onClick={handleWindGust}
-              className="inline-flex items-center gap-1 border border-gray-300 bg-milk px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:border-brand-500 hover:text-brand-600"
-              title="Порыв ветра для проверки физики драпировки выбранной ткани"
+              onClick={() => setViewMode('photo')}
+              className="bg-brand-500 px-4 py-2 text-xs font-semibold text-paper hover:bg-brand-600"
             >
-              <span aria-hidden="true">💨</span>
-              <span>Ветер</span>
+              Открыть ✨ AI Фото
             </button>
           ) : null}
-          <button
-            type="button"
-            onClick={onRotateClockwise}
-            className="inline-flex items-center gap-1.5 border border-ink bg-paper px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-ink hover:text-paper"
-          >
-            <span aria-hidden="true">↻</span>
-            <span>Повернуть (90°)</span>
-          </button>
         </div>
-      </div>
+      ) : (
+        <div className={`relative w-full ${fullScreen ? 'min-h-0 flex-1' : 'h-[380px] sm:h-[480px]'}`}>
+          <div
+            key="view-3d"
+            ref={containerRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onRotateClockwise();
+              }
+            }}
+            style={{ touchAction: draftDetail ? 'none' : 'pan-y' }}
+            aria-label={
+              draftDetail
+                ? 'Перетаскивайте деталь по одежде, затем нажмите «Поставить»'
+                : 'Потяните для вращения на 360° с физикой ткани или нажмите для поворота на 90°'
+            }
+            className={`h-full w-full ${draftDetail ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+          />
+
+          {/* GREEN "Детали" button placed directly in the top-right corner of the 3D canvas (per founder sketch!) */}
+          {onOpenDetails && !fullScreen ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenDetails();
+              }}
+              className="absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-md transition-colors hover:bg-emerald-700 sm:px-5 sm:py-2.5 sm:text-sm"
+            >
+              <span>Детали</span>
+              {placedDetails.length > 0 ? (
+                <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold">
+                  {placedDetails.length}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
+
+          {/* Helper pill during live full-screen drag-and-place */}
+          {fullScreen && draftDetail ? (
+            <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 border border-brand-500/40 bg-paper/95 px-3.5 py-1.5 text-center text-xs font-medium text-ink shadow-sm backdrop-blur-sm">
+              Тяните <strong>«{draftDetail.label}»</strong> пальцем по изделию и нажмите <strong>«Поставить»</strong>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {!fullScreen ? (
+        <div className="z-10 flex w-full flex-wrap items-center justify-between gap-2 border-t border-gray-200/80 bg-paper/90 px-3 py-2.5 backdrop-blur-sm">
+          <span className="text-[11px] text-gray-600">
+            {effectiveMode === '3d'
+              ? `Физика ткани: ${physicsProfile.label} · вращайте 360°`
+              : 'Меняйте ракурс (90°) и перерендеривайте фото с любой стороны'}
+          </span>
+          <div className="flex items-center gap-1.5">
+            {effectiveMode === '3d' ? (
+              <button
+                type="button"
+                onClick={handleWindGust}
+                className="inline-flex items-center gap-1 border border-gray-300 bg-milk px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:border-brand-500 hover:text-brand-600"
+                title="Порыв ветра для проверки физики драпировки выбранной ткани"
+              >
+                <span aria-hidden="true">💨</span>
+                <span>Ветер</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onRotateClockwise}
+              className="inline-flex items-center gap-1.5 border border-ink bg-paper px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-ink hover:text-paper"
+            >
+              <span aria-hidden="true">↻</span>
+              <span>Повернуть (90°)</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

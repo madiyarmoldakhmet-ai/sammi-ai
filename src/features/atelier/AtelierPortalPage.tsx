@@ -194,6 +194,14 @@ export function AtelierPortalPage() {
                         <p className="mt-1 text-xs text-gray-600">
                           Покупатель: <strong>{order.buyerName}</strong> · {order.buyerPhone} · {order.deliveryCity}
                         </p>
+                        {order.authorAge ? (
+                          <p className="mt-0.5 text-[11px] text-gray-700">
+                            Возраст автора: <strong>{order.authorAge} лет</strong>
+                            {order.parentPhone
+                              ? ` · Родитель: ${order.parentName || 'представитель'} (${order.parentPhone})`
+                              : ''}
+                          </p>
+                        ) : null}
                       </div>
                       <div className="text-left sm:text-right">
                         <p className="text-lg font-bold">{formatKzt(order.totalKzt)}</p>
