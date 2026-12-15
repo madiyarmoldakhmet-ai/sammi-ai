@@ -203,33 +203,53 @@ export async function runGeminiCreateChat(
 
   parts.push({ text: promptText });
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+  const fallbackModels = Array.from(
+    new Set([cfg.model, 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash']),
+  );
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        temperature: 0.35,
-        responseMimeType: 'application/json',
-      },
-    }),
-  });
+  let lastError: Error | null = null;
+  let text = '';
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Gemini API HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  for (const modelName of fallbackModels) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          temperature: 0.35,
+          responseMimeType: 'application/json',
+        },
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      lastError = new Error(`Gemini API HTTP ${res.status} (${modelName}): ${errText.slice(0, 200)}`);
+      // Retry next fallback model on transient overload / quota / model-unavailable errors
+      if (res.status === 503 || res.status === 429 || res.status === 500 || res.status === 404) {
+        continue;
+      }
+      throw lastError;
+    }
+
+    const payload = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+
+    const candidateText = payload.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+    if (candidateText.trim()) {
+      text = candidateText;
+      break;
+    }
+    lastError = new Error(`Gemini (${modelName}) returned an empty response.`);
   }
 
-  const payload = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-
-  const text = payload.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
   if (!text.trim()) {
-    throw new Error('Gemini returned an empty response.');
+    throw lastError ?? new Error('Gemini returned an empty response.');
   }
 
   const jsonObj = extractJsonObject(text);

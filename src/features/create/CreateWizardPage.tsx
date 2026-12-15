@@ -552,12 +552,27 @@ export function CreateWizardPage() {
           { id: `a-${Date.now()}`, sender: 'assistant', text: `${res.reply}${notesText}` },
         ]);
       } catch (err) {
+        // Honest fallback if Gemini upstream has a temporary 503/429 spike: still apply local keyword updates cleanly!
+        const parsed = text ? interpretDesignPrompt(text, garmentType, details) : null;
+        if (parsed) {
+          if (parsed.garmentType && parsed.garmentType !== garmentType) {
+            setGarmentType(parsed.garmentType);
+            setDetails({ ...DEFAULT_GARMENT_DETAILS[parsed.garmentType], ...parsed.detailsPatch });
+          } else {
+            setDetails((prev) => ({ ...prev, ...parsed.detailsPatch }));
+          }
+          if (parsed.colorFamily) setSelectedColorFamily(parsed.colorFamily);
+          const matchedFabric = pickMatchingFabric(fabrics, parsed.colorFamily, parsed.materialType);
+          if (matchedFabric) setFabricId(matchedFabric.id);
+        }
         setMessages((prev) => [
           ...prev,
           {
             id: `a-${Date.now()}`,
             sender: 'assistant',
-            text: `Ошибка обращения к Gemini API: ${err instanceof Error ? err.message : 'неизвестная ошибка'}. Попробуйте ещё раз или настройте детали вручную.`,
+            text: parsed
+              ? `Обновил 3D-модель локально:\n• ${parsed.styleNotes.join('\n• ')}\n\nПримечание: Gemini API временно перегружен (${err instanceof Error ? err.message : '503'}) — применил изменения сразу без ожидания.`
+              : `Ошибка обращения к Gemini API: ${err instanceof Error ? err.message : 'неизвестная ошибка'}. Попробуйте ещё раз или настройте детали вручную.`,
           },
         ]);
       } finally {
