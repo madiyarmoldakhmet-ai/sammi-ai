@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -10,7 +10,6 @@ import type {
 } from '@/features/platform/types';
 import {
   getClothPhysicsProfile,
-  type ClothMaterialPhysics,
   type VerletClothSimulation,
 } from './clothPhysics';
 import {
@@ -162,8 +161,9 @@ export function ThreeGarmentViewer({
   const [webglFailed, setWebglFailed] = useState(false);
   const [viewMode, setViewMode] = useState<'3d' | 'photo'>('3d');
   const [bodyEnvelope, setBodyEnvelope] = useState<BodyEnvelope | null>(null);
-  const [physicsProfile, setPhysicsProfile] = useState<ClothMaterialPhysics>(() =>
-    getClothPhysicsProfile(fabric.materialType, fabric.texturePattern, fabric.weightGsm),
+  const physicsProfile = useMemo(
+    () => getClothPhysicsProfile(fabric.materialType, fabric.texturePattern, fabric.weightGsm),
+    [fabric.materialType, fabric.texturePattern, fabric.weightGsm],
   );
 
   // Photorealistic AI Lookbook state
@@ -415,7 +415,7 @@ export function ThreeGarmentViewer({
       holder.remove(holder.children[0]!);
     }
 
-    const { group, textures, clothSims, physicsProfile: prof } = buildShrinkwrappedGarment(
+    const { group, textures, clothSims } = buildShrinkwrappedGarment(
       garmentType,
       fabric,
       details,
@@ -423,7 +423,6 @@ export function ThreeGarmentViewer({
     );
     holder.add(group);
     clothSimsRef.current = clothSims;
-    setPhysicsProfile(prof);
     clothSims.forEach((s) => s.triggerWindGust(0.35));
 
     return () => {
@@ -779,50 +778,52 @@ export function ThreeGarmentViewer({
             </div>
           )}
         </div>
-      ) : webglFailed ? (
-        <div
-          key="view-webgl-fallback"
-          className="flex min-h-[380px] w-full flex-col items-center justify-center gap-3 p-6 text-center sm:min-h-[480px]"
-        >
-          <p className="font-display text-xl font-bold text-ink">WebGL 3D недоступен в этом браузере</p>
-          <p className="max-w-sm text-xs text-gray-600">
-            Откройте страницу в Safari или Chrome с поддержкой 3D, либо переключитесь на вкладку «✨ AI Фото» для рендера на живой модели.
-          </p>
-          {!fullScreen ? (
-            <button
-              type="button"
-              onClick={() => setViewMode('photo')}
-              className="bg-brand-500 px-4 py-2 text-xs font-semibold text-paper hover:bg-brand-600"
-            >
-              Открыть ✨ AI Фото
-            </button>
-          ) : null}
-        </div>
       ) : (
         <div className={`relative w-full ${fullScreen ? 'min-h-0 flex-1' : 'h-[380px] sm:h-[480px]'}`}>
-          <div
-            key="view-3d"
-            ref={containerRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onRotateClockwise();
+          {webglFailed ? (
+            <div
+              key="view-webgl-fallback"
+              className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center"
+            >
+              <p className="font-display text-xl font-bold text-ink">WebGL 3D недоступен в этом браузере</p>
+              <p className="max-w-sm text-xs text-gray-600">
+                Откройте страницу в Safari или Chrome с поддержкой 3D, либо переключитесь на вкладку «✨ AI Фото» для рендера на живой модели.
+              </p>
+              {!fullScreen ? (
+                <button
+                  type="button"
+                  onClick={() => setViewMode('photo')}
+                  className="bg-brand-500 px-4 py-2 text-xs font-semibold text-paper hover:bg-brand-600"
+                >
+                  Открыть ✨ AI Фото
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <div
+              key="view-3d"
+              ref={containerRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onRotateClockwise();
+                }
+              }}
+              style={{ touchAction: draftDetail ? 'none' : 'pan-y' }}
+              aria-label={
+                draftDetail
+                  ? 'Перетаскивайте деталь по одежде, затем нажмите «Поставить»'
+                  : 'Потяните для вращения на 360° с физикой ткани или нажмите для поворота на 90°'
               }
-            }}
-            style={{ touchAction: draftDetail ? 'none' : 'pan-y' }}
-            aria-label={
-              draftDetail
-                ? 'Перетаскивайте деталь по одежде, затем нажмите «Поставить»'
-                : 'Потяните для вращения на 360° с физикой ткани или нажмите для поворота на 90°'
-            }
-            className={`h-full w-full ${draftDetail ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
-          />
+              className={`h-full w-full ${draftDetail ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+            />
+          )}
 
           {/* GREEN "Детали" button placed directly in the top-right corner of the 3D canvas (per founder sketch!) */}
           {onOpenDetails && !fullScreen ? (
