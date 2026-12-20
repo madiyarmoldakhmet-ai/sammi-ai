@@ -1422,6 +1422,10 @@ export function buildShrinkwrappedGarment(
     side: THREE.DoubleSide,
   });
 
+  // Torso/skirt/coat material with per-vertex Blender-style fold-valley Ambient Occlusion shading
+  const clothAoMat = fabricMat.clone();
+  clothAoMat.vertexColors = true;
+
   const trimMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(fabric.secondaryHex),
     bumpMap,
@@ -1671,7 +1675,12 @@ export function buildShrinkwrappedGarment(
         const bodyFloorR = y >= env.yMin ? sampleTorsoBodyR(env, y, theta) + baseEase * 0.9 : 0;
         const baseDrapeR = Math.max(startR, bodyFloorR);
         const flaredR = baseDrapeR * (1 + hemFlare * smoothFlare);
-        const pleat = Math.sin(theta * 10) * pleatAmp * smoothFlare;
+        // Organic multi-frequency Blender cloth gravity folds radiating smoothly down to the hem
+        const pleatWave =
+          Math.sin(theta * 8) * 0.50 +
+          Math.sin(theta * 13 + 0.7) * 0.32 +
+          Math.sin(theta * 5 - 0.5) * 0.18;
+        const pleat = pleatWave * pleatAmp * smoothFlare;
         r = flaredR + pleat;
       }
 
@@ -1759,19 +1768,40 @@ export function buildShrinkwrappedGarment(
 
     const positions: number[] = [];
     const uvs: number[] = [];
+    const colors: number[] = [];
     const indices: number[] = [];
 
+    // Compute per-vertex Blender-style fold-valley Ambient Occlusion & tailored contact shadows
     for (let i = 0; i <= totalRings; i++) {
       const v = i / totalRings;
       const rRow = gridR[i]!;
       const yRow = gridY[i]!;
+      // Ring baseline for measuring local fold crevices vs outward light-catching ridges
+      const baseRow = new Float32Array(rRow);
+      smoothRadiusRing(baseRow, 10, true);
+
       for (let j = 0; j <= segs; j++) {
         const u = j / segs;
         const theta = u * Math.PI * 2 - Math.PI;
-        const r = rRow[j % segs]!;
-        const y = yRow[j % segs]!;
+        const idxJ = j % segs;
+        const r = rRow[idxJ]!;
+        const y = yRow[idxJ]!;
         positions.push(Math.sin(theta) * r, y, Math.cos(theta) * r);
         uvs.push(u, v);
+
+        // Crevice AO: inward cloth valleys darken realistically, outward fold ridges catch soft studio sheen
+        const foldDelta = r - baseRow[idxJ]!;
+        const foldAo = THREE.MathUtils.clamp(1.0 + foldDelta * 14.0, 0.76, 1.07);
+        // Subtle under-bust & waist contact occlusion + crisp hem weight shadow
+        const underBustShadow = Math.exp(-Math.pow((y - (env.chestY - 0.09)) / 0.05, 2)) * 0.06;
+        const underArmShadow =
+          Math.exp(-Math.pow((y - (env.shoulderY - 0.11)) / 0.07, 2)) *
+          Math.pow(Math.abs(Math.sin(theta)), 4) *
+          0.09;
+        const ao = THREE.MathUtils.clamp(foldAo * (1 - underBustShadow - underArmShadow), 0.72, 1.08);
+        // Linear RGB vertex color (multiply with sRGB texture smoothly)
+        const linAo = Math.pow(ao, 2.2);
+        colors.push(linAo, linAo, linAo);
       }
     }
 
@@ -1790,6 +1820,7 @@ export function buildShrinkwrappedGarment(
     const geom = new THREE.BufferGeometry();
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geom.setIndex(indices);
     geom.computeVertexNormals();
 
@@ -1816,7 +1847,7 @@ export function buildShrinkwrappedGarment(
       }
     }
 
-    const mesh = new THREE.Mesh(geom, fabricMat);
+    const mesh = new THREE.Mesh(geom, clothAoMat);
     const isLongDrape = garmentType === 'coat' || garmentType === 'dress' || garmentType === 'skirt';
     const pinTopRings = isBottom
       ? 4
@@ -2635,9 +2666,9 @@ export function buildShrinkwrappedGarment(
     neckDropFront,
     baseEase,
     drapeFromChest: isTshirt ? 0.50 : isHoodie ? 0.68 : isCoat ? 0.88 : isJacket ? 0.78 : isDress ? 0.18 : 0.42,
-    hemFlare: isDress ? 0.44 : isCoat ? 0.24 : 0.0,
-    pleatAmp: isDress ? 0.016 : isCoat ? 0.005 : 0.0,
-    foldAmp: isTshirt || isShirt ? 0.0018 : 0.0024,
+    hemFlare: isDress ? 0.46 : isCoat ? 0.24 : 0.0,
+    pleatAmp: isDress ? 0.026 : isCoat ? 0.011 : 0.0,
+    foldAmp: isTshirt || isShirt ? 0.0022 : 0.0032,
     rings: isCoat || isDress ? 56 : 44,
     segs: 64,
   });
@@ -2670,12 +2701,12 @@ export function buildShrinkwrappedGarment(
       group.add(
         buildShrinkwrappedLimbMesh(
           arm,
-          -0.02,
+          0.02,
           sleeveEndT,
           sleeveEaseTop,
           sleeveEaseBot,
-          isShort ? 0.28 : 0.24,
-          0.0018,
+          isShort ? 0.06 : 0.05,
+          0.0022,
           isShort ? 14 : 26,
           26,
           fabricMat,

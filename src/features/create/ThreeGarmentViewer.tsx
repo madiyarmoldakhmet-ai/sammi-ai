@@ -346,19 +346,19 @@ export function ThreeGarmentViewer({
 
     let cancelled = false;
     const organicMannequinMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe6e2da, // Luxury Parisian boutique satin-porcelain alabaster mannequin (zero uncanny valley!)
-      roughness: 0.42,
-      metalness: 0.02,
-      sheen: 0.18,
-      sheenRoughness: 0.68,
-      sheenColor: new THREE.Color(0xffffff),
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.46,
+      color: 0x9ea2aa, // Architectural Blender/Clo3D matte studio clay grey mannequin (100% faceless!)
+      roughness: 0.48,
+      metalness: 0.04,
+      sheen: 0.16,
+      sheenRoughness: 0.66,
+      sheenColor: new THREE.Color(0xd8dce4),
+      clearcoat: 0.12,
+      clearcoatRoughness: 0.44,
     });
 
     const loader = new GLTFLoader();
     loader.load(
-      '/models/sammi-human.glb?v=4',
+      '/models/sammi-human.glb?v=5',
       (gltf) => {
         if (cancelled) return;
         const model = gltf.scene;

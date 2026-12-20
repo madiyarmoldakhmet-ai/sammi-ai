@@ -250,21 +250,21 @@ export class VerletClothSimulation {
         // Tangential lag (-omega x r) + outward centrifugal flare (omega^2 * r)!
         const rad = Math.hypot(px, pz);
         if (Math.abs(omega) > 0.05 && rad > 0.02) {
-          const tangForce = -omega * 3.8 * mob * invMass;
+          const tangForce = -omega * 4.5 * mob * invMass;
           ax += -pz * tangForce;
           az += px * tangForce;
 
-          const centrif = Math.min(8.5, omega * omega * 0.95) * mob * invMass;
+          const centrif = Math.min(9.5, omega * omega * 1.15) * mob * invMass;
           ax += (px / rad) * centrif;
           az += (pz / rad) * centrif;
-          ay += centrif * 0.14; // billowing skirt rises slightly as it flares!
+          ay += centrif * 0.16; // billowing skirt rises slightly as it flares!
         }
 
         // Ambient studio air current + interactive wind gust (traveling organic cloth waves)
         const wave =
-          Math.sin(this.time * 2.4 + py * 5.2 + px * 4.5) * 0.55 +
-          Math.cos(this.time * 3.7 - pz * 6.0 + py * 3.1) * 0.45;
-        const gustWave = (0.38 + this.windGust * 5.4) * windResponsiveness * mob * invMass;
+          Math.sin(this.time * 2.6 + py * 5.6 + px * 4.8) * 0.55 +
+          Math.cos(this.time * 3.9 - pz * 6.2 + py * 3.3) * 0.45;
+        const gustWave = (0.55 + this.windGust * 6.8) * windResponsiveness * mob * invMass;
         ax += (0.55 + wave * 0.6) * gustWave;
         az += (0.25 + Math.cos(this.time * 2.9 + px * 5.0) * 0.5) * gustWave;
         ay += Math.abs(this.windGust) * 0.85 * mob * invMass;
