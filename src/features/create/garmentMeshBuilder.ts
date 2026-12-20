@@ -48,11 +48,14 @@ function isLightHex(hex: string): boolean {
 }
 
 /**
- * Generates paired PBR Albedo + Woven Micro-Bump textures for MeshPhysicalMaterial cloth shading.
+ * Generates paired PBR Albedo + Woven Micro-Bump textures for MeshPhysicalMaterial cloth shading,
+ * including authentic 3x1 indigo denim weave, lush floral botanical prints, sparkling rhinestone maps,
+ * plaid, polka dot, and leopard editorial prints.
  */
 export function buildFabricPbrMaps(
   fabric: FabricItem,
   details: CreateGarmentDetails,
+  garmentType?: CreateGarmentType,
 ): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -64,6 +67,8 @@ export function buildFabricPbrMaps(
   bumpCanvas.height = 256;
   const bCtx = bumpCanvas.getContext('2d');
 
+  const isDenimLook = fabric.materialType === 'Деним' || garmentType === 'jeans';
+
   if (ctx) {
     const grad = ctx.createLinearGradient(0, 0, 512, 512);
     grad.addColorStop(0, fabric.hex);
@@ -74,61 +79,227 @@ export function buildFabricPbrMaps(
     const light = isLightHex(fabric.hex);
     const lineTone = light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.09)';
 
-    for (let x = 0; x < 512; x += 48) {
-      const fold = ctx.createLinearGradient(x, 0, x + 48, 0);
-      fold.addColorStop(0, 'rgba(0,0,0,0.032)');
-      fold.addColorStop(0.5, 'rgba(255,255,255,0.038)');
-      fold.addColorStop(1, 'rgba(0,0,0,0.032)');
-      ctx.fillStyle = fold;
-      ctx.fillRect(x, 0, 48, 512);
-    }
-
-    if (fabric.texturePattern === 'twill') {
-      ctx.strokeStyle = lineTone;
-      ctx.lineWidth = 1.6;
-      for (let i = -512; i < 1024; i += 6) {
+    if (isDenimLook) {
+      // Authentic indigo/ecru 3x1 diagonal denim twill + organic vertical slub + subtle vintage thigh fade
+      for (let i = -512; i < 1024; i += 4) {
+        ctx.strokeStyle = i % 8 === 0 ? 'rgba(235,240,250,0.16)' : 'rgba(10,16,32,0.14)';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.moveTo(i, 0);
         ctx.lineTo(i + 512, 512);
         ctx.stroke();
       }
-    } else if (fabric.texturePattern === 'linen') {
-      ctx.strokeStyle = lineTone;
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 512; i += 5) {
-        ctx.beginPath();
-        ctx.moveTo(0, i);
-        ctx.lineTo(512, i);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(i, 0);
-        ctx.lineTo(i, 512);
-        ctx.stroke();
+      // Vertical cotton slub yarn variation
+      for (let x = 0; x < 512; x += 3) {
+        const seed = Math.sin(x * 12.9898) * 43758.5453;
+        const frac = seed - Math.floor(seed);
+        ctx.fillStyle = frac > 0.55 ? 'rgba(255,255,255,0.075)' : 'rgba(0,0,0,0.065)';
+        ctx.fillRect(x, 0, 1.5, 512);
       }
-    } else if (fabric.texturePattern === 'satin') {
-      const sheen = ctx.createLinearGradient(0, 0, 512, 0);
-      sheen.addColorStop(0, 'rgba(255,255,255,0.02)');
-      sheen.addColorStop(0.5, 'rgba(255,255,255,0.18)');
-      sheen.addColorStop(1, 'rgba(0,0,0,0.06)');
-      ctx.fillStyle = sheen;
+      // Subtle washed denim center-thigh fade & whisker sheen
+      const wash = ctx.createRadialGradient(256, 260, 28, 256, 260, 235);
+      wash.addColorStop(0, 'rgba(225,236,255,0.18)');
+      wash.addColorStop(0.55, 'rgba(210,224,248,0.06)');
+      wash.addColorStop(1, 'rgba(8,14,28,0.16)');
+      ctx.fillStyle = wash;
       ctx.fillRect(0, 0, 512, 512);
-    } else if (fabric.texturePattern === 'fleece' || fabric.texturePattern === 'boucle') {
-      ctx.fillStyle = lineTone;
-      for (let x = 3; x < 512; x += 7) {
-        for (let y = 3; y < 512; y += 7) {
-          ctx.beginPath();
-          ctx.arc(x + (y % 14 ? 2 : 0), y, 1.1, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
     } else {
-      ctx.fillStyle = lineTone;
-      for (let x = 0; x < 512; x += 4) {
-        ctx.fillRect(x, 0, 1, 512);
+      for (let x = 0; x < 512; x += 48) {
+        const fold = ctx.createLinearGradient(x, 0, x + 48, 0);
+        fold.addColorStop(0, 'rgba(0,0,0,0.032)');
+        fold.addColorStop(0.5, 'rgba(255,255,255,0.038)');
+        fold.addColorStop(1, 'rgba(0,0,0,0.032)');
+        ctx.fillStyle = fold;
+        ctx.fillRect(x, 0, 48, 512);
+      }
+
+      if (fabric.texturePattern === 'twill') {
+        ctx.strokeStyle = lineTone;
+        ctx.lineWidth = 1.6;
+        for (let i = -512; i < 1024; i += 6) {
+          ctx.beginPath();
+          ctx.moveTo(i, 0);
+          ctx.lineTo(i + 512, 512);
+          ctx.stroke();
+        }
+      } else if (fabric.texturePattern === 'linen') {
+        ctx.strokeStyle = lineTone;
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 512; i += 5) {
+          ctx.beginPath();
+          ctx.moveTo(0, i);
+          ctx.lineTo(512, i);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(i, 0);
+          ctx.lineTo(i, 512);
+          ctx.stroke();
+        }
+      } else if (fabric.texturePattern === 'satin') {
+        const sheen = ctx.createLinearGradient(0, 0, 512, 0);
+        sheen.addColorStop(0, 'rgba(255,255,255,0.02)');
+        sheen.addColorStop(0.5, 'rgba(255,255,255,0.18)');
+        sheen.addColorStop(1, 'rgba(0,0,0,0.06)');
+        ctx.fillStyle = sheen;
+        ctx.fillRect(0, 0, 512, 512);
+      } else if (fabric.texturePattern === 'fleece' || fabric.texturePattern === 'boucle') {
+        ctx.fillStyle = lineTone;
+        for (let x = 3; x < 512; x += 7) {
+          for (let y = 3; y < 512; y += 7) {
+            ctx.beginPath();
+            ctx.arc(x + (y % 14 ? 2 : 0), y, 1.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      } else {
+        ctx.fillStyle = lineTone;
+        for (let x = 0; x < 512; x += 4) {
+          ctx.fillRect(x, 0, 1, 512);
+        }
       }
     }
 
-    if (details.pattern === 'minimal_stripe') {
+    if (details.pattern === 'floral') {
+      // Lush editorial botanical floral fabric print (roses, blossoms, leaves & delicate stems)
+      const flowerPalettes = light
+        ? ['#E11D48', '#EC4899', '#7C3AED', '#F59E0B', '#FB7185']
+        : ['#FBCFE8', '#FFF1F2', '#FDE68A', '#DDD6FE', '#FDA4AF'];
+      const leafColor = light ? 'rgba(34, 96, 62, 0.72)' : 'rgba(110, 210, 155, 0.52)';
+      const stemColor = light ? 'rgba(28, 82, 52, 0.55)' : 'rgba(134, 239, 172, 0.42)';
+
+      const blossoms: Array<{ x: number; y: number; r: number; c: number; rot: number }> = [
+        { x: 64, y: 68, r: 24, c: 0, rot: 0.2 },
+        { x: 196, y: 52, r: 19, c: 1, rot: 0.9 },
+        { x: 336, y: 84, r: 26, c: 2, rot: 0.5 },
+        { x: 454, y: 64, r: 18, c: 3, rot: 1.4 },
+        { x: 122, y: 178, r: 27, c: 4, rot: 0.7 },
+        { x: 266, y: 168, r: 22, c: 0, rot: 1.1 },
+        { x: 416, y: 192, r: 25, c: 1, rot: 0.3 },
+        { x: 58, y: 294, r: 21, c: 2, rot: 1.6 },
+        { x: 188, y: 312, r: 26, c: 3, rot: 0.4 },
+        { x: 328, y: 292, r: 24, c: 4, rot: 1.2 },
+        { x: 462, y: 318, r: 20, c: 0, rot: 0.8 },
+        { x: 108, y: 428, r: 25, c: 1, rot: 0.6 },
+        { x: 248, y: 442, r: 22, c: 2, rot: 1.5 },
+        { x: 388, y: 424, r: 27, c: 0, rot: 0.1 },
+        { x: 486, y: 460, r: 17, c: 3, rot: 1.0 },
+      ];
+
+      for (const f of blossoms) {
+        // Curved botanical stem + twin leaves
+        ctx.strokeStyle = stemColor;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(f.x, f.y + f.r * 0.4);
+        ctx.quadraticCurveTo(f.x + 12, f.y + f.r * 1.4, f.x - 4, f.y + f.r * 2.1);
+        ctx.stroke();
+
+        ctx.fillStyle = leafColor;
+        for (const side of [-1, 1]) {
+          ctx.save();
+          ctx.translate(f.x + side * f.r * 0.85, f.y + f.r * 0.72);
+          ctx.rotate(side * 0.62);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, f.r * 0.56, f.r * 0.24, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Layered 5-petal blossom
+        const petalHex = flowerPalettes[f.c % flowerPalettes.length]!;
+        ctx.fillStyle = petalHex;
+        for (let p = 0; p < 5; p++) {
+          const a = f.rot + (p * Math.PI * 2) / 5;
+          ctx.save();
+          ctx.translate(f.x + Math.cos(a) * f.r * 0.55, f.y + Math.sin(a) * f.r * 0.55);
+          ctx.rotate(a);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, f.r * 0.52, f.r * 0.36, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        // Soft inner petal highlight + golden stamen center
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (details.pattern === 'rhinestones') {
+      // Sparkling crystal micro-glint scatter on albedo texture (paired with real 3D crystals!)
+      for (let i = 0; i < 95; i++) {
+        const sx = ((i * 73 + 29) % 484) + 14;
+        const sy = ((i * 137 + 41) % 484) + 14;
+        const sr = i % 3 === 0 ? 5.2 : 3.4;
+
+        // Soft crystal halo glow
+        const glow = ctx.createRadialGradient(sx, sy, 0.5, sx, sy, sr * 2.4);
+        glow.addColorStop(0, 'rgba(255,255,255,0.95)');
+        glow.addColorStop(0.4, 'rgba(224,242,254,0.55)');
+        glow.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp 4-point diamond star glint
+        ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(sx - sr * 1.9, sy);
+        ctx.lineTo(sx + sr * 1.9, sy);
+        ctx.moveTo(sx, sy - sr * 1.9);
+        ctx.lineTo(sx, sy + sr * 1.9);
+        ctx.stroke();
+
+        // Bright faceted crystal core
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (details.pattern === 'plaid') {
+      const bandA = light ? 'rgba(24,24,27,0.22)' : 'rgba(255,255,255,0.20)';
+      const bandB = 'rgba(124,58,237,0.26)';
+      for (let i = 0; i < 512; i += 64) {
+        ctx.fillStyle = bandA;
+        ctx.fillRect(i, 0, 14, 512);
+        ctx.fillRect(0, i, 512, 14);
+        ctx.fillStyle = bandB;
+        ctx.fillRect(i + 28, 0, 4, 512);
+        ctx.fillRect(0, i + 28, 512, 4);
+      }
+    } else if (details.pattern === 'polka_dot') {
+      ctx.fillStyle = light ? 'rgba(20,20,24,0.72)' : 'rgba(250,248,244,0.82)';
+      for (let y = 24; y < 512; y += 56) {
+        const offset = Math.floor(y / 56) % 2 === 0 ? 0 : 28;
+        for (let x = 24 + offset; x < 512; x += 56) {
+          ctx.beginPath();
+          ctx.arc(x, y, 9.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (details.pattern === 'leopard') {
+      for (let i = 0; i < 42; i++) {
+        const lx = ((i * 89 + 22) % 472) + 20;
+        const ly = ((i * 131 + 35) % 472) + 20;
+        const rx = 14 + (i % 5) * 3;
+        const ry = 10 + (i % 4) * 2.5;
+        ctx.fillStyle = 'rgba(161, 98, 7, 0.55)';
+        ctx.beginPath();
+        ctx.ellipse(lx, ly, rx * 0.72, ry * 0.72, (i % 6) * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(24, 20, 16, 0.78)';
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.ellipse(lx, ly, rx, ry, (i % 6) * 0.5, 0.3, Math.PI * 1.65);
+        ctx.stroke();
+      }
+    } else if (details.pattern === 'minimal_stripe') {
       ctx.fillStyle = light ? 'rgba(12,12,15,0.28)' : 'rgba(255,255,255,0.28)';
       ctx.fillRect(0, 220, 512, 8);
       ctx.fillStyle = '#7C3AED';
@@ -161,10 +332,10 @@ export function buildFabricPbrMaps(
     bCtx.fillStyle = '#808080';
     bCtx.fillRect(0, 0, 256, 256);
 
-    if (fabric.texturePattern === 'twill') {
-      bCtx.strokeStyle = '#b8b8b8';
-      bCtx.lineWidth = 2;
-      for (let i = -256; i < 512; i += 5) {
+    if (isDenimLook || fabric.texturePattern === 'twill') {
+      bCtx.strokeStyle = isDenimLook ? '#cccccc' : '#b8b8b8';
+      bCtx.lineWidth = isDenimLook ? 2.4 : 2;
+      for (let i = -256; i < 512; i += 4) {
         bCtx.beginPath();
         bCtx.moveTo(i, 0);
         bCtx.lineTo(i + 256, 256);
@@ -193,21 +364,90 @@ export function buildFabricPbrMaps(
         bCtx.stroke();
       }
     }
+
+    if (details.pattern === 'rhinestones') {
+      bCtx.fillStyle = '#ffffff';
+      for (let i = 0; i < 95; i++) {
+        const sx = (((i * 73 + 29) % 484) + 14) * 0.5;
+        const sy = (((i * 137 + 41) % 484) + 14) * 0.5;
+        bCtx.beginPath();
+        bCtx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+    }
   }
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.ClampToEdgeWrapping;
+  map.wrapT = details.pattern === 'floral' || details.pattern === 'plaid' || details.pattern === 'polka_dot' || details.pattern === 'leopard' || details.pattern === 'rhinestones'
+    ? THREE.RepeatWrapping
+    : THREE.ClampToEdgeWrapping;
+  if (details.pattern === 'floral' || details.pattern === 'polka_dot' || details.pattern === 'leopard') {
+    map.repeat.set(2, 2);
+  }
   map.needsUpdate = true;
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(5, 5);
+  bumpMap.repeat.set(isDenimLook ? 7 : 5, isDenimLook ? 7 : 5);
   bumpMap.needsUpdate = true;
 
   return { map, bumpMap };
+}
+
+/**
+ * Scatters real 3D faceted rhinestone crystals (InstancedMesh) flush across any garment mesh surface.
+ */
+function addRhinestoneScatter(targetGroup: THREE.Group, sourceMesh: THREE.Mesh, maxCount = 150) {
+  const posAttr = sourceMesh.geometry.getAttribute('position');
+  const normAttr = sourceMesh.geometry.getAttribute('normal');
+  if (!posAttr || !normAttr || posAttr.count < 12) return;
+
+  const totalVerts = posAttr.count;
+  const stride = Math.max(7, Math.floor(totalVerts / maxCount));
+  const indices: number[] = [];
+  for (let i = 11; i < totalVerts && indices.length < maxCount; i += stride) {
+    indices.push(i);
+  }
+  if (indices.length === 0) return;
+
+  const gemGeom = new THREE.OctahedronGeometry(0.0048, 0);
+  gemGeom.scale(1.0, 1.0, 0.52);
+  const gemMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    metalness: 0.78,
+    roughness: 0.04,
+    clearcoat: 1.0,
+    reflectivity: 1.0,
+    emissive: 0xe0f2fe,
+    emissiveIntensity: 0.28,
+  });
+
+  const inst = new THREE.InstancedMesh(gemGeom, gemMat, indices.length);
+  const dummy = new THREE.Object3D();
+  const zAxis = new THREE.Vector3(0, 0, 1);
+  const normal = new THREE.Vector3();
+
+  for (let k = 0; k < indices.length; k++) {
+    const vi = indices[k]!;
+    const px = posAttr.getX(vi);
+    const py = posAttr.getY(vi);
+    const pz = posAttr.getZ(vi);
+    normal.set(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi));
+    if (normal.lengthSq() < 0.0001) normal.set(0, 0, 1);
+    normal.normalize();
+
+    dummy.position.set(px, py, pz).addScaledVector(normal, 0.0028);
+    dummy.quaternion.setFromUnitVectors(zAxis, normal);
+    const s = 0.78 + ((k * 37) % 10) * 0.055;
+    dummy.scale.setScalar(s);
+    dummy.updateMatrix();
+    inst.setMatrixAt(k, dummy.matrix);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  targetGroup.add(inst);
 }
 
 /**
@@ -815,20 +1055,21 @@ export function buildShrinkwrappedGarment(
   const group = new THREE.Group();
   const clothSims: VerletClothSimulation[] = [];
   const physicsProfile = getClothPhysicsProfile(fabric.materialType, fabric.texturePattern, fabric.weightGsm);
-  const { map, bumpMap } = buildFabricPbrMaps(fabric, details);
+  const { map, bumpMap } = buildFabricPbrMaps(fabric, details, garmentType);
 
   const isSatin = fabric.texturePattern === 'satin';
   const isFleece = fabric.texturePattern === 'fleece' || fabric.texturePattern === 'boucle';
+  const isDenim = fabric.materialType === 'Деним' || garmentType === 'jeans';
 
   const fabricMat = new THREE.MeshPhysicalMaterial({
     map,
     bumpMap,
-    bumpScale: isSatin ? 0.0012 : isFleece ? 0.0052 : 0.0030,
-    roughness: isSatin ? 0.30 : isFleece ? 0.90 : 0.76,
+    bumpScale: isDenim ? 0.0048 : isSatin ? 0.0012 : isFleece ? 0.0052 : 0.0030,
+    roughness: isDenim ? 0.86 : isSatin ? 0.30 : isFleece ? 0.90 : 0.76,
     metalness: isSatin ? 0.08 : 0.0,
-    sheen: isSatin ? 0.35 : 0.62,
-    sheenRoughness: isSatin ? 0.40 : 0.72,
-    sheenColor: new THREE.Color(fabric.hex).lerp(new THREE.Color(0xffffff), 0.35),
+    sheen: isDenim ? 0.24 : isSatin ? 0.35 : 0.62,
+    sheenRoughness: isDenim ? 0.85 : isSatin ? 0.40 : 0.72,
+    sheenColor: new THREE.Color(fabric.hex).lerp(new THREE.Color(0xffffff), isDenim ? 0.18 : 0.35),
     side: THREE.DoubleSide,
   });
 
@@ -1286,6 +1527,7 @@ export function buildShrinkwrappedGarment(
         segs: 64,
       });
       group.add(mesh);
+      if (details.pattern === 'rhinestones') addRhinestoneScatter(group, mesh, 140);
       group.add(buildTrimBand(sampleR, waistTopY + 0.004, 0, 0.036, 0.003, 56, trimMat));
     } else {
       // TRUE REAL-WORLD TAILORED TROUSERS & JEANS:
@@ -1293,11 +1535,11 @@ export function buildShrinkwrappedGarment(
       // joined cleanly along the center front fly & center back seat seam (x = 0) above the crotch —
       // ZERO separate pelvis box, ZERO horizontal shelf, ZERO saddlebag double-bump, ZERO rear glute undercut!
       const isJeans = garmentType === 'jeans';
-      const ease = (isJeans ? 0.012 : 0.015) + fitAdd;
+      const ease = (isJeans ? 0.015 : 0.015) + fitAdd;
       const crotchY = env.hipsY - 0.125;
       const baseLegEndT = details.length === 'cropped' ? 0.72 : 0.98;
       const legEndT = THREE.MathUtils.clamp(baseLegEndT + lengthAdjustM * 1.4, 0.24, 0.99);
-      const straightness = isJeans ? 0.20 : 0.36;
+      const straightness = isJeans ? (details.fit === 'slim' ? 0.24 : 0.44) : 0.36;
 
       const waistSampleR = (y: number, theta: number) => sampleTorsoBodyR(env, y, theta) + ease;
 
@@ -1489,7 +1731,9 @@ export function buildShrinkwrappedGarment(
         geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
         geom.setIndex(indices);
         geom.computeVertexNormals();
-        group.add(new THREE.Mesh(geom, fabricMat));
+        const legMesh = new THREE.Mesh(geom, fabricMat);
+        group.add(legMesh);
+        if (details.pattern === 'rhinestones') addRhinestoneScatter(group, legMesh, 95);
       }
 
       // Watertight center front fly + crotch under-arch + center back seat bridge
@@ -1567,7 +1811,246 @@ export function buildShrinkwrappedGarment(
       }
 
       // Crisp tailored waistband sitting cleanly at waistTopY
-      group.add(buildTrimBand(waistSampleR, waistTopY + 0.005, 0, 0.036, 0.003, 56, trimMat));
+      group.add(buildTrimBand(waistSampleR, waistTopY + 0.005, 0, isJeans ? 0.044 : 0.036, isJeans ? 0.0045 : 0.003, 56, trimMat));
+
+      // ===== AUTHENTIC 5-POCKET DENIM JEANS ARCHITECTURE =====
+      // Belt loops, ochre contrast topstitching, brass shank button, J-stitch fly, curved scoop front pockets,
+      // coin pocket, copper rivets, back V-yoke, twin 5-pointed back patch pockets & cuffed hem stitching!
+      if (isJeans) {
+        const stitchMat = new THREE.MeshStandardMaterial({
+          color: 0xd99b43, // Classic golden-ochre denim topstitch thread
+          roughness: 0.65,
+          metalness: 0.05,
+        });
+        const brassMat = new THREE.MeshStandardMaterial({
+          color: 0xc89b3c,
+          metalness: 0.85,
+          roughness: 0.24,
+        });
+        const copperMat = new THREE.MeshStandardMaterial({
+          color: 0xb87333,
+          metalness: 0.85,
+          roughness: 0.25,
+        });
+        const denimPatchMat = new THREE.MeshPhysicalMaterial({
+          map,
+          bumpMap,
+          bumpScale: 0.0052,
+          roughness: 0.88,
+          sheen: 0.2,
+          color: new THREE.Color(0xf2f2f2),
+          side: THREE.DoubleSide,
+        });
+
+        const addSurfaceStitchCurve = (pts: THREE.Vector3[], radius = 0.0018) => {
+          if (pts.length < 2) return;
+          const curve = new THREE.CatmullRomCurve3(pts);
+          group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(10, pts.length * 3), radius, 6, false), stitchMat));
+        };
+
+        const surfPt = (y: number, theta: number, lift = 0.0038) => {
+          const r = waistSampleR(y, theta) + lift;
+          return new THREE.Vector3(Math.sin(theta) * r, y, Math.cos(theta) * r);
+        };
+
+        // 1. Double golden topstitch rings along waistband top & bottom
+        for (const dy of [-0.002, -0.033]) {
+          const ringPts: THREE.Vector3[] = [];
+          for (let s = 0; s <= 48; s++) {
+            const th = (s / 48) * Math.PI * 2;
+            ringPts.push(surfPt(waistTopY + dy, th, 0.0058));
+          }
+          addSurfaceStitchCurve(ringPts, 0.0016);
+        }
+
+        // 2. Five sculpted denim belt loops (шлёвки) around waistband
+        const loopAngles = [-0.52, 0.52, -Math.PI * 0.52, Math.PI * 0.52, Math.PI];
+        for (const th of loopAngles) {
+          const midY = waistTopY - 0.017;
+          const r = waistSampleR(midY, th) + 0.0072;
+          const loopMesh = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.048, 0.0065), trimMat);
+          loopMesh.position.set(Math.sin(th) * r, midY, Math.cos(th) * r);
+          loopMesh.rotation.y = th;
+          group.add(loopMesh);
+        }
+
+        // 3. Center-front brass jeans shank button + curved J-stitch fly placket
+        {
+          const btnY = waistTopY - 0.017;
+          const btnR = waistSampleR(btnY, 0) + 0.0085;
+          const shankBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.011, 0.0055, 18), brassMat);
+          shankBtn.rotation.x = Math.PI / 2;
+          shankBtn.position.set(0, btnY, btnR);
+          group.add(shankBtn);
+
+          // Center fly overlap seam
+          const flyTopY = waistTopY - 0.036;
+          const flyBotY = crotchY + 0.025;
+          const flyLine: THREE.Vector3[] = [];
+          const jStitch: THREE.Vector3[] = [];
+          for (let k = 0; k <= 10; k++) {
+            const f = k / 10;
+            const y = THREE.MathUtils.lerp(flyTopY, flyBotY, f);
+            flyLine.push(surfPt(y, 0.0, 0.0042));
+            // Classic curved J-stitch flanking the front fly
+            const jTheta = f < 0.78 ? 0.14 : THREE.MathUtils.lerp(0.14, 0.0, (f - 0.78) / 0.22);
+            jStitch.push(surfPt(y, jTheta, 0.0044));
+          }
+          addSurfaceStitchCurve(flyLine, 0.0017);
+          addSurfaceStitchCurve(jStitch, 0.0018);
+        }
+
+        // 4. Curved front scoop pockets + right coin pocket + 4 metallic copper rivets
+        for (const side of [-1, 1] as const) {
+          const scoopPts: THREE.Vector3[] = [];
+          for (let k = 0; k <= 10; k++) {
+            const f = k / 10;
+            const th = side * THREE.MathUtils.lerp(0.46, 1.32, f);
+            const y = THREE.MathUtils.lerp(waistTopY - 0.038, waistTopY - 0.128, Math.pow(f, 0.72));
+            scoopPts.push(surfPt(y, th, 0.0042));
+          }
+          addSurfaceStitchCurve(scoopPts, 0.0021);
+
+          // Twin copper rivets at pocket stress corners
+          for (const [thR, yR] of [
+            [side * 0.48, waistTopY - 0.044],
+            [side * 1.28, waistTopY - 0.124],
+          ] as const) {
+            const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0046, 0.0038, 12), copperMat);
+            const p = surfPt(yR, thR, 0.0055);
+            rivet.position.copy(p);
+            rivet.quaternion.setFromUnitVectors(
+              new THREE.Vector3(0, 1, 0),
+              new THREE.Vector3(Math.sin(thR), 0, Math.cos(thR)).normalize(),
+            );
+            group.add(rivet);
+          }
+        }
+        // Right mini watch / coin pocket
+        {
+          const coinTop: THREE.Vector3[] = [];
+          const coinSide: THREE.Vector3[] = [];
+          for (let k = 0; k <= 6; k++) {
+            const f = k / 6;
+            coinTop.push(surfPt(waistTopY - 0.058, THREE.MathUtils.lerp(0.68, 1.06, f), 0.0045));
+            coinSide.push(surfPt(THREE.MathUtils.lerp(waistTopY - 0.058, waistTopY - 0.098, f), 0.68, 0.0045));
+          }
+          addSurfaceStitchCurve(coinTop, 0.0017);
+          addSurfaceStitchCurve(coinSide, 0.0017);
+        }
+
+        // 5. Back V-yoke seam + Twin 5-pointed sculpted denim back patch pockets with arcuate stitch
+        {
+          const yokePts: THREE.Vector3[] = [];
+          for (let k = 0; k <= 14; k++) {
+            const f = k / 14;
+            const sNorm = f * 2 - 1; // -1 .. +1
+            const th = Math.PI - sNorm * 1.32;
+            const yDip = waistTopY - 0.068 - (1 - Math.abs(sNorm)) * 0.032;
+            yokePts.push(surfPt(yDip, th, 0.0042));
+          }
+          addSurfaceStitchCurve(yokePts, 0.0020);
+
+          for (const side of [-1, 1] as const) {
+            const pTopY = waistTopY - 0.096;
+            const pMidY = waistTopY - 0.215;
+            const pTipY = waistTopY - 0.242;
+            const thIn = Math.PI - side * 0.14;
+            const thMid = Math.PI - side * 0.56;
+            const thOut = Math.PI - side * 0.98;
+
+            // Curved flush denim back pocket surface mesh (4x4 grid conformed to rear hip radius!)
+            const pPos: number[] = [];
+            const pUv: number[] = [];
+            const pIdx: number[] = [];
+            const pRows = 5;
+            const pCols = 5;
+            for (let r = 0; r <= pRows; r++) {
+              const vf = r / pRows;
+              for (let c = 0; c <= pCols; c++) {
+                const cf = c / pCols;
+                const th = THREE.MathUtils.lerp(thIn, thOut, cf);
+                const centerV = 1 - Math.abs(cf * 2 - 1); // 1 at pocket center, 0 at left/right edge
+                const bottomY = THREE.MathUtils.lerp(pMidY, pTipY, centerV);
+                const y = THREE.MathUtils.lerp(pTopY, bottomY, vf);
+                const pt = surfPt(y, th, 0.0046);
+                pPos.push(pt.x, pt.y, pt.z);
+                pUv.push(cf, vf);
+              }
+            }
+            const ps = pCols + 1;
+            for (let r = 0; r < pRows; r++) {
+              for (let c = 0; c < pCols; c++) {
+                const a = r * ps + c;
+                const b = a + 1;
+                const d = (r + 1) * ps + c;
+                if (side > 0) pIdx.push(a, b, d, b, d + 1, d);
+                else pIdx.push(a, d, b, b, d, d + 1);
+              }
+            }
+            const pGeom = new THREE.BufferGeometry();
+            pGeom.setAttribute('position', new THREE.Float32BufferAttribute(pPos, 3));
+            pGeom.setAttribute('uv', new THREE.Float32BufferAttribute(pUv, 2));
+            pGeom.setIndex(pIdx);
+            pGeom.computeVertexNormals();
+            group.add(new THREE.Mesh(pGeom, denimPatchMat));
+
+            // Golden-ochre 5-sided border stitching around each back pocket + V-arcuate stitch
+            const border = [
+              surfPt(pTopY, thIn, 0.0062),
+              surfPt(pTopY, thMid, 0.0062),
+              surfPt(pTopY, thOut, 0.0062),
+              surfPt(pMidY, thOut, 0.0062),
+              surfPt(pTipY, thMid, 0.0062),
+              surfPt(pMidY, thIn, 0.0062),
+              surfPt(pTopY, thIn, 0.0062),
+            ];
+            addSurfaceStitchCurve(border, 0.0018);
+
+            const arcuate = [
+              surfPt(pTopY - 0.044, thIn, 0.0062),
+              surfPt(pTopY - 0.068, thMid, 0.0062),
+              surfPt(pTopY - 0.044, thOut, 0.0062),
+            ];
+            addSurfaceStitchCurve(arcuate, 0.0017);
+          }
+        }
+
+        // 6. Outer leg contrast topstitching + crisp cuffed denim ankle hem bands
+        for (const { limb, side } of legList) {
+          const outseamPts: THREE.Vector3[] = [];
+          const outPhi = side > 0 ? 0 : Math.PI;
+          for (let k = 0; k <= 14; k++) {
+            const t = THREE.MathUtils.lerp(0.06, legEndT, k / 14);
+            const fr = sampleLimbCenterline(limb.start, limb.mid, limb.end, t);
+            const r = sampleLimbBodyR(limb, THREE.MathUtils.clamp(t, 0, 1), outPhi) + ease + 0.0075;
+            outseamPts.push(
+              new THREE.Vector3(
+                fr.center.x + (fr.uAxis.x * Math.cos(outPhi) + fr.vAxis.x * Math.sin(outPhi)) * r,
+                fr.center.y + (fr.uAxis.y * Math.cos(outPhi) + fr.vAxis.y * Math.sin(outPhi)) * r,
+                fr.center.z + (fr.uAxis.z * Math.cos(outPhi) + fr.vAxis.z * Math.sin(outPhi)) * r,
+              ),
+            );
+          }
+          addSurfaceStitchCurve(outseamPts, 0.0017);
+
+          // Structured turned-up denim ankle hem stitch ring
+          const hemFrame = sampleLimbCenterline(limb.start, limb.mid, limb.end, legEndT);
+          const hemPts: THREE.Vector3[] = [];
+          for (let s = 0; s <= 24; s++) {
+            const phi = (s / 24) * Math.PI * 2 - Math.PI;
+            const r = sampleLimbBodyR(limb, THREE.MathUtils.clamp(legEndT, 0, 1), phi) + ease + 0.009;
+            hemPts.push(
+              new THREE.Vector3(
+                hemFrame.center.x + (hemFrame.uAxis.x * Math.cos(phi) + hemFrame.vAxis.x * Math.sin(phi)) * r,
+                hemFrame.center.y + 0.016,
+                hemFrame.center.z + (hemFrame.uAxis.z * Math.cos(phi) + hemFrame.vAxis.z * Math.sin(phi)) * r,
+              ),
+            );
+          }
+          addSurfaceStitchCurve(hemPts, 0.0019);
+        }
+      }
 
       if (details.pockets === 'cargo') {
         for (const leg of [env.leftLeg, env.rightLeg]) {
@@ -1653,6 +2136,7 @@ export function buildShrinkwrappedGarment(
     segs: 64,
   });
   group.add(torsoMesh);
+  if (details.pattern === 'rhinestones') addRhinestoneScatter(group, torsoMesh, 170);
 
   // Crisp stitched hem / ribbed waistband finish
   if (isHoodie || isJacket) {

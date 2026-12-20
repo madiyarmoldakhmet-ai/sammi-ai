@@ -17,7 +17,17 @@ const SLEEVES = ['short', 'long', 'dropped', 'sleeveless', 'raglan'] as const;
 const CUFFS = ['none', 'ribbed', 'buttoned', 'raw'] as const;
 const LENGTHS = ['cropped', 'regular', 'elongated', 'midi', 'maxi'] as const;
 const FITS = ['slim', 'regular', 'relaxed', 'oversized'] as const;
-const PATTERNS = ['solid', 'minimal_stripe', 'geometric', 'monogram'] as const;
+const PATTERNS = [
+  'solid',
+  'minimal_stripe',
+  'geometric',
+  'monogram',
+  'rhinestones',
+  'floral',
+  'plaid',
+  'polka_dot',
+  'leopard',
+] as const;
 
 function safeEnum<T extends readonly [string, ...string[]]>(values: T) {
   return z.unknown().transform((v): T[number] | undefined => {
@@ -157,7 +167,8 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - lengthAdjustCm: число от -20 до +20 (точная корректировка длины в см; отрицательное значение делает изделие заметно короче — если пользователь пишет «короче», «ещё короче», «мини», «короткая юбка/платье/топ», обязательно ставь length: "cropped" и при запросе «ещё короче / очень короткая / ультра-мини» добавляй отрицательный lengthAdjustCm от -6 до -14)
   - fit: "slim" | "regular" | "relaxed" | "oversized"
   - printText: string (до 24 символов, только если пользователь явно просит надпись)
-  - pattern: "solid" | "minimal_stripe" | "geometric" | "monogram"
+  - pattern: "solid" | "rhinestones" | "floral" | "plaid" | "polka_dot" | "leopard" | "minimal_stripe" | "geometric" | "monogram"
+    (ВАЖНО: если просят вещь со стразами / кристаллами / блестками / пайетками — обязательно ставь pattern: "rhinestones"; если просят ткань в цветы / цветочный принт / с цветами / ткань цветов — обязательно ставь pattern: "floral"; клетку — "plaid"; горошек — "polka_dot"; леопард — "leopard". Если просят джинсы и не указали другой цвет/материал — ставь garmentType: "jeans", materialType: "Деним", colorFamily: "blue" или "sky" для светлых/голубых джинсов.)
 
 Верни JSON формата:
 {

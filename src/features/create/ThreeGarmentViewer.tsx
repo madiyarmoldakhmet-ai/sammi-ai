@@ -608,6 +608,25 @@ export function ThreeGarmentViewer({
               />
               {fabric.name}
             </span>
+            {details.pattern !== 'solid' ? (
+              <span className="border border-brand-500/40 bg-brand-50 px-2 py-1 text-[11px] font-semibold text-brand-700">
+                {details.pattern === 'rhinestones'
+                  ? '✨ Стразы 3D'
+                  : details.pattern === 'floral'
+                    ? '🌸 В цветы'
+                    : details.pattern === 'plaid'
+                      ? 'Клетка'
+                      : details.pattern === 'polka_dot'
+                        ? 'Горошек'
+                        : details.pattern === 'leopard'
+                          ? 'Леопард'
+                          : details.pattern === 'minimal_stripe'
+                            ? 'Полоска'
+                            : details.pattern === 'geometric'
+                              ? 'Геометрия'
+                              : 'Монограмма'}
+              </span>
+            ) : null}
             <span className="hidden border border-gray-200 bg-milk px-2.5 py-1 text-[11px] text-gray-600 sm:inline">
               {BODY_TYPE_LABELS[bodyType]} · {heightCm} см · {weightKg} кг
               {bodyEnvelope && effectiveMode === '3d' ? ' · Verlet 3D' : ''}

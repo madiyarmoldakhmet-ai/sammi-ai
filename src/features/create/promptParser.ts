@@ -147,6 +147,18 @@ export function interpretDesignPrompt(
   else if (/(хлоп|футер|трикотаж|cotton|fleece)/i.test(q)) materialType = 'Хлопок';
   if (materialType) notes.push(`Рекомендуемый материал: ${materialType}`);
 
+  // If the user asked for jeans without specifying another fabric/color, default to real blue denim
+  if (garmentType === 'jeans') {
+    if (!materialType) {
+      materialType = 'Деним';
+      notes.push('Материал: плотный 5-карманный деним');
+    }
+    if (!colorFamily) {
+      colorFamily = 'blue';
+      notes.push('Оттенок денима: глубокий индиго');
+    }
+  }
+
   // Fit
   if (/(оверсайз|oversize|объ[её]мн|широк)/i.test(q)) {
     patch.fit = 'oversized';
@@ -222,7 +234,22 @@ export function interpretDesignPrompt(
     else patch.collar = 'classic';
     notes.push('Воротник: архитектурная линия горловины');
   }
-  if (/(полоск|stripe)/i.test(q)) {
+  if (/(страз|кристалл|пайетк|бл[её]стк|сияющ|rhinestone|crystal|sequin|glitter|sparkl)/i.test(q)) {
+    patch.pattern = 'rhinestones';
+    notes.push('Декор поверхности: 3D-стразы и кристаллы по изделию');
+  } else if (/(цветоч|в\s+цвет|с\s+цвет|ткань\s+цвет|цветы|цветов|розами|флорал|floral|flower|botanical)/i.test(q)) {
+    patch.pattern = 'floral';
+    notes.push('Принт ткани: цветочный (ботанический узор)');
+  } else if (/(клетк|клетчат|тартан|шотландк|plaid|tartan|checkered)/i.test(q)) {
+    patch.pattern = 'plaid';
+    notes.push('Принт ткани: клетка / тартан');
+  } else if (/(горош|горох|polka|dots)/i.test(q)) {
+    patch.pattern = 'polka_dot';
+    notes.push('Принт ткани: горошек');
+  } else if (/(леопард|анималист|leopard|cheetah|animal)/i.test(q)) {
+    patch.pattern = 'leopard';
+    notes.push('Принт ткани: леопард');
+  } else if (/(полоск|stripe)/i.test(q)) {
     patch.pattern = 'minimal_stripe';
     notes.push('Узор: минималистичная полоска');
   } else if (/(геометр|узор|орнамент|geometric)/i.test(q)) {

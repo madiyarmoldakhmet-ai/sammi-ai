@@ -196,7 +196,16 @@ export interface CreateGarmentDetails {
   lengthAdjustCm?: number; // Fine continuous adjustment in cm (-20 .. +20)
   fit: 'slim' | 'regular' | 'relaxed' | 'oversized';
   printText: string;
-  pattern: 'solid' | 'minimal_stripe' | 'geometric' | 'monogram';
+  pattern:
+    | 'solid'
+    | 'minimal_stripe'
+    | 'geometric'
+    | 'monogram'
+    | 'rhinestones'
+    | 'floral'
+    | 'plaid'
+    | 'polka_dot'
+    | 'leopard';
 }
 
 export interface CustomDesignProject {

@@ -408,6 +408,15 @@ export function CreateWizardPage() {
     setGarmentType(next);
     setDetails(nextDetails);
     setDraftDetail(null);
+    if (next === 'jeans' && selectedFabric.materialType !== 'Деним') {
+      const denimFabric =
+        fabrics.find((f) => f.active && f.materialType === 'Деним' && f.colorFamily === 'blue') ??
+        fabrics.find((f) => f.active && f.materialType === 'Деним');
+      if (denimFabric) {
+        setFabricId(denimFabric.id);
+        setSelectedColorFamily(denimFabric.colorFamily);
+      }
+    }
     pushHistory(next, nextDetails, placedDetails);
     const label = CREATE_GARMENT_OPTIONS.find((g) => g.id === next)?.label ?? 'Изделие';
     setProjectTitle(`Мой дизайн: ${label}`);
@@ -531,14 +540,30 @@ export function CreateWizardPage() {
         } else if (/(длиннее|подлиннее)/i.test(text) && patchWithLength.lengthAdjustCm === undefined && patchWithLength.length === details.length) {
           patchWithLength.lengthAdjustCm = Math.min(20, (details.lengthAdjustCm ?? 0) + 6);
         }
+        // Ensure requested rhinestones / floral / prints ALWAYS apply even if Gemini omitted pattern
+        if (!patchWithLength.pattern) {
+          if (/(страз|кристалл|пайетк|бл[её]стк|rhinestone|crystal|sequin|glitter)/i.test(text)) {
+            patchWithLength.pattern = 'rhinestones';
+          } else if (/(цветоч|в\s+цвет|с\s+цвет|ткань\s+цвет|цветы|цветов|розами|флорал|floral|flower)/i.test(text)) {
+            patchWithLength.pattern = 'floral';
+          } else if (/(клетк|клетчат|тартан|plaid|tartan)/i.test(text)) {
+            patchWithLength.pattern = 'plaid';
+          } else if (/(горош|polka)/i.test(text)) {
+            patchWithLength.pattern = 'polka_dot';
+          } else if (/(леопард|leopard)/i.test(text)) {
+            patchWithLength.pattern = 'leopard';
+          }
+        }
         if (res.garmentType && res.garmentType !== garmentType) {
           setGarmentType(res.garmentType);
           setDetails({ ...DEFAULT_GARMENT_DETAILS[res.garmentType], ...patchWithLength });
         } else {
           setDetails((prev) => ({ ...prev, ...patchWithLength }));
         }
-        if (res.colorFamily) setSelectedColorFamily(res.colorFamily);
-        const matchedFabric = pickMatchingFabric(fabrics, res.colorFamily, res.materialType);
+        const effectiveColor = res.colorFamily ?? (nextGarment === 'jeans' && selectedFabric.materialType !== 'Деним' ? 'blue' : undefined);
+        const effectiveMaterial = res.materialType ?? (nextGarment === 'jeans' && selectedFabric.materialType !== 'Деним' ? 'Деним' : undefined);
+        if (effectiveColor) setSelectedColorFamily(effectiveColor);
+        const matchedFabric = pickMatchingFabric(fabrics, effectiveColor, effectiveMaterial);
         if (matchedFabric) setFabricId(matchedFabric.id);
         if (res.suggestedTitle) setProjectTitle(res.suggestedTitle);
         else {
@@ -1287,6 +1312,24 @@ export function CreateWizardPage() {
                       <option value="front_full">Полная спереди</option>
                       <option value="half_zip">Половинная</option>
                       <option value="hidden_side">Потайная боковая</option>
+                    </select>
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="font-semibold">Узор / декор ткани</span>
+                    <select
+                      value={details.pattern}
+                      onChange={(e) => handleUpdateDetails({ pattern: e.target.value as CreateGarmentDetails['pattern'] })}
+                      className="w-full border border-gray-200 bg-milk px-2 py-1.5"
+                    >
+                      <option value="solid">Однотонный</option>
+                      <option value="rhinestones">✨ Со стразами (3D)</option>
+                      <option value="floral">🌸 Ткань в цветы</option>
+                      <option value="plaid">Клетка / тартан</option>
+                      <option value="polka_dot">Горошек</option>
+                      <option value="leopard">Леопард</option>
+                      <option value="minimal_stripe">Полоска</option>
+                      <option value="geometric">Геометрия</option>
+                      <option value="monogram">Монограмма SAMMI</option>
                     </select>
                   </label>
                   <label className="space-y-0.5">

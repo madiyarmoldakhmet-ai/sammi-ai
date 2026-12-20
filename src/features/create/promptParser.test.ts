@@ -50,4 +50,19 @@ describe('interpretDesignPrompt', () => {
     expect(ultra.detailsPatch.length).toBe('cropped');
     expect(ultra.detailsPatch.lengthAdjustCm).toBe(-14);
   });
+
+  it('detects rhinestones, floral fabric print, and defaults jeans to blue denim', () => {
+    const rhine = interpretDesignPrompt('черное платье со стразами', 'coat');
+    expect(rhine.garmentType).toBe('dress');
+    expect(rhine.detailsPatch.pattern).toBe('rhinestones');
+
+    const floral = interpretDesignPrompt('юбка ткань цветов', 'coat');
+    expect(floral.garmentType).toBe('skirt');
+    expect(floral.detailsPatch.pattern).toBe('floral');
+
+    const jeans = interpretDesignPrompt('сделай джинсы', 'coat');
+    expect(jeans.garmentType).toBe('jeans');
+    expect(jeans.materialType).toBe('Деним');
+    expect(jeans.colorFamily).toBe('blue');
+  });
 });

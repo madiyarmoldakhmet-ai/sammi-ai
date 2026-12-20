@@ -48,7 +48,7 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - lengthAdjustCm: число от -20 до +20 (точная корректировка длины в см; отрицательное значение делает изделие заметно короче — если пользователь пишет «короче», «ещё короче», «мини», «короткая юбка/платье/топ», ставь length: "cropped" и при запросе «ещё короче / ультра-мини» добавляй отрицательный lengthAdjustCm от -6 до -14)
   - fit: "slim" | "regular" | "relaxed" | "oversized"
   - printText: string (до 24 символов, только если пользователь явно просит надпись)
-  - pattern: "solid" | "minimal_stripe" | "geometric" | "monogram"
+  - pattern: "solid" | "rhinestones" | "floral" | "plaid" | "polka_dot" | "leopard" | "minimal_stripe" | "geometric" | "monogram" (стразы/кристаллы -> "rhinestones", ткань в цветы/цветочный принт -> "floral", клетка -> "plaid", горошек -> "polka_dot", леопард -> "leopard"; джинсы без другого цвета -> materialType: "Деним", colorFamily: "blue")
 
 Верни JSON формата:
 {
