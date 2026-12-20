@@ -76,10 +76,40 @@ const BODY_EN: Record<RenderRequest['bodyType'], string> = {
   neutral: 'androgynous fashion editorial model',
 };
 
+function describeColorEn(hex: string, shadeRu: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length === 6) {
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 510;
+    const s = max === min ? 0 : (max - min) / (l > 0.5 ? 510 - max - min : max + min);
+    if (l < 0.16) return 'jet black';
+    if (l > 0.88 && s < 0.25) return 'crisp milky off-white';
+    if (s < 0.14) return l > 0.55 ? 'light dove gray' : 'charcoal gray';
+    let h = 0;
+    if (max === r) h = ((g - b) / (max - min)) * 60 + (g < b ? 360 : 0);
+    else if (max === g) h = ((b - r) / (max - min)) * 60 + 120;
+    else h = ((r - g) / (max - min)) * 60 + 240;
+    if (h >= 255 && h <= 305) return l < 0.35 ? 'deep plum purple' : 'rich royal violet purple';
+    if (h > 305 && h <= 345) return l > 0.65 ? 'soft blush pink' : 'vibrant magenta pink';
+    if (h > 345 || h < 14) return l < 0.32 ? 'deep wine burgundy' : 'rich crimson red';
+    if (h >= 14 && h < 38) return l < 0.35 ? 'rich espresso chocolate brown' : s < 0.45 ? 'warm camel beige' : 'terracotta rust orange';
+    if (h >= 38 && h < 66) return l > 0.65 ? 'warm sandy cream beige' : 'mustard ochre yellow';
+    if (h >= 66 && h < 165) return l > 0.62 ? 'soft sage mint green' : 'deep emerald green';
+    if (h >= 165 && h < 210) return 'soft sky blue';
+    if (h >= 210 && h < 255) return l < 0.28 ? 'deep midnight navy indigo blue' : 'classic denim blue';
+  }
+  return shadeRu;
+}
+
 export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const garment = GARMENT_EN[req.garmentType];
   const body = BODY_EN[req.bodyType];
   const angle = ANGLE_EN[req.angle];
+  const colorEn = describeColorEn(req.fabricHex, req.fabricShade);
 
   const isBottom = req.garmentType === 'trousers' || req.garmentType === 'jeans' || req.garmentType === 'skirt';
   const companion = isBottom
@@ -128,7 +158,7 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   return [
     `High-fashion luxury lookbook studio photograph, ${angle}.`,
     `A real ${body} (${Math.round(req.heightCm)} cm tall, ${Math.round(req.weightKg)} kg build) standing naturally on a seamless warm off-white studio cyclorama.`,
-    `Wearing a bespoke ${garment} crafted from ${req.fabricShade} (${req.fabricHex}) ${req.fabricMaterial} (${req.fabricName}${req.fabricComposition ? `, ${req.fabricComposition}` : ''}), ${companion}.`,
+    `Wearing a bespoke ${colorEn} ${garment} crafted from ${colorEn} (${req.fabricHex}) ${req.fabricMaterial} (${req.fabricName}${req.fabricComposition ? `, ${req.fabricComposition}` : ''}), ${companion}.`,
     detailBits.length > 0 ? `Tailoring details: ${detailBits.join(', ')}.` : '',
     `Photorealistic real-world fabric physics, natural gravity folds, crisp stitching, authentic textile weave texture, soft diffused fashion softbox lighting, 85mm lens, Massimo Dutti / Zara Studio campaign quality, no text watermarks.${extra}`,
   ]

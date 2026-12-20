@@ -878,6 +878,255 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
   };
 }
 
+export interface OrganicLandmarks {
+  head: [number, number, number];
+  neck: [number, number, number];
+  leftShoulder: [number, number, number];
+  leftElbow: [number, number, number];
+  leftHand: [number, number, number];
+  rightShoulder: [number, number, number];
+  rightElbow: [number, number, number];
+  rightHand: [number, number, number];
+  chest: [number, number, number];
+  waist: [number, number, number];
+  pelvis: [number, number, number];
+  leftHip: [number, number, number];
+  leftKnee: [number, number, number];
+  leftAnkle: [number, number, number];
+  rightHip: [number, number, number];
+  rightKnee: [number, number, number];
+  rightAnkle: [number, number, number];
+}
+
+/**
+ * Applies smooth GPU morph targets (female / male / heavy / slim) to the CC0 MakeHuman organic 3D figure.
+ */
+export function applyOrganicHumanMorphs(
+  mesh: THREE.Mesh,
+  bodyType: 'female' | 'male' | 'neutral',
+  heightCm: number,
+  weightKg: number,
+): void {
+  const infl = mesh.morphTargetInfluences;
+  if (!infl || infl.length < 4) return;
+
+  // Target indices baked in sammi-human.glb: 0=female, 1=male, 2=heavy, 3=slim
+  infl[0] = bodyType === 'female' ? 1.0 : 0.0;
+  infl[1] = bodyType === 'male' ? 1.0 : 0.0;
+
+  const hM = Math.max(1.4, Math.min(2.1, heightCm / 100));
+  const bmi = weightKg / (hM * hM);
+  const baseBmi = bodyType === 'male' ? 23.0 : bodyType === 'female' ? 20.5 : 21.8;
+  const diff = bmi - baseBmi;
+
+  infl[2] = diff > 0 ? THREE.MathUtils.clamp(diff / 11.0, 0, 0.85) : 0;
+  infl[3] = diff < 0 ? THREE.MathUtils.clamp(-diff / 6.5, 0, 0.70) : 0;
+}
+
+/**
+ * Extracts a C1-smooth, outer-guaranteed BodyEnvelope directly from the live-morphed
+ * CC0 MakeHuman organic human mesh (sammi-human.glb) so all 9 garments shrinkwrap cleanly
+ * onto Female, Male, and Neutral anatomical silhouettes with zero robot joints and zero clipping.
+ */
+export function extractOrganicHumanEnvelope(
+  mesh: THREE.Mesh,
+  bodyType: 'female' | 'male' | 'neutral',
+): BodyEnvelope {
+  const allLm = (mesh.userData?.landmarks ?? {}) as Record<string, OrganicLandmarks>;
+  const lm = allLm[bodyType] ?? allLm.neutral;
+  const v3 = (arr: [number, number, number] | undefined, fb: [number, number, number]) =>
+    new THREE.Vector3(...(arr ?? fb));
+
+  const neckPos = v3(lm?.neck, [0, 1.43, 0]);
+  const chestPos = v3(lm?.chest, [0, 1.15, 0]);
+  const waistPos = v3(lm?.waist, [0, 0.99, 0]);
+  const hipsPos = v3(lm?.pelvis, [0, 0.89, 0]);
+
+  const leftShoulder = v3(lm?.leftShoulder, [0.165, 1.35, 0]);
+  const leftElbow = v3(lm?.leftElbow, [0.285, 1.14, 0.01]);
+  const leftWrist = v3(lm?.leftHand, [0.43, 1.01, 0.08]);
+
+  const rightShoulder = v3(lm?.rightShoulder, [-0.165, 1.35, 0]);
+  const rightElbow = v3(lm?.rightElbow, [-0.285, 1.14, 0.01]);
+  const rightWrist = v3(lm?.rightHand, [-0.43, 1.01, 0.08]);
+
+  const leftHip = v3(lm?.leftHip, [0.095, 0.88, 0]);
+  const leftKnee = v3(lm?.leftKnee, [0.115, 0.49, 0.03]);
+  const leftAnkle = v3(lm?.leftAnkle, [0.125, 0.07, 0.01]);
+
+  const rightHip = v3(lm?.rightHip, [-0.095, 0.88, 0]);
+  const rightKnee = v3(lm?.rightKnee, [-0.115, 0.49, 0.03]);
+  const rightAnkle = v3(lm?.rightAnkle, [-0.125, 0.07, 0.01]);
+
+  const shoulderY = (leftShoulder.y + rightShoulder.y) * 0.5;
+  const yMin = hipsPos.y - 0.19;
+  const yMax = neckPos.y + 0.02;
+
+  const torsoR = new Float32Array(TORSO_RINGS * TORSO_SEGS);
+  const leftArmR = new Float32Array(LIMB_RINGS * LIMB_SEGS);
+  const rightArmR = new Float32Array(LIMB_RINGS * LIMB_SEGS);
+  const leftLegR = new Float32Array(LIMB_RINGS * LIMB_SEGS);
+  const rightLegR = new Float32Array(LIMB_RINGS * LIMB_SEGS);
+
+  const posAttr = mesh.geometry.getAttribute('position');
+  const morphPos = (mesh.geometry.morphAttributes.position ?? []) as THREE.BufferAttribute[];
+  const infl = mesh.morphTargetInfluences ?? [];
+
+  const baked = new Float32Array(posAttr.count * 3);
+  const vertIsTorso = new Uint8Array(posAttr.count);
+
+  const distToChain = (p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3): { d: number; t: number } => {
+    const ab = new THREE.Vector3().subVectors(b, a);
+    const bc = new THREE.Vector3().subVectors(c, b);
+    const l1 = Math.max(0.001, ab.length());
+    const l2 = Math.max(0.001, bc.length());
+    const t1 = THREE.MathUtils.clamp(new THREE.Vector3().subVectors(p, a).dot(ab) / (l1 * l1), 0, 1);
+    const d1 = p.distanceTo(a.clone().addScaledVector(ab, t1));
+    const t2 = THREE.MathUtils.clamp(new THREE.Vector3().subVectors(p, b).dot(bc) / (l2 * l2), 0, 1);
+    const d2 = p.distanceTo(b.clone().addScaledVector(bc, t2));
+    return d1 <= d2
+      ? { d: d1, t: (t1 * l1) / (l1 + l2) }
+      : { d: d2, t: (l1 + t2 * l2) / (l1 + l2) };
+  };
+
+  const recordTorsoPoint = (x: number, y: number, z: number) => {
+    if (y < yMin || y > yMax) return;
+    const rad = Math.hypot(x, z);
+    if (rad > 0.285) return;
+    const tY = (y - yMin) / (yMax - yMin);
+    const ring = Math.min(TORSO_RINGS - 1, Math.max(0, Math.round(tY * (TORSO_RINGS - 1))));
+    const theta = Math.atan2(x, z);
+    const normT = (theta + Math.PI) / (Math.PI * 2);
+    const seg = ((Math.round(normT * TORSO_SEGS) % TORSO_SEGS) + TORSO_SEGS) % TORSO_SEGS;
+    const idx = ring * TORSO_SEGS + seg;
+    if (rad > torsoR[idx]!) torsoR[idx] = rad;
+  };
+
+  const recordLimbPoint = (
+    p: THREE.Vector3,
+    t: number,
+    start: THREE.Vector3,
+    mid: THREE.Vector3,
+    end: THREE.Vector3,
+    grid: Float32Array,
+  ) => {
+    const ring = Math.min(LIMB_RINGS - 1, Math.max(0, Math.round(t * (LIMB_RINGS - 1))));
+    const frame = sampleLimbCenterline(start, mid, end, t);
+    const rel = new THREE.Vector3().subVectors(p, frame.center);
+    const u = rel.dot(frame.uAxis);
+    const v = rel.dot(frame.vAxis);
+    const rad = Math.hypot(u, v);
+    if (rad > 0.22) return;
+    const phi = Math.atan2(v, u);
+    const normPhi = (phi + Math.PI) / (Math.PI * 2);
+    const seg = ((Math.round(normPhi * LIMB_SEGS) % LIMB_SEGS) + LIMB_SEGS) % LIMB_SEGS;
+    const idx = ring * LIMB_SEGS + seg;
+    if (rad > grid[idx]!) grid[idx] = rad;
+  };
+
+  const tmp = new THREE.Vector3();
+  const shAbsX = Math.max(Math.abs(leftShoulder.x), Math.abs(rightShoulder.x));
+
+  for (let i = 0; i < posAttr.count; i++) {
+    let x = posAttr.getX(i);
+    let y = posAttr.getY(i);
+    let z = posAttr.getZ(i);
+    for (let m = 0; m < morphPos.length; m++) {
+      const w = infl[m] ?? 0;
+      if (Math.abs(w) > 0.0001) {
+        const attr = morphPos[m]!;
+        x += attr.getX(i) * w;
+        y += attr.getY(i) * w;
+        z += attr.getZ(i) * w;
+      }
+    }
+    baked[i * 3] = x;
+    baked[i * 3 + 1] = y;
+    baked[i * 3 + 2] = z;
+    tmp.set(x, y, z);
+
+    // Classify arms
+    let isArmVert = false;
+    if (x > leftShoulder.x - 0.02 && y > hipsPos.y - 0.08 && y < neckPos.y + 0.04) {
+      const la = distToChain(tmp, leftShoulder, leftElbow, leftWrist);
+      if (la.d < 0.095) {
+        recordLimbPoint(tmp, la.t, leftShoulder, leftElbow, leftWrist, leftArmR);
+        if (x > shAbsX + 0.015) isArmVert = true;
+      }
+    } else if (x < rightShoulder.x + 0.02 && y > hipsPos.y - 0.08 && y < neckPos.y + 0.04) {
+      const ra = distToChain(tmp, rightShoulder, rightElbow, rightWrist);
+      if (ra.d < 0.095) {
+        recordLimbPoint(tmp, ra.t, rightShoulder, rightElbow, rightWrist, rightArmR);
+        if (x < -(shAbsX + 0.015)) isArmVert = true;
+      }
+    }
+
+    // Classify legs
+    if (y < hipsPos.y + 0.04) {
+      if (x >= -0.015) {
+        const ll = distToChain(tmp, leftHip, leftKnee, leftAnkle);
+        if (ll.d < 0.145) recordLimbPoint(tmp, ll.t, leftHip, leftKnee, leftAnkle, leftLegR);
+      }
+      if (x <= 0.015) {
+        const rl = distToChain(tmp, rightHip, rightKnee, rightAnkle);
+        if (rl.d < 0.145) recordLimbPoint(tmp, rl.t, rightHip, rightKnee, rightAnkle, rightLegR);
+      }
+    }
+
+    // Classify torso + upper pelvis shell (excluding extended arm vertices!)
+    if (y >= yMin && y <= yMax && !isArmVert) {
+      const maxTorsoX = y > hipsPos.y + 0.08 ? shAbsX + 0.025 : 0.25;
+      if (Math.abs(x) <= maxTorsoX) {
+        vertIsTorso[i] = 1;
+        recordTorsoPoint(x, y, z);
+      }
+    }
+  }
+
+  // Sample triangle midpoints & centroids on torso so curved chest/hips never dip under cloth
+  const indexAttr = mesh.geometry.getIndex();
+  if (indexAttr) {
+    for (let t = 0; t < indexAttr.count; t += 3) {
+      const i0 = indexAttr.getX(t);
+      const i1 = indexAttr.getX(t + 1);
+      const i2 = indexAttr.getX(t + 2);
+      if (!vertIsTorso[i0] || !vertIsTorso[i1] || !vertIsTorso[i2]) continue;
+
+      const x0 = baked[i0 * 3]!, y0 = baked[i0 * 3 + 1]!, z0 = baked[i0 * 3 + 2]!;
+      const x1 = baked[i1 * 3]!, y1 = baked[i1 * 3 + 1]!, z1 = baked[i1 * 3 + 2]!;
+      const x2 = baked[i2 * 3]!, y2 = baked[i2 * 3 + 1]!, z2 = baked[i2 * 3 + 2]!;
+
+      recordTorsoPoint((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+      recordTorsoPoint((x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5);
+      recordTorsoPoint((x2 + x0) * 0.5, (y2 + y0) * 0.5, (z2 + z0) * 0.5);
+      recordTorsoPoint((x0 + x1 + x2) / 3, (y0 + y1 + y2) / 3, (z0 + z1 + z2) / 3);
+    }
+  }
+
+  buildOuterGuaranteedEnvelope(torsoR, TORSO_RINGS, TORSO_SEGS, 6, 0.082);
+  buildOuterGuaranteedEnvelope(leftArmR, LIMB_RINGS, LIMB_SEGS, 4, 0.036);
+  buildOuterGuaranteedEnvelope(rightArmR, LIMB_RINGS, LIMB_SEGS, 4, 0.036);
+  buildOuterGuaranteedEnvelope(leftLegR, LIMB_RINGS, LIMB_SEGS, 4, 0.048);
+  buildOuterGuaranteedEnvelope(rightLegR, LIMB_RINGS, LIMB_SEGS, 4, 0.048);
+
+  return {
+    yMin,
+    yMax,
+    rings: TORSO_RINGS,
+    segs: TORSO_SEGS,
+    torsoR,
+    neckY: neckPos.y,
+    shoulderY,
+    chestY: chestPos.y + 0.05,
+    waistY: waistPos.y + 0.03,
+    hipsY: hipsPos.y,
+    leftArm: { start: leftShoulder, mid: leftElbow, end: leftWrist, rings: LIMB_RINGS, segs: LIMB_SEGS, radii: leftArmR },
+    rightArm: { start: rightShoulder, mid: rightElbow, end: rightWrist, rings: LIMB_RINGS, segs: LIMB_SEGS, radii: rightArmR },
+    leftLeg: { start: leftHip, mid: leftKnee, end: leftAnkle, rings: LIMB_RINGS, segs: LIMB_SEGS, radii: leftLegR },
+    rightLeg: { start: rightHip, mid: rightKnee, end: rightAnkle, rings: LIMB_RINGS, segs: LIMB_SEGS, radii: rightLegR },
+  };
+}
+
 function sampleTorsoBodyR(env: BodyEnvelope, y: number, theta: number): number {
   const clampedY = THREE.MathUtils.clamp(y, env.yMin, env.yMax);
   const fR = ((clampedY - env.yMin) / (env.yMax - env.yMin)) * (env.rings - 1);
