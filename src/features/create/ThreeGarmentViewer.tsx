@@ -24,7 +24,6 @@ import {
   extractOrganicHumanEnvelope,
   type BodyEnvelope,
 } from './garmentMeshBuilder';
-import { buildHumanAccessories } from './humanAccessories';
 import { Software3DRenderer } from './software3DRenderer';
 
 export type ViewDirectionIndex = 0 | 1 | 2 | 3; // 0: Front, 1: Right, 2: Back, 3: Left
@@ -137,7 +136,6 @@ export function ThreeGarmentViewer({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const pivotRef = useRef<THREE.Group | null>(null);
   const figureRootRef = useRef<THREE.Group | null>(null);
-  const accessoriesHolderRef = useRef<THREE.Group | null>(null);
   const garmentHolderRef = useRef<THREE.Group | null>(null);
   const detailsHolderRef = useRef<THREE.Group | null>(null);
   const humanMeshRef = useRef<THREE.Mesh | null>(null);
@@ -332,9 +330,6 @@ export function ThreeGarmentViewer({
     const bodyHolder = new THREE.Group();
     figureRoot.add(bodyHolder);
 
-    const accessoriesHolder = new THREE.Group();
-    figureRoot.add(accessoriesHolder);
-
     const garmentHolder = new THREE.Group();
     figureRoot.add(garmentHolder);
 
@@ -346,36 +341,30 @@ export function ThreeGarmentViewer({
 
     pivotRef.current = pivot;
     figureRootRef.current = figureRoot;
-    accessoriesHolderRef.current = accessoriesHolder;
     garmentHolderRef.current = garmentHolder;
     detailsHolderRef.current = detailsHolder;
 
     let cancelled = false;
     const organicMannequinMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff, // Multiplies with COLOR_0 realistic warm skin, eyes, brows & natural lips
-      vertexColors: true,
-      roughness: 0.52,
-      metalness: 0.0,
-      sheen: 0.22,
-      sheenRoughness: 0.72,
-      sheenColor: new THREE.Color(0xfff1e6),
-      clearcoat: 0.06,
-      clearcoatRoughness: 0.62,
+      color: 0xe6e2da, // Luxury Parisian boutique satin-porcelain alabaster mannequin (zero uncanny valley!)
+      roughness: 0.42,
+      metalness: 0.02,
+      sheen: 0.18,
+      sheenRoughness: 0.68,
+      sheenColor: new THREE.Color(0xffffff),
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.46,
     });
 
     const loader = new GLTFLoader();
     loader.load(
-      '/models/sammi-human.glb?v=3',
+      '/models/sammi-human.glb?v=4',
       (gltf) => {
         if (cancelled) return;
         const model = gltf.scene;
         let primaryHumanMesh: THREE.Mesh | null = null;
         model.traverse((node) => {
           if (node instanceof THREE.Mesh) {
-            const hasVertexColors = Boolean(node.geometry?.getAttribute('color'));
-            organicMannequinMat.vertexColors = hasVertexColors;
-            organicMannequinMat.color.setHex(hasVertexColors ? 0xffffff : 0xe4c6b0);
-            organicMannequinMat.needsUpdate = true;
             node.material = organicMannequinMat;
             if (!primaryHumanMesh) primaryHumanMesh = node;
           }
@@ -484,7 +473,6 @@ export function ThreeGarmentViewer({
       }
       clothSimsRef.current = [];
       disposeGroup(bodyHolder);
-      disposeGroup(accessoriesHolder);
       disposeGroup(detailsHolder);
       organicMannequinMat.dispose();
       shadowTex.dispose();
@@ -493,34 +481,12 @@ export function ThreeGarmentViewer({
       cameraRef.current = null;
       pivotRef.current = null;
       figureRootRef.current = null;
-      accessoriesHolderRef.current = null;
       garmentHolderRef.current = null;
       detailsHolderRef.current = null;
       humanMeshRef.current = null;
       setBodyEnvelope(null);
     };
   }, [viewMode, renderEngine, fullScreen]);
-
-  // Build live-fitted 3D editorial hair & minimalist studio shoes on the morphed human figure
-  useEffect(() => {
-    const holder = accessoriesHolderRef.current;
-    const hm = humanMeshRef.current;
-    if (!holder || !hm || !bodyEnvelope) return;
-
-    while (holder.children.length > 0) {
-      holder.remove(holder.children[0]!);
-    }
-
-    const { group, textures } = buildHumanAccessories(hm, bodyType);
-    holder.add(group);
-    softLastMoveRef.current = performance.now();
-    softHdDoneRef.current = false;
-
-    return () => {
-      disposeGroup(group);
-      textures.forEach((t) => t.dispose());
-    };
-  }, [bodyType, bodyEnvelope, viewMode, renderEngine, fullScreen]);
 
   // Rebuild shrinkwrapped garment & live Verlet cloth simulation
   useEffect(() => {
