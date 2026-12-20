@@ -38,7 +38,11 @@ export function getClothPhysicsProfile(
       gravityScale: 1.05,
     };
   }
-  if (materialType === 'Деним' || materialType === 'Твид' || texturePattern === 'twill') {
+  if (
+    materialType === 'Деним' ||
+    materialType === 'Твид' ||
+    (texturePattern === 'twill' && materialType !== 'Шерсть' && materialType !== 'Кашемир' && materialType !== 'Хлопок')
+  ) {
     return {
       label: materialType === 'Твид' ? 'Твид · фактурный структурный крой' : 'Деним · плотный структурный крой',
       mass: 1.45,

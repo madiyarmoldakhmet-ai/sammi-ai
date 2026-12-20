@@ -1511,8 +1511,8 @@ export function buildShrinkwrappedGarment(
         const u = j / segs;
         const theta = u * Math.PI * 2 - Math.PI;
         const c = sampleCollar(theta);
-        const y = i === 1 ? c.y + 0.004 : c.y - dropH;
-        const r = c.r + (i === 1 ? 0.0045 : 0.011);
+        const y = i === 1 ? c.y - 0.002 : c.y - dropH;
+        const r = c.r + (i === 1 ? 0.0035 : 0.024);
         pos.push(Math.sin(theta) * r, y, Math.cos(theta) * r);
         uvs.push(u, v);
       }
@@ -1719,9 +1719,9 @@ export function buildShrinkwrappedGarment(
           const startR = baseRRow[j]!;
           rRow[j] = THREE.MathUtils.lerp(startR, Math.min(startR, neckR), inwardT);
 
-          // Rise over the deltoid/trapezius tops (~+3.6cm at sides/back, curving cleanly down at front neckline)
-          const shoulderClearance = 0.036 * (1 - frontMask * 0.65);
-          const arch = Math.sin(t * Math.PI) * 0.012 * (0.35 + sideMask * 0.65);
+          // Smoothly follow trapezius/deltoid tops (~+2.2cm at sides/back, curving cleanly down at front neckline)
+          const shoulderClearance = 0.022 * (1 - frontMask * 0.65);
+          const arch = Math.sin(t * Math.PI) * 0.008 * (0.35 + sideMask * 0.65);
           yRow[j] = baseYRow[j]! + shoulderClearance * riseT + arch;
         }
         smoothRadiusRing(rRow, 6, false);
