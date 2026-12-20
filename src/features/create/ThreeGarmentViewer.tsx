@@ -365,7 +365,7 @@ export function ThreeGarmentViewer({
 
     const loader = new GLTFLoader();
     loader.load(
-      '/models/sammi-human.glb?v=2',
+      '/models/sammi-human.glb?v=3',
       (gltf) => {
         if (cancelled) return;
         const model = gltf.scene;
