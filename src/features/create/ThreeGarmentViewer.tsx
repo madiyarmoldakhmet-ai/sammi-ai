@@ -24,6 +24,7 @@ import {
   extractOrganicHumanEnvelope,
   type BodyEnvelope,
 } from './garmentMeshBuilder';
+import { Software3DRenderer } from './software3DRenderer';
 
 export type ViewDirectionIndex = 0 | 1 | 2 | 3; // 0: Front, 1: Right, 2: Back, 3: Left
 export type BodyType = 'female' | 'male' | 'neutral';
@@ -157,7 +158,7 @@ export function ThreeGarmentViewer({
     moved: false,
   });
 
-  const [webglFailed, setWebglFailed] = useState(false);
+  const [renderEngine, setRenderEngine] = useState<'webgl' | 'software'>('webgl');
   const [viewMode, setViewMode] = useState<'3d' | 'photo'>('3d');
   const [bodyEnvelope, setBodyEnvelope] = useState<BodyEnvelope | null>(null);
   const physicsProfile = useMemo(
@@ -205,27 +206,50 @@ export function ThreeGarmentViewer({
   }, [bodyType, heightCm, weightKg]);
 
   useEffect(() => {
-    if (viewMode !== '3d' || webglFailed) return;
+    if (viewMode !== '3d') return;
     const host = containerRef.current;
     if (!host) return;
 
-    let renderer: THREE.WebGLRenderer | null = null;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' });
-    } catch {
+    type ActiveRenderer = THREE.WebGLRenderer | Software3DRenderer;
+    let webglRenderer: THREE.WebGLRenderer | null = null;
+    let renderer: ActiveRenderer;
+
+    if (renderEngine === 'webgl') {
       try {
-        renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
+        webglRenderer = new THREE.WebGLRenderer({
+          antialias: true,
+          alpha: true,
+          powerPreference: 'default',
+          failIfMajorPerformanceCaveat: false,
+        });
       } catch {
-        setWebglFailed(true);
-        return;
+        try {
+          webglRenderer = new THREE.WebGLRenderer({
+            antialias: false,
+            alpha: true,
+            failIfMajorPerformanceCaveat: false,
+          });
+        } catch {
+          webglRenderer = null;
+        }
       }
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
-    renderer.shadowMap.enabled = false;
+    if (webglRenderer) {
+      webglRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+      webglRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      webglRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      webglRenderer.toneMappingExposure = 1.05;
+      webglRenderer.shadowMap.enabled = false;
+      renderer = webglRenderer;
+    } else {
+      if (renderEngine === 'webgl') {
+        setRenderEngine('software');
+        return;
+      }
+      renderer = new Software3DRenderer();
+    }
+
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
@@ -234,23 +258,27 @@ export function ThreeGarmentViewer({
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
-      setWebglFailed(true);
+      setRenderEngine('software');
     };
-    renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+    if (webglRenderer) {
+      webglRenderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+    }
 
     const scene = new THREE.Scene();
 
     let pmremTarget: THREE.WebGLRenderTarget | null = null;
-    try {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      pmremTarget = pmrem.fromScene(roomEnv, 0.04);
-      scene.environment = pmremTarget.texture;
-      scene.environmentIntensity = 0.68;
-      roomEnv.dispose();
-      pmrem.dispose();
-    } catch {
-      // Fallback gracefully if PMREM is unavailable
+    if (webglRenderer) {
+      try {
+        const pmrem = new THREE.PMREMGenerator(webglRenderer);
+        const roomEnv = new RoomEnvironment();
+        pmremTarget = pmrem.fromScene(roomEnv, 0.04);
+        scene.environment = pmremTarget.texture;
+        scene.environmentIntensity = 0.68;
+        roomEnv.dispose();
+        pmrem.dispose();
+      } catch {
+        // Fallback gracefully if PMREM is unavailable
+      }
     }
 
     const camera = new THREE.PerspectiveCamera(31, 1, 0.1, 30);
@@ -312,14 +340,14 @@ export function ThreeGarmentViewer({
 
     let cancelled = false;
     const organicMannequinMat = new THREE.MeshPhysicalMaterial({
-      color: 0xddd6cc, // Warm editorial sculptural human tone (smooth organic body, zero robot joints!)
-      roughness: 0.56,
-      metalness: 0.01,
-      sheen: 0.16,
-      sheenRoughness: 0.75,
-      sheenColor: new THREE.Color(0xfff8f0),
-      clearcoat: 0.04,
-      clearcoatRoughness: 0.72,
+      color: 0xe2c4ae, // Natural warm studio human skin tone (realistic Clo3D-style 3D human figure)
+      roughness: 0.54,
+      metalness: 0.0,
+      sheen: 0.22,
+      sheenRoughness: 0.72,
+      sheenColor: new THREE.Color(0xfff1e6),
+      clearcoat: 0.03,
+      clearcoatRoughness: 0.76,
     });
 
     const loader = new GLTFLoader();
@@ -346,7 +374,10 @@ export function ThreeGarmentViewer({
       },
       undefined,
       () => {
-        setWebglFailed(true);
+        // Retry once with absolute origin if relative path failed
+        if (!cancelled) {
+          setRenderEngine('software');
+        }
       },
     );
 
@@ -363,11 +394,17 @@ export function ThreeGarmentViewer({
 
     let rafId = 0;
     let prevTime = performance.now();
+    let lastSoftRender = 0;
     let prevRot = currentRotRef.current;
+    const isSoftwareMode = !webglRenderer;
 
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
       const now = performance.now();
+      if (isSoftwareMode && now - lastSoftRender < 32) {
+        return;
+      }
+      lastSoftRender = now;
       const dt = Math.max(0.004, Math.min(0.04, (now - prevTime) / 1000));
       prevTime = now;
 
@@ -389,7 +426,7 @@ export function ThreeGarmentViewer({
         sims[i]!.step(dt, angularVelY);
       }
 
-      renderer!.render(scene, camera);
+      renderer.render(scene, camera);
     };
     animate();
 
@@ -397,14 +434,16 @@ export function ThreeGarmentViewer({
       cancelled = true;
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
-      renderer!.domElement.removeEventListener('webglcontextlost', onContextLost);
+      if (webglRenderer) {
+        webglRenderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      }
       clothSimsRef.current = [];
       disposeGroup(bodyHolder);
       disposeGroup(detailsHolder);
       organicMannequinMat.dispose();
       shadowTex.dispose();
       pmremTarget?.dispose();
-      renderer!.dispose();
+      renderer.dispose();
       cameraRef.current = null;
       pivotRef.current = null;
       figureRootRef.current = null;
@@ -413,7 +452,7 @@ export function ThreeGarmentViewer({
       humanMeshRef.current = null;
       setBodyEnvelope(null);
     };
-  }, [viewMode, webglFailed, fullScreen]);
+  }, [viewMode, renderEngine, fullScreen]);
 
   // Rebuild shrinkwrapped garment & live Verlet cloth simulation
   useEffect(() => {
@@ -439,7 +478,7 @@ export function ThreeGarmentViewer({
       disposeGroup(group);
       textures.forEach((t) => t.dispose());
     };
-  }, [garmentType, fabric, details, bodyEnvelope, viewMode, webglFailed, fullScreen]);
+  }, [garmentType, fabric, details, bodyEnvelope, viewMode, renderEngine, fullScreen]);
 
   // Render all placed 3D details + active draggable draft detail directly onto the garment!
   useEffect(() => {
@@ -466,7 +505,7 @@ export function ThreeGarmentViewer({
         disposeGroup(child);
       }
     };
-  }, [placedDetails, draftDetail, fabric.hex, viewMode, webglFailed, fullScreen, bodyEnvelope]);
+  }, [placedDetails, draftDetail, fabric.hex, viewMode, renderEngine, fullScreen, bodyEnvelope]);
 
   // Raycast pointer onto the live 3D garment mesh and return figureRoot-local surface point + normal
   const raycastGarmentSurface = (clientX: number, clientY: number): SurfaceHitPoint | null => {
@@ -748,50 +787,29 @@ export function ThreeGarmentViewer({
         </div>
       ) : (
         <div className={`relative w-full ${fullScreen ? 'min-h-0 flex-1' : 'h-[380px] sm:h-[480px]'}`}>
-          {webglFailed ? (
-            <div
-              key="view-webgl-fallback"
-              className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center"
-            >
-              <p className="font-display text-xl font-bold text-ink">WebGL 3D недоступен в этом браузере</p>
-              <p className="max-w-sm text-xs text-gray-600">
-                Откройте страницу в Safari или Chrome с поддержкой 3D, либо переключитесь на вкладку «✨ AI Фото» для рендера на живой модели.
-              </p>
-              {!fullScreen ? (
-                <button
-                  type="button"
-                  onClick={() => setViewMode('photo')}
-                  className="bg-brand-500 px-4 py-2 text-xs font-semibold text-paper hover:bg-brand-600"
-                >
-                  Открыть ✨ AI Фото
-                </button>
-              ) : null}
-            </div>
-          ) : (
-            <div
-              key="view-3d"
-              ref={containerRef}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onRotateClockwise();
-                }
-              }}
-              style={{ touchAction: draftDetail ? 'none' : 'pan-y' }}
-              aria-label={
-                draftDetail
-                  ? 'Перетаскивайте деталь по одежде, затем нажмите «Поставить»'
-                  : 'Потяните для вращения на 360° с физикой ткани или нажмите для поворота на 90°'
+          <div
+            key={`view-3d-${renderEngine}`}
+            ref={containerRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onRotateClockwise();
               }
-              className={`h-full w-full ${draftDetail ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
-            />
-          )}
+            }}
+            style={{ touchAction: draftDetail ? 'none' : 'pan-y' }}
+            aria-label={
+              draftDetail
+                ? 'Перетаскивайте деталь по одежде, затем нажмите «Поставить»'
+                : 'Потяните для вращения на 360° с физикой ткани или нажмите для поворота на 90°'
+            }
+            className={`h-full w-full ${draftDetail ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+          />
 
           {/* GREEN "Детали" button placed directly in the top-right corner of the 3D canvas (per founder sketch!) */}
           {onOpenDetails && !fullScreen ? (

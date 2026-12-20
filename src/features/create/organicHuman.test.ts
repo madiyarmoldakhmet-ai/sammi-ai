@@ -10,6 +10,7 @@ import {
   extractOrganicHumanEnvelope,
 } from './garmentMeshBuilder';
 import { DEFAULT_GARMENT_DETAILS } from './promptParser';
+import { Software3DRenderer } from './software3DRenderer';
 
 function loadSammiHumanMeshFromDisk(): THREE.Mesh {
   const glbPath = path.resolve(process.cwd(), 'public/models/sammi-human.glb');
@@ -85,10 +86,10 @@ describe('CC0 MakeHuman sammi-human.glb & all 9 shrinkwrapped garments', () => {
     ];
 
     // Mock minimal 2D canvas for Node vitest environment
-    const origCreateElement = globalThis.document?.createElement;
-    if (typeof globalThis.document === 'undefined') {
+    const hadDoc = typeof globalThis.document !== 'undefined';
+    if (!hadDoc) {
       (globalThis as unknown as Record<string, unknown>).document = {
-        createElement: () => ({ width: 512, height: 512, getContext: () => null }),
+        createElement: () => ({ width: 512, height: 512, style: {}, getContext: () => null }),
       };
     }
 
@@ -103,8 +104,60 @@ describe('CC0 MakeHuman sammi-human.glb & all 9 shrinkwrapped garments', () => {
         expect(built.group.children.length).toBeGreaterThan(0);
       }
     } finally {
-      if (origCreateElement && globalThis.document) {
-        globalThis.document.createElement = origCreateElement;
+      if (!hadDoc) {
+        delete (globalThis as unknown as Record<string, unknown>).document;
+      }
+    }
+  });
+
+  it('rasterizes sammi-human.glb + shrinkwrapped garment in Software3DRenderer without WebGL', () => {
+    const hadDoc = typeof globalThis.document !== 'undefined';
+    if (!hadDoc) {
+      (globalThis as unknown as Record<string, unknown>).document = {
+        createElement: () => ({
+          width: 340,
+          height: 440,
+          style: {},
+          getContext: () => null,
+        }),
+      };
+    }
+
+    try {
+      const mesh = loadSammiHumanMeshFromDisk();
+      mesh.material = new THREE.MeshPhysicalMaterial({ color: 0xe2c4ae, roughness: 0.54 });
+      applyOrganicHumanMorphs(mesh, 'female', 168, 56);
+      const env = extractOrganicHumanEnvelope(mesh, 'female');
+      const fabric = SEED_FABRICS[0]!;
+      const built = buildShrinkwrappedGarment('coat', fabric, DEFAULT_GARMENT_DETAILS.coat, env);
+
+      const scene = new THREE.Scene();
+      scene.add(mesh);
+      scene.add(built.group);
+
+      const camera = new THREE.PerspectiveCamera(31, 340 / 440, 0.1, 30);
+      camera.position.set(0, 0.96, 3.55);
+      camera.lookAt(0, 0.88, 0);
+
+      const renderer = new Software3DRenderer();
+      renderer.setSize(340, 440, false);
+      const t0 = performance.now();
+      renderer.render(scene, camera);
+      const elapsedMs = performance.now() - t0;
+
+      // Verify pixels were actually drawn into the framebuffer (not blank)
+      const pix = (renderer as unknown as { pixels32: Uint32Array }).pixels32;
+      const bgSample = pix[0];
+      let drawnPixels = 0;
+      for (let i = 0; i < pix.length; i++) {
+        if (pix[i] !== bgSample) drawnPixels++;
+      }
+      expect(drawnPixels).toBeGreaterThan(8000);
+      expect(elapsedMs).toBeLessThan(1500);
+      renderer.dispose();
+    } finally {
+      if (!hadDoc) {
+        delete (globalThis as unknown as Record<string, unknown>).document;
       }
     }
   });
