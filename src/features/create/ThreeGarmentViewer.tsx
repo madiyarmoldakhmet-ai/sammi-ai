@@ -19,9 +19,8 @@ import {
 } from './createRenderClient';
 import { buildPlacedDetailMesh } from './detailMeshes';
 import {
-  applyOrganicHumanMorphs,
   buildShrinkwrappedGarment,
-  extractOrganicHumanEnvelope,
+  poseAndExtractBodyEnvelope,
   type BodyEnvelope,
 } from './garmentMeshBuilder';
 import { Software3DRenderer } from './software3DRenderer';
@@ -80,11 +79,12 @@ function computeBodyScale(bodyType: BodyType, heightCm: number, weightKg: number
   const heightScale = THREE.MathUtils.clamp(safeH / 170, 0.85, 1.2);
   const hMeters = safeH / 100;
   const bmi = safeW / (hMeters * hMeters);
-  const refBmi = bodyType === 'male' ? 23.0 : bodyType === 'female' ? 20.5 : 21.8;
-  // Subtle lateral complement on top of real anatomical GPU morph targets (female / male / heavy / slim)
-  const wX = THREE.MathUtils.clamp(1 + (bmi - refBmi) * 0.012, 0.90, 1.18);
-  const wZ = THREE.MathUtils.clamp(1 + (bmi - refBmi) * 0.010, 0.92, 1.16);
-  return new THREE.Vector3(wX, heightScale, wZ);
+  const weightFactor = THREE.MathUtils.clamp(1 + (bmi - 20.5) * 0.022, 0.84, 1.28);
+
+  const genderX = bodyType === 'male' ? 1.07 : bodyType === 'female' ? 0.94 : 1.0;
+  const genderZ = bodyType === 'male' ? 1.03 : bodyType === 'female' ? 0.96 : 1.0;
+
+  return new THREE.Vector3(weightFactor * genderX, heightScale, weightFactor * genderZ);
 }
 
 function buildFloorShadowTexture(): THREE.CanvasTexture {
@@ -138,7 +138,6 @@ export function ThreeGarmentViewer({
   const figureRootRef = useRef<THREE.Group | null>(null);
   const garmentHolderRef = useRef<THREE.Group | null>(null);
   const detailsHolderRef = useRef<THREE.Group | null>(null);
-  const humanMeshRef = useRef<THREE.Mesh | null>(null);
   const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
   const clothSimsRef = useRef<VerletClothSimulation[]>([]);
   const targetRotRef = useRef<number>(0);
@@ -204,11 +203,6 @@ export function ThreeGarmentViewer({
     targetScaleRef.current.copy(computeBodyScale(bodyType, heightCm, weightKg));
     softLastMoveRef.current = performance.now();
     softHdDoneRef.current = false;
-    const hm = humanMeshRef.current;
-    if (hm) {
-      applyOrganicHumanMorphs(hm, bodyType, heightCm, weightKg);
-      setBodyEnvelope(extractOrganicHumanEnvelope(hm, bodyType));
-    }
   }, [bodyType, heightCm, weightKg]);
 
   useEffect(() => {
@@ -345,42 +339,40 @@ export function ThreeGarmentViewer({
     detailsHolderRef.current = detailsHolder;
 
     let cancelled = false;
-    const organicMannequinMat = new THREE.MeshPhysicalMaterial({
-      color: 0x9ea2aa, // Architectural Blender/Clo3D matte studio clay grey mannequin (100% faceless!)
-      roughness: 0.48,
-      metalness: 0.04,
-      sheen: 0.16,
-      sheenRoughness: 0.66,
-      sheenColor: new THREE.Color(0xd8dce4),
-      clearcoat: 0.12,
-      clearcoatRoughness: 0.44,
+    const glbMannequinMat = new THREE.MeshPhysicalMaterial({
+      color: 0xdad6cf,
+      roughness: 0.50,
+      metalness: 0.02,
+      clearcoat: 0.08,
+      clearcoatRoughness: 0.58,
+    });
+    const glbJointMat = new THREE.MeshPhysicalMaterial({
+      color: 0xc5c1b9,
+      roughness: 0.58,
+      metalness: 0.03,
     });
 
     const loader = new GLTFLoader();
     loader.load(
-      '/models/sammi-human.glb?v=7',
+      '/models/xbot.glb',
       (gltf) => {
         if (cancelled) return;
         const model = gltf.scene;
-        let primaryHumanMesh: THREE.Mesh | null = null;
         model.traverse((node) => {
           if (node instanceof THREE.Mesh) {
-            node.material = organicMannequinMat;
-            if (!primaryHumanMesh) primaryHumanMesh = node;
+            const name = (node.name || '').toLowerCase();
+            node.material = name.includes('joint') ? glbJointMat : glbMannequinMat;
           }
         });
 
+        const env = poseAndExtractBodyEnvelope(model);
         bodyHolder.add(model);
-        if (primaryHumanMesh) {
-          humanMeshRef.current = primaryHumanMesh;
-          applyOrganicHumanMorphs(primaryHumanMesh, bodyType, heightCm, weightKg);
-          const env = extractOrganicHumanEnvelope(primaryHumanMesh, bodyType);
-          setBodyEnvelope(env);
-        }
+        setBodyEnvelope(env);
+        softLastMoveRef.current = performance.now();
+        softHdDoneRef.current = false;
       },
       undefined,
       () => {
-        // Retry once with absolute origin if relative path failed
         if (!cancelled) {
           setRenderEngine('software');
         }
@@ -474,7 +466,8 @@ export function ThreeGarmentViewer({
       clothSimsRef.current = [];
       disposeGroup(bodyHolder);
       disposeGroup(detailsHolder);
-      organicMannequinMat.dispose();
+      glbMannequinMat.dispose();
+      glbJointMat.dispose();
       shadowTex.dispose();
       pmremTarget?.dispose();
       renderer.dispose();
@@ -483,7 +476,6 @@ export function ThreeGarmentViewer({
       figureRootRef.current = null;
       garmentHolderRef.current = null;
       detailsHolderRef.current = null;
-      humanMeshRef.current = null;
       setBodyEnvelope(null);
     };
   }, [viewMode, renderEngine, fullScreen]);

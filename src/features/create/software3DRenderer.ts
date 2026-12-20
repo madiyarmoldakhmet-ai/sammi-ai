@@ -14,6 +14,7 @@ interface CachedTexturePixels {
 }
 
 const morphCache = new WeakMap<THREE.BufferGeometry, CachedMorphData>();
+const skinCache = new WeakMap<THREE.SkinnedMesh, { positions: Float32Array; normals: Float32Array }>();
 const textureCache = new WeakMap<THREE.Texture, CachedTexturePixels>();
 
 // Pre-normalized 3-point studio directional lights matching ThreeGarmentViewer WebGL rig
@@ -77,55 +78,14 @@ function getTexturePixels(tex: THREE.Texture | null | undefined): CachedTextureP
   return null;
 }
 
-function getEvaluatedGeometry(mesh: THREE.Mesh): {
-  positions: Float32Array;
-  normals: Float32Array | null;
-} {
-  const geom = mesh.geometry;
-  const posAttr = geom.getAttribute('position') as THREE.BufferAttribute | undefined;
-  const normAttr = geom.getAttribute('normal') as THREE.BufferAttribute | undefined;
-  if (!posAttr) {
-    return { positions: new Float32Array(0), normals: null };
-  }
-
-  const influences = mesh.morphTargetInfluences;
-  const morphPositions = geom.morphAttributes?.position as THREE.BufferAttribute[] | undefined;
-
-  if (!influences || !morphPositions || morphPositions.length === 0) {
-    return {
-      positions: posAttr.array as Float32Array,
-      normals: normAttr ? (normAttr.array as Float32Array) : null,
-    };
-  }
-
-  const cached = morphCache.get(geom);
-  if (
-    cached &&
-    cached.weights.length === influences.length &&
-    cached.weights.every((w, idx) => Math.abs(w - (influences[idx] ?? 0)) < 1e-4)
-  ) {
-    return { positions: cached.positions, normals: cached.normals };
-  }
-
-  const count = posAttr.count;
-  const positions = cached?.positions.length === count * 3 ? cached.positions : new Float32Array(count * 3);
-  const normals = cached?.normals.length === count * 3 ? cached.normals : new Float32Array(count * 3);
-
-  const basePos = posAttr.array as Float32Array;
-  positions.set(basePos);
-
-  for (let m = 0; m < morphPositions.length; m++) {
-    const w = influences[m] ?? 0;
-    if (Math.abs(w) < 1e-5) continue;
-    const mArr = morphPositions[m]!.array as Float32Array;
-    for (let i = 0; i < count * 3; i++) {
-      positions[i] = positions[i]! + mArr[i]! * w;
-    }
-  }
-
-  // Recompute smooth vertex normals on morphed positions
+function computeSmoothNormals(
+  positions: Float32Array,
+  index: THREE.BufferAttribute | null,
+  count: number,
+  outNormals?: Float32Array,
+): Float32Array {
+  const normals = outNormals && outNormals.length === count * 3 ? outNormals : new Float32Array(count * 3);
   normals.fill(0);
-  const index = geom.getIndex();
   const triCount = index ? Math.floor(index.count / 3) : Math.floor(count / 3);
   const idxArr = index ? index.array : null;
 
@@ -170,6 +130,76 @@ function getEvaluatedGeometry(mesh: THREE.Mesh): {
       normals[o + 1] = 1;
     }
   }
+  return normals;
+}
+
+function getEvaluatedGeometry(mesh: THREE.Mesh): {
+  positions: Float32Array;
+  normals: Float32Array | null;
+} {
+  const geom = mesh.geometry;
+  const posAttr = geom.getAttribute('position') as THREE.BufferAttribute | undefined;
+  const normAttr = geom.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  if (!posAttr) {
+    return { positions: new Float32Array(0), normals: null };
+  }
+
+  // Evaluate SkinnedMesh (e.g. xbot.glb skeletal pose) on CPU once and cache
+  if (mesh instanceof THREE.SkinnedMesh && mesh.skeleton) {
+    const cachedSkin = skinCache.get(mesh);
+    if (cachedSkin) return cachedSkin;
+    mesh.skeleton.update();
+    const count = posAttr.count;
+    const positions = new Float32Array(count * 3);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < count; i++) {
+      v.fromBufferAttribute(posAttr, i);
+      mesh.applyBoneTransform(i, v);
+      positions[i * 3] = v.x;
+      positions[i * 3 + 1] = v.y;
+      positions[i * 3 + 2] = v.z;
+    }
+    const normals = computeSmoothNormals(positions, geom.getIndex(), count);
+    const entry = { positions, normals };
+    skinCache.set(mesh, entry);
+    return entry;
+  }
+
+  const influences = mesh.morphTargetInfluences;
+  const morphPositions = geom.morphAttributes?.position as THREE.BufferAttribute[] | undefined;
+
+  if (!influences || !morphPositions || morphPositions.length === 0) {
+    return {
+      positions: posAttr.array as Float32Array,
+      normals: normAttr ? (normAttr.array as Float32Array) : null,
+    };
+  }
+
+  const cached = morphCache.get(geom);
+  if (
+    cached &&
+    cached.weights.length === influences.length &&
+    cached.weights.every((w, idx) => Math.abs(w - (influences[idx] ?? 0)) < 1e-4)
+  ) {
+    return { positions: cached.positions, normals: cached.normals };
+  }
+
+  const count = posAttr.count;
+  const positions = cached?.positions.length === count * 3 ? cached.positions : new Float32Array(count * 3);
+
+  const basePos = posAttr.array as Float32Array;
+  positions.set(basePos);
+
+  for (let m = 0; m < morphPositions.length; m++) {
+    const w = influences[m] ?? 0;
+    if (Math.abs(w) < 1e-5) continue;
+    const mArr = morphPositions[m]!.array as Float32Array;
+    for (let i = 0; i < count * 3; i++) {
+      positions[i] = positions[i]! + mArr[i]! * w;
+    }
+  }
+
+  const normals = computeSmoothNormals(positions, geom.getIndex(), count, cached?.normals);
 
   morphCache.set(geom, {
     weights: influences.slice(),
