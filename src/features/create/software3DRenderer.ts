@@ -25,6 +25,12 @@ function clamp255(v: number): number {
   return v <= 0 ? 0 : v >= 255 ? 255 : v | 0;
 }
 
+function linearToSrgb(c: number): number {
+  if (c <= 0) return 0;
+  if (c >= 1) return 1;
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+}
+
 function packRgba(r: number, g: number, b: number, a = 255): number {
   // Little-endian ABGR for Uint32Array view over ImageData.data
   return ((a & 255) << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255);
@@ -35,7 +41,12 @@ function getTexturePixels(tex: THREE.Texture | null | undefined): CachedTextureP
   const cached = textureCache.get(tex);
   if (cached && cached.version === tex.version) return cached;
 
-  const img = tex.image as HTMLCanvasElement | HTMLImageElement | ImageBitmap | { width?: number; height?: number; data?: Uint8ClampedArray } | undefined;
+  const img = tex.image as
+    | HTMLCanvasElement
+    | HTMLImageElement
+    | ImageBitmap
+    | { width?: number; height?: number; data?: Uint8ClampedArray }
+    | undefined;
   if (!img) return null;
 
   if ('data' in img && img.data instanceof Uint8ClampedArray && img.width && img.height) {
@@ -168,28 +179,58 @@ function getEvaluatedGeometry(mesh: THREE.Mesh): {
   return { positions, normals };
 }
 
+function buildStudioBgRows(rh: number): Uint32Array<ArrayBuffer> {
+  const rows = new Uint32Array(new ArrayBuffer(rh * 4));
+  for (let y = 0; y < rh; y++) {
+    const t = rh > 1 ? y / (rh - 1) : 0;
+    let r: number;
+    let g: number;
+    let b: number;
+    if (t < 0.5) {
+      const u = t * 2;
+      r = 250 + (246 - 250) * u;
+      g = 249 + (245 - 249) * u;
+      b = 246 + (241 - 246) * u;
+    } else {
+      const u = (t - 0.5) * 2;
+      r = 246 + (236 - 246) * u;
+      g = 245 + (234 - 245) * u;
+      b = 241 + (228 - 241) * u;
+    }
+    rows[y] = packRgba(r | 0, g | 0, b | 0, 255);
+  }
+  return rows;
+}
+
 /**
  * Pure TypeScript Z-buffered textured 3D software rasterizer implementing the
- * Three.js renderer contract (`domElement`, `setSize`, `render`, `dispose`).
- *
- * Activates automatically whenever hardware WebGL is unavailable (e.g. built-in
- * webviews, headless browsers, or low-RAM mobile WebViews) so users STILL see
- * the exact same real 3D human (`sammi-human.glb`), shrinkwrapped 3D garments,
- * live Verlet 3D cloth physics, scalloped lace, rhinestones, and placed 3D details.
+ * Three.js renderer contract (`domElement`, `setSize`, `render`, `dispose`)
+ * with vertex-color support (`COLOR_0`), bilinear texture filtering, and an
+ * automatic 2× Supersampled Anti-Aliased (SSAA) HD pass when settled.
  */
 export class Software3DRenderer {
   public readonly domElement: HTMLCanvasElement;
   public readonly isSoftware = true;
 
   private ctx: CanvasRenderingContext2D | null;
-  private width = 340;
-  private height = 440;
+  private width = 420;
+  private height = 520;
   private imageData: ImageData | null = null;
   private pixels32 = new Uint32Array(0);
   private bgRowColors = new Uint32Array(0);
   private zBuf = new Float32Array(0);
 
-  // Reusable per-vertex projection scratch buffers (zero per-frame allocations)
+  // Active target buffers (points to 1× canvas buffers OR 2× SSAA buffers during HD pass)
+  private rtW = 420;
+  private rtH = 520;
+  private rtPixels = new Uint32Array(0);
+  private rtZBuf = new Float32Array(0);
+  private ssaaPixels = new Uint32Array(0);
+  private ssaaZBuf = new Float32Array(0);
+  private ssaaBgRows = new Uint32Array(0);
+  private useBilinear = false;
+
+  // Reusable per-vertex projection scratch buffers
   private vCap = 0;
   private sx = new Float32Array(0);
   private sy = new Float32Array(0);
@@ -215,16 +256,15 @@ export class Software3DRenderer {
     this.domElement.style.height = '100%';
     this.domElement.style.display = 'block';
     this.ctx = this.domElement.getContext('2d', { alpha: false });
-    this.setSize(340, 440, false);
+    this.setSize(420, 520, false);
   }
 
   public setSize(cssW: number, cssH: number, updateStyle = true): void {
-    // Keep software rasterizer crisp and fast (max 420×520 internal pixels)
-    const safeW = Math.max(180, cssW || 340);
-    const safeH = Math.max(220, cssH || 440);
-    const scale = Math.min(1, 400 / safeW, 500 / safeH);
-    const rw = Math.max(180, Math.round(safeW * scale));
-    const rh = Math.max(220, Math.round(safeH * scale));
+    const safeW = Math.max(200, cssW || 420);
+    const safeH = Math.max(240, cssH || 520);
+    const scale = Math.min(1.25, 480 / safeW, 600 / safeH);
+    const rw = Math.max(220, Math.round(safeW * scale));
+    const rh = Math.max(260, Math.round(safeH * scale));
 
     if (rw !== this.width || rh !== this.height || this.pixels32.length !== rw * rh) {
       this.width = rw;
@@ -232,27 +272,7 @@ export class Software3DRenderer {
       this.domElement.width = rw;
       this.domElement.height = rh;
       this.zBuf = new Float32Array(rw * rh);
-      this.bgRowColors = new Uint32Array(rh);
-
-      // Vertical studio gradient matching #FAF9F6 -> #F6F5F1 -> #ECEAE4
-      for (let y = 0; y < rh; y++) {
-        const t = rh > 1 ? y / (rh - 1) : 0;
-        let r: number;
-        let g: number;
-        let b: number;
-        if (t < 0.5) {
-          const u = t * 2;
-          r = 250 + (246 - 250) * u;
-          g = 249 + (245 - 249) * u;
-          b = 246 + (241 - 246) * u;
-        } else {
-          const u = (t - 0.5) * 2;
-          r = 246 + (236 - 246) * u;
-          g = 245 + (234 - 245) * u;
-          b = 241 + (228 - 241) * u;
-        }
-        this.bgRowColors[y] = packRgba(r | 0, g | 0, b | 0, 255);
-      }
+      this.bgRowColors = buildStudioBgRows(rh);
 
       if (this.ctx) {
         this.imageData = this.ctx.createImageData(rw, rh);
@@ -261,6 +281,9 @@ export class Software3DRenderer {
         this.imageData = null;
         this.pixels32 = new Uint32Array(rw * rh);
       }
+      // Clear SSAA buffers so they reallocate lazily on next HD pass
+      this.ssaaPixels = new Uint32Array(0);
+      this.ssaaZBuf = new Float32Array(0);
     }
 
     if (updateStyle) {
@@ -285,23 +308,47 @@ export class Software3DRenderer {
     this.vv = new Float32Array(next);
   }
 
-  public render(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
-    const w = this.width;
-    const h = this.height;
-    if (w <= 0 || h <= 0) return;
+  public render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, highQuality = false): void {
+    const outW = this.width;
+    const outH = this.height;
+    if (outW <= 0 || outH <= 0) return;
 
     scene.updateMatrixWorld(true);
     camera.updateMatrixWorld(true);
     this.vpMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.camPos.setFromMatrixPosition(camera.matrixWorld);
 
-    // Clear framebuffer with studio gradient & reset Z-buffer
-    const pix = this.pixels32;
-    const bgRows = this.bgRowColors;
-    for (let y = 0; y < h; y++) {
-      pix.fill(bgRows[y]!, y * w, (y + 1) * w);
+    let bgRows: Uint32Array;
+    if (highQuality) {
+      const sw = outW * 2;
+      const sh = outH * 2;
+      if (this.ssaaPixels.length !== sw * sh) {
+        this.ssaaPixels = new Uint32Array(sw * sh);
+        this.ssaaZBuf = new Float32Array(sw * sh);
+        this.ssaaBgRows = buildStudioBgRows(sh);
+      }
+      this.rtW = sw;
+      this.rtH = sh;
+      this.rtPixels = this.ssaaPixels;
+      this.rtZBuf = this.ssaaZBuf;
+      bgRows = this.ssaaBgRows;
+      this.useBilinear = true;
+    } else {
+      this.rtW = outW;
+      this.rtH = outH;
+      this.rtPixels = this.pixels32;
+      this.rtZBuf = this.zBuf;
+      bgRows = this.bgRowColors;
+      this.useBilinear = false;
     }
-    this.zBuf.fill(1e9);
+
+    const rw = this.rtW;
+    const rh = this.rtH;
+    const pix = this.rtPixels;
+    for (let y = 0; y < rh; y++) {
+      pix.fill(bgRows[y]!, y * rw, (y + 1) * rw);
+    }
+    this.rtZBuf.fill(1e9);
 
     const opaqueMeshes: THREE.Mesh[] = [];
     const transparentMeshes: THREE.Mesh[] = [];
@@ -326,6 +373,28 @@ export class Software3DRenderer {
       this.drawMesh(transparentMeshes[i]!, true);
     }
 
+    // 2×2 box-filter downsample from SSAA buffer into crisp anti-aliased output framebuffer
+    if (highQuality) {
+      const dst = this.pixels32;
+      const src = this.ssaaPixels;
+      for (let y = 0; y < outH; y++) {
+        const sy0 = y * 2 * rw;
+        const sy1 = sy0 + rw;
+        const dy = y * outW;
+        for (let x = 0; x < outW; x++) {
+          const sx0 = x * 2;
+          const p00 = src[sy0 + sx0]!;
+          const p10 = src[sy0 + sx0 + 1]!;
+          const p01 = src[sy1 + sx0]!;
+          const p11 = src[sy1 + sx0 + 1]!;
+          const r = ((p00 & 255) + (p10 & 255) + (p01 & 255) + (p11 & 255)) >> 2;
+          const g = (((p00 >> 8) & 255) + ((p10 >> 8) & 255) + ((p01 >> 8) & 255) + ((p11 >> 8) & 255)) >> 2;
+          const b = (((p00 >> 16) & 255) + ((p10 >> 16) & 255) + ((p01 >> 16) & 255) + ((p11 >> 16) & 255)) >> 2;
+          dst[dy + x] = (255 << 24) | (b << 16) | (g << 8) | r;
+        }
+      }
+    }
+
     if (this.ctx && this.imageData) {
       this.ctx.putImageData(this.imageData, 0, 0);
     }
@@ -348,6 +417,11 @@ export class Software3DRenderer {
 
     const uvAttr = geom.getAttribute('uv') as THREE.BufferAttribute | undefined;
     const uvs = uvAttr ? (uvAttr.array as Float32Array) : null;
+    const colorAttr = mat.vertexColors
+      ? (geom.getAttribute('color') as THREE.BufferAttribute | undefined)
+      : undefined;
+    const vColors = colorAttr ? (colorAttr.array as Float32Array) : null;
+    const colorStride = colorAttr ? colorAttr.itemSize : 3;
     const index = geom.getIndex();
 
     const isBasic = mat instanceof THREE.MeshBasicMaterial;
@@ -371,6 +445,7 @@ export class Software3DRenderer {
     const texRepeatX = tex ? tex.repeat.x : 1;
     const texRepeatY = tex ? tex.repeat.y : 1;
     const texFlipY = tex ? tex.flipY !== false : true;
+    const bilinear = this.useBilinear;
 
     const renderInstance = (worldMat: THREE.Matrix4) => {
       this.mvpMatrix.multiplyMatrices(this.vpMatrix, worldMat);
@@ -381,8 +456,10 @@ export class Software3DRenderer {
       const wm = worldMat.elements;
       const nm = this.normalMat.elements;
 
-      const halfW = this.width * 0.5;
-      const halfH = this.height * 0.5;
+      const w = this.rtW;
+      const h = this.rtH;
+      const halfW = w * 0.5;
+      const halfH = h * 0.5;
 
       const sx = this.sx;
       const sy = this.sy;
@@ -426,10 +503,20 @@ export class Software3DRenderer {
           vv[i] = uvs[o2 + 1]! * texRepeatY;
         }
 
+        let matR = baseR;
+        let matG = baseG;
+        let matB = baseB;
+        if (vColors) {
+          const oc = i * colorStride;
+          matR *= linearToSrgb(vColors[oc]!);
+          matG *= linearToSrgb(vColors[oc + 1]!);
+          matB *= linearToSrgb(vColors[oc + 2]!);
+        }
+
         if (isBasic) {
-          vlr[i] = baseR;
-          vlg[i] = baseG;
-          vlb[i] = baseB;
+          vlr[i] = matR;
+          vlg[i] = matG;
+          vlb[i] = matB;
           vsr[i] = 0;
         } else {
           let wnx = 0;
@@ -450,7 +537,6 @@ export class Software3DRenderer {
             }
           }
 
-          // World pos for view-vector specular & Fresnel rim
           const wx = wm[0]! * px + wm[4]! * py + wm[8]! * pz + wm[12]!;
           const wy = wm[1]! * px + wm[5]! * py + wm[9]! * pz + wm[13]!;
           const wz = wm[2]! * px + wm[6]! * py + wm[10]! * pz + wm[14]!;
@@ -464,7 +550,6 @@ export class Software3DRenderer {
             vz /= vLen;
           }
 
-          // For double-sided garments, flip normal toward camera if viewing inside
           const ndotvRaw = wnx * vx + wny * vy + wnz * vz;
           if (doubleSided && ndotvRaw < 0) {
             wnx = -wnx;
@@ -473,31 +558,28 @@ export class Software3DRenderer {
           }
           const ndotv = Math.max(0, wnx * vx + wny * vy + wnz * vz);
 
-          // Hemisphere + 3-point studio lighting (key + lavender fill + rim)
+          // Soft editorial 3-point studio lighting
           const hemiT = wny * 0.5 + 0.5;
-          let lr = 0.34 + 0.24 * hemiT;
-          let lg = 0.33 + 0.24 * hemiT;
-          let lb = 0.32 + 0.25 * hemiT;
+          let lr = 0.35 + 0.24 * hemiT;
+          let lg = 0.34 + 0.24 * hemiT;
+          let lb = 0.33 + 0.25 * hemiT;
 
-          // Wrapped diffuse for soft sculptural human & textile roll-off
-          const dKey = Math.max(0, (wnx * KEY_DIR.x + wny * KEY_DIR.y + wnz * KEY_DIR.z + 0.14) / 1.14);
+          const dKey = Math.max(0, (wnx * KEY_DIR.x + wny * KEY_DIR.y + wnz * KEY_DIR.z + 0.16) / 1.16);
           const dFill = Math.max(0, wnx * FILL_DIR.x + wny * FILL_DIR.y + wnz * FILL_DIR.z);
           const dRim = Math.max(0, wnx * RIM_DIR.x + wny * RIM_DIR.y + wnz * RIM_DIR.z);
 
-          lr += dKey * 0.64 + dFill * 0.22 + dRim * 0.28;
-          lg += dKey * 0.62 + dFill * 0.21 + dRim * 0.28;
-          lb += dKey * 0.59 + dFill * 0.25 + dRim * 0.30;
+          lr += dKey * 0.62 + dFill * 0.22 + dRim * 0.26;
+          lg += dKey * 0.60 + dFill * 0.21 + dRim * 0.26;
+          lb += dKey * 0.58 + dFill * 0.24 + dRim * 0.28;
 
-          // Subtle Fresnel rim highlight for editorial fashion depth
-          const fresnel = (1 - ndotv) * (1 - ndotv) * 0.14;
+          const fresnel = (1 - ndotv) * (1 - ndotv) * 0.12;
           lr += fresnel;
           lg += fresnel;
-          lb += fresnel * 1.04;
+          lb += fresnel * 1.03;
 
-          // Blinn-Phong studio specular highlight
-          let hx = KEY_DIR.x + vx;
-          let hy = KEY_DIR.y + vy;
-          let hz = KEY_DIR.z + vz;
+          const hx = KEY_DIR.x + vx;
+          const hy = KEY_DIR.y + vy;
+          const hz = KEY_DIR.z + vz;
           const hLen = Math.hypot(hx, hy, hz);
           let spec = 0;
           if (hLen > 1e-5) {
@@ -507,19 +589,17 @@ export class Software3DRenderer {
             }
           }
 
-          vlr[i] = baseR * lr;
-          vlg[i] = baseG * lg;
-          vlb[i] = baseB * lb;
+          vlr[i] = matR * lr;
+          vlg[i] = matG * lg;
+          vlb[i] = matB * lb;
           vsr[i] = spec;
         }
       }
 
       const idxArr = index ? index.array : null;
       const triCount = idxArr ? Math.floor(idxArr.length / 3) : Math.floor(vCount / 3);
-      const w = this.width;
-      const h = this.height;
-      const pix = this.pixels32;
-      const zBuf = this.zBuf;
+      const pix = this.rtPixels;
+      const zBuf = this.rtZBuf;
 
       const tData = texPixels ? texPixels.data : null;
       const tW = texPixels ? texPixels.width : 0;
@@ -540,7 +620,6 @@ export class Software3DRenderer {
         const x2 = sx[i2]!;
         const y2 = sy[i2]!;
 
-        // 2D signed screen area (screen Y points down, so front-facing CCW in NDC has area < 0)
         const area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
         if (!doubleSided && area >= 0) continue;
         if (Math.abs(area) < 0.08) continue;
@@ -601,16 +680,47 @@ export class Software3DRenderer {
               const v = w0 * v0 + w1 * v1 + w2 * v2;
               const uf = u - Math.floor(u);
               const vf = v - Math.floor(v);
-              const tx = Math.min(tW - 1, Math.max(0, (uf * tW) | 0));
-              const ty = Math.min(tH - 1, Math.max(0, ((texFlipY ? 1 - vf : vf) * tH) | 0));
-              const to = (ty * tW + tx) << 2;
-              const ta = tData![to + 3]! / 255;
-              if (alphaTest > 0 && ta < alphaTest) continue;
-              alpha *= ta;
-              if (alpha < 0.04) continue;
-              cr *= tData![to]! / 255;
-              cg *= tData![to + 1]! / 255;
-              cb *= tData![to + 2]! / 255;
+              const fyTex = texFlipY ? 1 - vf : vf;
+
+              if (bilinear) {
+                const txF = uf * (tW - 1);
+                const tyF = fyTex * (tH - 1);
+                const xA = Math.min(tW - 1, Math.max(0, txF | 0));
+                const yA = Math.min(tH - 1, Math.max(0, tyF | 0));
+                const xB = (xA + 1) % tW;
+                const yB = Math.min(tH - 1, yA + 1);
+                const fxB = txF - xA;
+                const fyB = tyF - yA;
+                const o00 = (yA * tW + xA) << 2;
+                const o10 = (yA * tW + xB) << 2;
+                const o01 = (yB * tW + xA) << 2;
+                const o11 = (yB * tW + xB) << 2;
+                const b00 = (1 - fxB) * (1 - fyB);
+                const b10 = fxB * (1 - fyB);
+                const b01 = (1 - fxB) * fyB;
+                const b11 = fxB * fyB;
+                const ta = (tData![o00 + 3]! * b00 + tData![o10 + 3]! * b10 + tData![o01 + 3]! * b01 + tData![o11 + 3]! * b11) / 255;
+                if (alphaTest > 0 && ta < alphaTest) continue;
+                alpha *= ta;
+                if (alpha < 0.04) continue;
+                const tr = (tData![o00]! * b00 + tData![o10]! * b10 + tData![o01]! * b01 + tData![o11]! * b11) / 255;
+                const tg = (tData![o00 + 1]! * b00 + tData![o10 + 1]! * b10 + tData![o01 + 1]! * b01 + tData![o11 + 1]! * b11) / 255;
+                const tb = (tData![o00 + 2]! * b00 + tData![o10 + 2]! * b10 + tData![o01 + 2]! * b01 + tData![o11 + 2]! * b11) / 255;
+                cr *= tr;
+                cg *= tg;
+                cb *= tb;
+              } else {
+                const tx = Math.min(tW - 1, Math.max(0, (uf * tW) | 0));
+                const ty = Math.min(tH - 1, Math.max(0, (fyTex * tH) | 0));
+                const to = (ty * tW + tx) << 2;
+                const ta = tData![to + 3]! / 255;
+                if (alphaTest > 0 && ta < alphaTest) continue;
+                alpha *= ta;
+                if (alpha < 0.04) continue;
+                cr *= tData![to]! / 255;
+                cg *= tData![to + 1]! / 255;
+                cb *= tData![to + 2]! / 255;
+              }
             }
 
             const fr = clamp255((cr + cs) * 255);
@@ -659,6 +769,8 @@ export class Software3DRenderer {
     this.imageData = null;
     this.pixels32 = new Uint32Array(0);
     this.zBuf = new Float32Array(0);
+    this.ssaaPixels = new Uint32Array(0);
+    this.ssaaZBuf = new Float32Array(0);
     this.ctx = null;
   }
 }

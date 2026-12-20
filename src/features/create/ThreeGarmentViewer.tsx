@@ -24,6 +24,7 @@ import {
   extractOrganicHumanEnvelope,
   type BodyEnvelope,
 } from './garmentMeshBuilder';
+import { buildHumanAccessories } from './humanAccessories';
 import { Software3DRenderer } from './software3DRenderer';
 
 export type ViewDirectionIndex = 0 | 1 | 2 | 3; // 0: Front, 1: Right, 2: Back, 3: Left
@@ -136,6 +137,7 @@ export function ThreeGarmentViewer({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const pivotRef = useRef<THREE.Group | null>(null);
   const figureRootRef = useRef<THREE.Group | null>(null);
+  const accessoriesHolderRef = useRef<THREE.Group | null>(null);
   const garmentHolderRef = useRef<THREE.Group | null>(null);
   const detailsHolderRef = useRef<THREE.Group | null>(null);
   const humanMeshRef = useRef<THREE.Mesh | null>(null);
@@ -144,6 +146,8 @@ export function ThreeGarmentViewer({
   const targetRotRef = useRef<number>(0);
   const currentRotRef = useRef<number>(0);
   const targetScaleRef = useRef<THREE.Vector3>(computeBodyScale(bodyType, heightCm, weightKg));
+  const softLastMoveRef = useRef<number>(0);
+  const softHdDoneRef = useRef<boolean>(false);
   const dragStateRef = useRef<{
     active: boolean;
     mode: 'orbit' | 'place';
@@ -194,10 +198,14 @@ export function ThreeGarmentViewer({
       next -= Math.PI * 2;
     }
     targetRotRef.current = next;
+    softLastMoveRef.current = performance.now();
+    softHdDoneRef.current = false;
   }, [directionIndex]);
 
   useEffect(() => {
     targetScaleRef.current.copy(computeBodyScale(bodyType, heightCm, weightKg));
+    softLastMoveRef.current = performance.now();
+    softHdDoneRef.current = false;
     const hm = humanMeshRef.current;
     if (hm) {
       applyOrganicHumanMorphs(hm, bodyType, heightCm, weightKg);
@@ -324,6 +332,9 @@ export function ThreeGarmentViewer({
     const bodyHolder = new THREE.Group();
     figureRoot.add(bodyHolder);
 
+    const accessoriesHolder = new THREE.Group();
+    figureRoot.add(accessoriesHolder);
+
     const garmentHolder = new THREE.Group();
     figureRoot.add(garmentHolder);
 
@@ -335,19 +346,21 @@ export function ThreeGarmentViewer({
 
     pivotRef.current = pivot;
     figureRootRef.current = figureRoot;
+    accessoriesHolderRef.current = accessoriesHolder;
     garmentHolderRef.current = garmentHolder;
     detailsHolderRef.current = detailsHolder;
 
     let cancelled = false;
     const organicMannequinMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe2c4ae, // Natural warm studio human skin tone (realistic Clo3D-style 3D human figure)
-      roughness: 0.54,
+      color: 0xffffff, // Multiplies with COLOR_0 realistic warm skin, eyes, brows & natural lips
+      vertexColors: true,
+      roughness: 0.52,
       metalness: 0.0,
       sheen: 0.22,
       sheenRoughness: 0.72,
       sheenColor: new THREE.Color(0xfff1e6),
-      clearcoat: 0.03,
-      clearcoatRoughness: 0.76,
+      clearcoat: 0.06,
+      clearcoatRoughness: 0.62,
     });
 
     const loader = new GLTFLoader();
@@ -386,7 +399,9 @@ export function ThreeGarmentViewer({
       const h = Math.max(300, host.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer!.setSize(w, h, false);
+      renderer.setSize(w, h, false);
+      softLastMoveRef.current = performance.now();
+      softHdDoneRef.current = false;
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -397,20 +412,38 @@ export function ThreeGarmentViewer({
     let lastSoftRender = 0;
     let prevRot = currentRotRef.current;
     const isSoftwareMode = !webglRenderer;
+    softLastMoveRef.current = performance.now();
+    softHdDoneRef.current = false;
 
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
       const now = performance.now();
-      if (isSoftwareMode && now - lastSoftRender < 32) {
-        return;
+
+      const diff = targetRotRef.current - currentRotRef.current;
+      const scaleDiff = figureRoot.scale.distanceTo(targetScaleRef.current);
+      const isActivelyMoving = Math.abs(diff) > 0.0015 || scaleDiff > 0.002 || dragStateRef.current.active;
+
+      if (isActivelyMoving) {
+        softLastMoveRef.current = now;
+        softHdDoneRef.current = false;
       }
-      lastSoftRender = now;
+
+      if (isSoftwareMode) {
+        const settled = !isActivelyMoving && now - softLastMoveRef.current >= 260;
+        if (settled && softHdDoneRef.current) {
+          return;
+        }
+        if (!settled && now - lastSoftRender < 32) {
+          return;
+        }
+        lastSoftRender = now;
+      }
+
       const dt = Math.max(0.004, Math.min(0.04, (now - prevTime) / 1000));
       prevTime = now;
 
-      const diff = targetRotRef.current - currentRotRef.current;
       if (Math.abs(diff) > 0.001) {
-        currentRotRef.current += diff * 0.15;
+        currentRotRef.current += diff * 0.16;
       } else {
         currentRotRef.current = targetRotRef.current;
       }
@@ -419,14 +452,22 @@ export function ThreeGarmentViewer({
       prevRot = currentRotRef.current;
 
       pivot.rotation.y = currentRotRef.current;
-      figureRoot.scale.lerp(targetScaleRef.current, 0.16);
+      figureRoot.scale.lerp(targetScaleRef.current, 0.18);
 
       const sims = clothSimsRef.current;
       for (let i = 0; i < sims.length; i++) {
         sims[i]!.step(dt, angularVelY);
       }
 
-      renderer.render(scene, camera);
+      if (renderer instanceof Software3DRenderer) {
+        const settled = !isActivelyMoving && now - softLastMoveRef.current >= 260;
+        renderer.render(scene, camera, settled);
+        if (settled) {
+          softHdDoneRef.current = true;
+        }
+      } else {
+        renderer.render(scene, camera);
+      }
     };
     animate();
 
@@ -439,6 +480,7 @@ export function ThreeGarmentViewer({
       }
       clothSimsRef.current = [];
       disposeGroup(bodyHolder);
+      disposeGroup(accessoriesHolder);
       disposeGroup(detailsHolder);
       organicMannequinMat.dispose();
       shadowTex.dispose();
@@ -447,12 +489,34 @@ export function ThreeGarmentViewer({
       cameraRef.current = null;
       pivotRef.current = null;
       figureRootRef.current = null;
+      accessoriesHolderRef.current = null;
       garmentHolderRef.current = null;
       detailsHolderRef.current = null;
       humanMeshRef.current = null;
       setBodyEnvelope(null);
     };
   }, [viewMode, renderEngine, fullScreen]);
+
+  // Build live-fitted 3D editorial hair & minimalist studio shoes on the morphed human figure
+  useEffect(() => {
+    const holder = accessoriesHolderRef.current;
+    const hm = humanMeshRef.current;
+    if (!holder || !hm || !bodyEnvelope) return;
+
+    while (holder.children.length > 0) {
+      holder.remove(holder.children[0]!);
+    }
+
+    const { group, textures } = buildHumanAccessories(hm, bodyType);
+    holder.add(group);
+    softLastMoveRef.current = performance.now();
+    softHdDoneRef.current = false;
+
+    return () => {
+      disposeGroup(group);
+      textures.forEach((t) => t.dispose());
+    };
+  }, [bodyType, bodyEnvelope, viewMode, renderEngine, fullScreen]);
 
   // Rebuild shrinkwrapped garment & live Verlet cloth simulation
   useEffect(() => {
@@ -472,6 +536,8 @@ export function ThreeGarmentViewer({
     holder.add(group);
     clothSimsRef.current = clothSims;
     clothSims.forEach((s) => s.triggerWindGust(0.35));
+    softLastMoveRef.current = performance.now();
+    softHdDoneRef.current = false;
 
     return () => {
       clothSimsRef.current = [];
@@ -497,6 +563,8 @@ export function ThreeGarmentViewer({
     if (draftDetail) {
       holder.add(buildPlacedDetailMesh(draftDetail, fabric.hex, true));
     }
+    softLastMoveRef.current = performance.now();
+    softHdDoneRef.current = false;
 
     return () => {
       while (holder.children.length > 0) {
@@ -563,6 +631,8 @@ export function ThreeGarmentViewer({
 
   const handleWindGust = () => {
     clothSimsRef.current.forEach((s) => s.triggerWindGust(1.4));
+    softLastMoveRef.current = performance.now() + 900;
+    softHdDoneRef.current = false;
   };
 
   const handleGenerateAiPhoto = async () => {

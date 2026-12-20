@@ -77,7 +77,7 @@ export function buildFabricPbrMaps(
     ctx.fillRect(0, 0, 512, 512);
 
     const light = isLightHex(fabric.hex);
-    const lineTone = light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.09)';
+    const lineTone = light ? 'rgba(0,0,0,0.048)' : 'rgba(255,255,255,0.055)';
 
     if (isDenimLook) {
       // Authentic indigo/ecru 3x1 diagonal denim twill + organic vertical slub + subtle vintage thigh fade
@@ -115,8 +115,8 @@ export function buildFabricPbrMaps(
 
       if (fabric.texturePattern === 'twill') {
         ctx.strokeStyle = lineTone;
-        ctx.lineWidth = 1.6;
-        for (let i = -512; i < 1024; i += 6) {
+        ctx.lineWidth = 1.4;
+        for (let i = -512; i < 1024; i += 10) {
           ctx.beginPath();
           ctx.moveTo(i, 0);
           ctx.lineTo(i + 512, 512);
@@ -1511,8 +1511,8 @@ export function buildShrinkwrappedGarment(
         const u = j / segs;
         const theta = u * Math.PI * 2 - Math.PI;
         const c = sampleCollar(theta);
-        const y = i === 1 ? c.y - 0.002 : c.y - dropH;
-        const r = c.r + (i === 1 ? 0.0035 : 0.024);
+        const y = i === 1 ? c.y - 0.003 : c.y - dropH;
+        const r = c.r + (i === 1 ? 0.0025 : 0.016);
         pos.push(Math.sin(theta) * r, y, Math.cos(theta) * r);
         uvs.push(u, v);
       }
@@ -1540,8 +1540,8 @@ export function buildShrinkwrappedGarment(
     const pos: number[] = [];
     const uvs: number[] = [];
     const idx: number[] = [];
-    const tTop = Math.max(0.05, endT - 0.03);
-    const tBot = Math.min(1.04, endT + 0.10);
+    const tTop = Math.max(0.05, endT - 0.02);
+    const tBot = Math.min(0.99, endT + 0.068);
     for (let i = 0; i <= 1; i++) {
       const t = i === 1 ? tTop : tBot;
       const fr = sampleLimbCenterline(arm.start, arm.mid, arm.end, Math.min(1, t));
@@ -1550,7 +1550,7 @@ export function buildShrinkwrappedGarment(
       for (let j = 0; j <= segs; j++) {
         const u = j / segs;
         const phi = u * Math.PI * 2 - Math.PI;
-        const r = sampleLimbBodyR(arm, Math.min(1, t), phi) + ease + (i === 0 ? 0.014 : 0.004);
+        const r = sampleLimbBodyR(arm, Math.min(1, t), phi) + ease + (i === 0 ? 0.007 : 0.002);
         pos.push(
           center.x + (fr.uAxis.x * Math.cos(phi) + fr.vAxis.x * Math.sin(phi)) * r,
           center.y + (fr.uAxis.y * Math.cos(phi) + fr.vAxis.y * Math.sin(phi)) * r,
@@ -1620,46 +1620,58 @@ export function buildShrinkwrappedGarment(
       segs,
     } = opts;
 
+    const anchorY = Math.max(env.yMin + 0.04, env.hipsY - 0.035);
     const chestRef = new Float32Array(segs);
     const hipRef = new Float32Array(segs);
-    const yMinRef = new Float32Array(segs);
+    const anchorRef = new Float32Array(segs);
     for (let j = 0; j < segs; j++) {
       const theta = (j / segs) * Math.PI * 2 - Math.PI;
       chestRef[j] = sampleTorsoBodyR(env, env.chestY, theta);
       hipRef[j] = sampleTorsoBodyR(env, env.hipsY, theta);
-      yMinRef[j] = sampleTorsoBodyR(env, env.yMin, theta);
     }
-    // Smooth the hip & bottom transition reference rings so skirt/coat drapes stay silky
     smoothRadiusRing(hipRef, 4, true);
-    smoothRadiusRing(yMinRef, 4, true);
+
+    const evalUpperRadius = (y: number, theta: number, segIdx: number): number => {
+      const chestR = chestRef[segIdx]!;
+      const hipR = hipRef[segIdx]!;
+      const hipZone = isBottom ? 0 : Math.exp(-Math.pow((y - (env.hipsY - 0.02)) / 0.14, 2));
+      const upperZone = isBottom ? 0 : Math.exp(-Math.pow((y - (env.shoulderY - 0.02)) / 0.10, 2));
+      const zoneMargin = hipZone * 0.007 + upperZone * 0.005;
+      const bodyR = sampleTorsoBodyR(env, y, theta);
+      const belowChest = THREE.MathUtils.clamp((env.chestY - y) / Math.max(0.15, env.chestY - yBottom), 0, 1);
+      const relaxedBody = Math.max(
+        bodyR,
+        THREE.MathUtils.lerp(bodyR, Math.max(chestR * 0.96, hipR * 0.98), drapeFromChest * belowChest),
+      );
+      const topFactor = THREE.MathUtils.clamp((yTopBack - y) / 0.08, 0.85, 1.0);
+      return relaxedBody + baseEase * topFactor + zoneMargin;
+    };
+
+    // Exact C0/C1-continuous gravity-drape anchor ring at widest hip/glute contour (ZERO butt shelf!)
+    for (let j = 0; j < segs; j++) {
+      const theta = (j / segs) * Math.PI * 2 - Math.PI;
+      const hipVal = evalUpperRadius(env.hipsY, theta, j);
+      const anchorVal = evalUpperRadius(anchorY, theta, j);
+      anchorRef[j] = Math.max(hipVal, anchorVal);
+    }
+    smoothRadiusRing(anchorRef, 5, true);
 
     const evalRadius = (y: number, theta: number): number => {
       const normTheta = ((theta + Math.PI) / (Math.PI * 2) + 10) % 1;
       const segIdx = ((Math.round(normTheta * segs) % segs) + segs) % segs;
-      const chestR = chestRef[segIdx]!;
-      const hipR = hipRef[segIdx]!;
-      const bottomBodyR = yMinRef[segIdx]!;
-
-      // Extra smooth anatomical clearance over high-curvature pelvis/glutes & clavicles/scapulae
-      const hipZone = isBottom ? 0 : Math.exp(-Math.pow((y - (env.hipsY - 0.02)) / 0.14, 2));
-      const upperZone = isBottom ? 0 : Math.exp(-Math.pow((y - (env.shoulderY - 0.02)) / 0.10, 2));
-      const zoneMargin = hipZone * 0.007 + upperZone * 0.005;
 
       let r: number;
-      if (y >= env.yMin) {
-        const bodyR = sampleTorsoBodyR(env, y, theta);
-        const belowChest = THREE.MathUtils.clamp((env.chestY - y) / Math.max(0.15, env.chestY - yBottom), 0, 1);
-        const relaxedBody = Math.max(
-          bodyR,
-          THREE.MathUtils.lerp(bodyR, Math.max(chestR * 0.96, hipR * 0.98), drapeFromChest * belowChest),
-        );
-        const topFactor = THREE.MathUtils.clamp((yTopBack - y) / 0.08, 0.85, 1.0);
-        r = relaxedBody + baseEase * topFactor + zoneMargin;
+      if (y >= anchorY) {
+        r = evalUpperRadius(y, theta, segIdx);
       } else {
-        const belowHipFrac = THREE.MathUtils.clamp((env.yMin - y) / Math.max(0.15, env.yMin - yBottom), 0, 1);
-        const startR = bottomBodyR + baseEase + zoneMargin;
-        const flaredR = startR * (1 + hemFlare * belowHipFrac);
-        const pleat = Math.sin(theta * 10) * pleatAmp * belowHipFrac;
+        // True Blender-style gravity drape: hang smoothly from hip/glute anchor contour without caving under glutes
+        const belowHipFrac = THREE.MathUtils.clamp((anchorY - y) / Math.max(0.18, anchorY - yBottom), 0, 1);
+        const smoothFlare = Math.pow(belowHipFrac, 1.25);
+        const startR = anchorRef[segIdx]!;
+        const bodyFloorR = y >= env.yMin ? sampleTorsoBodyR(env, y, theta) + baseEase * 0.9 : 0;
+        const baseDrapeR = Math.max(startR, bodyFloorR);
+        const flaredR = baseDrapeR * (1 + hemFlare * smoothFlare);
+        const pleat = Math.sin(theta * 10) * pleatAmp * smoothFlare;
         r = flaredR + pleat;
       }
 
@@ -1695,6 +1707,21 @@ export function buildShrinkwrappedGarment(
       smoothRadiusRing(rRow, passes, true);
       gridR.push(rRow);
       gridY.push(yRow);
+    }
+
+    // 5-pass vertical C2 smoothing across body rings (guaranteeing silky silhouette with zero hip/butt kinks!)
+    const tmpCol = new Float32Array(rings + 1);
+    for (let pass = 0; pass < 5; pass++) {
+      for (let j = 0; j < segs; j++) {
+        const theta = (j / segs) * Math.PI * 2 - Math.PI;
+        for (let i = 0; i <= rings; i++) tmpCol[i] = gridR[i]![j]!;
+        for (let i = 1; i < rings; i++) {
+          const smoothed = tmpCol[i - 1]! * 0.25 + tmpCol[i]! * 0.5 + tmpCol[i + 1]! * 0.25;
+          const y = gridY[i]![j]!;
+          const minBody = y >= env.yMin ? sampleTorsoBodyR(env, y, theta) + 0.008 : 0;
+          gridR[i]![j] = Math.max(smoothed, minBody);
+        }
+      }
     }
 
     // REAL BLENDER SHOULDER YOKE: 5 rings curving UP & INWARD over the trapezius/deltoid tops
@@ -2634,10 +2661,10 @@ export function buildShrinkwrappedGarment(
   // ===== SHRINKWRAPPED ANATOMICAL SLEEVES =====
   if (details.sleeves !== 'sleeveless') {
     const isShort = details.sleeves === 'short';
-    const sleeveEndT = isShort ? 0.34 : 0.96;
+    const sleeveEndT = isShort ? 0.36 : 0.90;
     const sleeveEaseTop = baseEase + 0.002;
-    const sleeveEaseBot = isShort ? baseEase + 0.008 : baseEase + (details.cuffs === 'ribbed' ? -0.002 : 0.005);
-    const hasCuff = !isShort && details.cuffs !== 'none';
+    const sleeveEaseBot = isShort ? baseEase + 0.005 : baseEase * 0.72 + (details.cuffs === 'ribbed' ? -0.001 : 0.003);
+    const hasCuff = !isShort && details.cuffs !== 'none' && !(laceMat && laceZones.includes('sleeves'));
 
     for (const arm of [env.leftArm, env.rightArm]) {
       group.add(
@@ -2683,9 +2710,9 @@ export function buildShrinkwrappedGarment(
       isShirt ? 0.22 : 0.34,
       details.collar === 'lapel',
     );
-  } else {
-    // Crisp curved crewneck / V-neck rib band hugging the real neck base!
-    group.add(buildCollarRingBand(sampleCollar, 0.020, 0.003, 64, trimMat));
+  } else if (!(laceMat && laceZones.includes('neckline'))) {
+    // Crisp curved crewneck / V-neck rib band hugging the real neck base (omitted when delicate neckline lace is active)
+    group.add(buildCollarRingBand(sampleCollar, 0.016, 0.0025, 64, trimMat));
   }
 
   // ===== SURFACE-CONFORMING HARDWARE (ZIPPER, BUTTONS, POCKETS) =====
