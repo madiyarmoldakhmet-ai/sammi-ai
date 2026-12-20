@@ -15,8 +15,6 @@ import {
 import {
   fetchRenderStatus,
   generatePhotorealisticLookbook,
-  getSavedRenderKey,
-  setSavedRenderKey,
   type RenderStatus,
 } from './createRenderClient';
 import { buildPlacedDetailMesh } from './detailMeshes';
@@ -167,9 +165,11 @@ export function ThreeGarmentViewer({
   );
 
   // Photorealistic AI Lookbook state
-  const [renderStatus, setRenderStatus] = useState<RenderStatus | null>(null);
-  const [renderKeyInput, setRenderKeyInput] = useState(() => getSavedRenderKey());
-  const [showKeyForm, setShowKeyForm] = useState(false);
+  const [renderStatus, setRenderStatus] = useState<RenderStatus>({
+    configured: true,
+    provider: 'flux_space',
+    mode: 'server',
+  });
   const [aiPhotoUrl, setAiPhotoUrl] = useState<string | null>(null);
   const [aiPhotoMeta, setAiPhotoMeta] = useState<{ model: string; angleLabel: string } | null>(null);
   const [aiPhotoBusy, setAiPhotoBusy] = useState(false);
@@ -713,87 +713,22 @@ export function ThreeGarmentViewer({
                 </div>
               ) : null}
 
-              {renderStatus?.configured ? (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-emerald-700">
-                      ● Провайдер подключён ({renderStatus.provider})
-                    </span>
-                    {renderStatus.mode !== 'server' ? (
-                      <button
-                        type="button"
-                        onClick={() => setShowKeyForm((v) => !v)}
-                        className="text-[11px] text-gray-600 underline hover:text-ink"
-                      >
-                        Сменить ключ
-                      </button>
-                    ) : null}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={aiPhotoBusy}
-                    onClick={() => void handleGenerateAiPhoto()}
-                    className="w-full bg-brand-500 py-3 text-xs font-semibold uppercase tracking-wider text-paper transition-colors hover:bg-brand-600 disabled:opacity-50"
-                  >
-                    {aiPhotoBusy ? 'Создаём фото на модели (5–15 сек)…' : '✨ Сгенерировать фото на живой модели'}
-                  </button>
+              <div className="space-y-2.5 border-t border-gray-100 pt-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-emerald-700">
+                    ● AI-студия готова ({renderStatus.provider === 'fal' ? 'FLUX Pro' : 'FLUX.1'})
+                  </span>
+                  <span className="text-[11px] text-gray-500">Без ключей и регистрации</span>
                 </div>
-              ) : (
-                <div className="space-y-3 border-t border-gray-100 pt-3">
-                  <p className="text-xs text-gray-800">
-                    SAMMI не подставляет фальшивые стоковые фото. Чтобы включить живую генерацию (FLUX.1 / Gemini Image),
-                    добавьте ключ провайдера — бесплатный токен <strong>Hugging Face (`hf_...`)</strong> создаётся за 10 секунд на{' '}
-                    <a
-                      href="https://huggingface.co/settings/tokens"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-semibold text-brand-600 underline"
-                    >
-                      huggingface.co/settings/tokens
-                    </a>{' '}
-                    (или ключ Fal.ai / Google AI Studio с биллингом).
-                  </p>
-                </div>
-              )}
-
-              {!renderStatus?.configured || showKeyForm ? (
-                <div className="space-y-2">
-                  <input
-                    type="password"
-                    value={renderKeyInput}
-                    onChange={(e) => setRenderKeyInput(e.target.value)}
-                    placeholder="Вставьте токен hf_... (Hugging Face), Fal.ai или Gemini Image"
-                    className="w-full border border-gray-200 bg-milk px-3 py-2 text-xs outline-none focus:border-ink"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSavedRenderKey(renderKeyInput);
-                        setShowKeyForm(false);
-                        setAiPhotoError(null);
-                        void fetchRenderStatus().then(setRenderStatus);
-                      }}
-                      className="flex-1 bg-ink py-2 text-xs font-semibold text-paper hover:bg-brand-500"
-                    >
-                      Сохранить ключ и активировать
-                    </button>
-                    {renderKeyInput ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRenderKeyInput('');
-                          setSavedRenderKey('');
-                          void fetchRenderStatus().then(setRenderStatus);
-                        }}
-                        className="border border-gray-200 px-3 py-2 text-xs text-gray-600 hover:border-ink"
-                      >
-                        Очистить
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
+                <button
+                  type="button"
+                  disabled={aiPhotoBusy}
+                  onClick={() => void handleGenerateAiPhoto()}
+                  className="w-full bg-brand-500 py-3 text-xs font-semibold uppercase tracking-wider text-paper transition-colors hover:bg-brand-600 disabled:opacity-50"
+                >
+                  {aiPhotoBusy ? 'Создаём студийное фото (5–15 сек)…' : '✨ Сгенерировать фото на живой модели'}
+                </button>
+              </div>
             </div>
           )}
         </div>

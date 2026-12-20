@@ -1,7 +1,7 @@
 import type { CreateGarmentDetails, CreateGarmentType, FabricItem } from '@/features/platform/types';
 import type { BodyType, ViewDirectionIndex } from './ThreeGarmentViewer';
 
-export type RenderProviderId = 'fal' | 'huggingface' | 'gemini';
+export type RenderProviderId = 'fal' | 'huggingface' | 'gemini' | 'flux_space' | 'aihorde';
 
 export interface RenderStatus {
   configured: boolean;
@@ -17,31 +17,109 @@ export interface PhotorealisticRenderResponse {
 }
 
 const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api').replace(/\/+$/, '');
-const RENDER_KEY_STORAGE = 'sammi-render-api-key';
-
-export function getSavedRenderKey(): string {
-  try {
-    return window.localStorage.getItem(RENDER_KEY_STORAGE)?.trim() || '';
-  } catch {
-    return '';
-  }
-}
-
-export function setSavedRenderKey(key: string): void {
-  try {
-    const clean = key.trim();
-    if (!clean) window.localStorage.removeItem(RENDER_KEY_STORAGE);
-    else window.localStorage.setItem(RENDER_KEY_STORAGE, clean);
-  } catch {
-    // ignore storage errors
-  }
-}
+const FLUX_SPACE_URL = 'https://black-forest-labs-flux-1-schnell.hf.space';
 
 function directionToAngle(dir: ViewDirectionIndex): 'front' | 'right' | 'back' | 'left' {
   if (dir === 1) return 'right';
   if (dir === 2) return 'back';
   if (dir === 3) return 'left';
   return 'front';
+}
+
+function buildClientPrompt(input: {
+  garmentType: CreateGarmentType;
+  fabric: FabricItem;
+  details: CreateGarmentDetails;
+  bodyType: BodyType;
+  heightCm: number;
+  weightKg: number;
+  directionIndex: ViewDirectionIndex;
+  userPrompt?: string;
+}): string {
+  const garmentMap: Record<CreateGarmentType, string> = {
+    tshirt: 'tailored t-shirt',
+    hoodie: 'heavyweight designer hoodie',
+    shirt: 'tailored button-down shirt',
+    trousers: 'tailored high-waisted trousers',
+    jeans: 'structured 5-pocket designer denim jeans with contrast ochre topstitching, belt loops, brass button, and copper rivets',
+    skirt: 'tailored A-line skirt',
+    dress: 'structured contemporary fashion dress',
+    jacket: 'tailored outerwear jacket',
+    coat: 'tailored wool-style overcoat',
+  };
+  const bodyMap: Record<BodyType, string> = {
+    female: 'female fashion editorial model',
+    male: 'male fashion editorial model',
+    neutral: 'androgynous fashion editorial model',
+  };
+  const angleMap: Record<ViewDirectionIndex, string> = {
+    0: 'straight-on front full-body view facing the camera',
+    1: 'clean right-side profile full-body view',
+    2: 'straight-on full-body back view',
+    3: 'clean left-side profile full-body view',
+  };
+  const isBottom = input.garmentType === 'trousers' || input.garmentType === 'jeans' || input.garmentType === 'skirt';
+  const companion = isBottom
+    ? 'paired with a simple neutral off-white fitted knit top and minimalist black leather shoes'
+    : 'paired with minimalist dark tailored trousers and clean black studio boots';
+
+  const extras: string[] = [];
+  if (input.details.fit && input.details.fit !== 'regular') extras.push(`${input.details.fit} fit`);
+  if (input.details.length === 'cropped') {
+    extras.push(input.garmentType === 'skirt' || input.garmentType === 'dress' ? 'mini mid-thigh length' : 'cropped length');
+  } else if (input.details.length && input.details.length !== 'regular') {
+    extras.push(`${input.details.length} length`);
+  }
+  if (input.details.pattern === 'rhinestones') extras.push('adorned with sparkling crystal rhinestones scattered across the fabric');
+  else if (input.details.pattern === 'floral') extras.push('vibrant botanical floral flower-print fabric');
+  else if (input.details.pattern === 'plaid') extras.push('classic tartan plaid check pattern');
+  else if (input.details.pattern === 'polka_dot') extras.push('classic polka-dot pattern');
+  else if (input.details.pattern === 'leopard') extras.push('editorial leopard print');
+  if (input.details.printText.trim()) extras.push(`minimalist chest text "${input.details.printText.trim()}"`);
+
+  return [
+    `High-fashion luxury lookbook studio photograph, ${angleMap[input.directionIndex]}.`,
+    `A real ${bodyMap[input.bodyType]} (${Math.round(input.heightCm)} cm tall, ${Math.round(input.weightKg)} kg build) standing naturally on a seamless warm off-white studio cyclorama.`,
+    `Wearing a bespoke ${garmentMap[input.garmentType]} crafted from ${input.fabric.shadeName} (${input.fabric.hex}) ${input.fabric.materialType} (${input.fabric.name}), ${companion}.`,
+    extras.length > 0 ? `Details: ${extras.join(', ')}.` : '',
+    `Photorealistic real-world fabric physics, natural gravity folds, crisp stitching, soft diffused studio softbox lighting, 85mm lens, Zara Studio / Massimo Dutti campaign quality, no text watermarks.`,
+    input.userPrompt?.trim() ? `Additional styling note: ${input.userPrompt.trim()}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+async function runBrowserFluxSpaceFallback(prompt: string): Promise<PhotorealisticRenderResponse> {
+  const startRes = await fetch(`${FLUX_SPACE_URL}/gradio_api/call/infer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: [prompt, 0, true, 768, 1024, 4] }),
+  });
+  if (!startRes.ok) {
+    throw new Error(`AI-студия временно занята (HTTP ${startRes.status}). Попробуйте ещё раз через пару секунд.`);
+  }
+  const { event_id: eventId } = (await startRes.json()) as { event_id?: string };
+  if (!eventId) throw new Error('AI-студия не вернула идентификатор задачи.');
+
+  const sseRes = await fetch(`${FLUX_SPACE_URL}/gradio_api/call/infer/${encodeURIComponent(eventId)}`);
+  if (!sseRes.ok) {
+    throw new Error(`AI-студия не ответила (HTTP ${sseRes.status}).`);
+  }
+  const sseText = await sseRes.text();
+  const dataMatch = /event:\s*complete[\s\S]*?data:\s*(\[[\s\S]*?\])(?:\r?\n|$)/i.exec(sseText);
+  if (!dataMatch?.[1]) {
+    throw new Error('AI-студия сейчас перегружена. Повторите попытку через 5–10 секунд.');
+  }
+  const parsed = JSON.parse(dataMatch[1]) as Array<{ url?: string; path?: string }>;
+  const imgUrl = parsed[0]?.url || (parsed[0]?.path ? `${FLUX_SPACE_URL}/gradio_api/file=${parsed[0].path}` : '');
+  if (!imgUrl) throw new Error('Не удалось получить ссылку на сгенерированное фото.');
+
+  return {
+    provider: 'flux_space',
+    model: 'FLUX.1-schnell',
+    imageDataUrl: imgUrl,
+    promptUsed: prompt,
+  };
 }
 
 export async function fetchRenderStatus(): Promise<RenderStatus> {
@@ -54,20 +132,9 @@ export async function fetchRenderStatus(): Promise<RenderStatus> {
       }
     }
   } catch {
-    // ignore network failure
+    // Built-in FLUX Studio fallback still works directly from browser
   }
-
-  const localKey = getSavedRenderKey();
-  if (localKey) {
-    const provider: RenderProviderId = localKey.startsWith('hf_')
-      ? 'huggingface'
-      : localKey.startsWith('AIza') || localKey.startsWith('AQ.')
-        ? 'gemini'
-        : 'fal';
-    return { configured: true, provider, mode: 'browser_key' };
-  }
-
-  return { configured: false, provider: null, mode: 'unconfigured' };
+  return { configured: true, provider: 'flux_space', mode: 'server' };
 }
 
 export async function generatePhotorealisticLookbook(input: {
@@ -81,36 +148,34 @@ export async function generatePhotorealisticLookbook(input: {
   userPrompt?: string;
   referenceImageDataUrl?: string | null;
 }): Promise<PhotorealisticRenderResponse> {
-  const localKey = getSavedRenderKey();
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (localKey) {
-    headers['X-Render-Key'] = localKey;
+  try {
+    const res = await fetch(`${API_BASE}/ai/render`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        garmentType: input.garmentType,
+        fabricName: input.fabric.name,
+        fabricHex: input.fabric.hex,
+        fabricShade: input.fabric.shadeName,
+        fabricMaterial: input.fabric.materialType,
+        fabricComposition: input.fabric.composition,
+        details: input.details,
+        bodyType: input.bodyType,
+        heightCm: input.heightCm,
+        weightKg: input.weightKg,
+        angle: directionToAngle(input.directionIndex),
+        userPrompt: input.userPrompt,
+        referenceImageDataUrl: input.referenceImageDataUrl ?? null,
+      }),
+    });
+
+    if (res.ok) {
+      return (await res.json()) as PhotorealisticRenderResponse;
+    }
+  } catch {
+    // Fall through to direct browser FLUX Studio call (uses user's own IP quota)
   }
 
-  const res = await fetch(`${API_BASE}/ai/render`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      garmentType: input.garmentType,
-      fabricName: input.fabric.name,
-      fabricHex: input.fabric.hex,
-      fabricShade: input.fabric.shadeName,
-      fabricMaterial: input.fabric.materialType,
-      fabricComposition: input.fabric.composition,
-      details: input.details,
-      bodyType: input.bodyType,
-      heightCm: input.heightCm,
-      weightKg: input.weightKg,
-      angle: directionToAngle(input.directionIndex),
-      userPrompt: input.userPrompt,
-      referenceImageDataUrl: input.referenceImageDataUrl ?? null,
-    }),
-  });
-
-  if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
-    throw new Error(err.message || err.error || `Ошибка генерации фото (HTTP ${res.status})`);
-  }
-
-  return (await res.json()) as PhotorealisticRenderResponse;
+  const prompt = buildClientPrompt(input);
+  return runBrowserFluxSpaceFallback(prompt);
 }

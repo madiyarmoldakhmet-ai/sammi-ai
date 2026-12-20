@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ApiError } from './errors.js';
 
-export type ImageRenderProviderId = 'fal' | 'huggingface' | 'gemini';
+export type ImageRenderProviderId = 'fal' | 'huggingface' | 'gemini' | 'flux_space' | 'aihorde';
 
 export const RenderRequestSchema = z.object({
   garmentType: z.enum([
@@ -29,6 +29,7 @@ export const RenderRequestSchema = z.object({
     cuffs: z.string().max(40),
     hood: z.boolean(),
     length: z.string().max(40),
+    lengthAdjustCm: z.number().min(-25).max(25).optional(),
     fit: z.string().max(40),
     pattern: z.string().max(40),
     printText: z.string().max(40),
@@ -55,8 +56,8 @@ const GARMENT_EN: Record<RenderRequest['garmentType'], string> = {
   hoodie: 'heavyweight designer hoodie',
   shirt: 'tailored button-down shirt',
   trousers: 'tailored high-waisted trousers',
-  jeans: 'structured designer denim jeans',
-  skirt: 'tailored A-line midi skirt',
+  jeans: 'structured 5-pocket designer denim jeans with golden-ochre contrast topstitching, belt loops, brass waist button, and copper pocket rivets',
+  skirt: 'tailored A-line skirt',
   dress: 'structured contemporary fashion dress',
   jacket: 'tailored outerwear jacket',
   coat: 'tailored wool-style overcoat',
@@ -87,7 +88,17 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
 
   const detailBits: string[] = [];
   if (req.details.fit && req.details.fit !== 'regular') detailBits.push(`${req.details.fit} fit`);
-  if (req.details.length && req.details.length !== 'regular') detailBits.push(`${req.details.length} length`);
+  if (req.details.length === 'cropped') {
+    detailBits.push(
+      req.garmentType === 'skirt' || req.garmentType === 'dress'
+        ? (req.details.lengthAdjustCm ?? 0) <= -6
+          ? 'short mini length above mid-thigh'
+          : 'mini mid-thigh length'
+        : 'cropped waist length',
+    );
+  } else if (req.details.length && req.details.length !== 'regular') {
+    detailBits.push(`${req.details.length} length`);
+  }
   if (!isBottom) {
     if (req.details.collar && req.details.collar !== 'crew') detailBits.push(`${req.details.collar} collar`);
     if (req.details.hood) detailBits.push('attached hood');
@@ -97,7 +108,19 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   if (req.details.pockets && req.details.pockets !== 'none') detailBits.push(`${req.details.pockets} pockets`);
   if (req.details.buttons && req.details.buttons !== 'none') detailBits.push(`${req.details.buttons} buttons`);
   if (req.details.zipper && req.details.zipper !== 'none') detailBits.push(`${req.details.zipper} zipper`);
-  if (req.details.pattern && req.details.pattern !== 'solid') detailBits.push(`${req.details.pattern} subtle pattern`);
+  if (req.details.pattern === 'rhinestones') {
+    detailBits.push('adorned with sparkling faceted crystal rhinestones scattered across the fabric');
+  } else if (req.details.pattern === 'floral') {
+    detailBits.push('vibrant botanical floral flower-print fabric');
+  } else if (req.details.pattern === 'plaid') {
+    detailBits.push('classic tailored tartan plaid check pattern');
+  } else if (req.details.pattern === 'polka_dot') {
+    detailBits.push('classic polka-dot print pattern');
+  } else if (req.details.pattern === 'leopard') {
+    detailBits.push('editorial leopard animal print fabric');
+  } else if (req.details.pattern && req.details.pattern !== 'solid') {
+    detailBits.push(`${req.details.pattern} subtle pattern`);
+  }
   if (req.details.printText.trim()) detailBits.push(`minimalist chest typography "${req.details.printText.trim()}"`);
 
   const extra = req.userPrompt?.trim() ? ` Additional styling note: ${req.userPrompt.trim()}.` : '';
@@ -113,7 +136,7 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
     .join(' ');
 }
 
-export function detectServerRenderProvider(): { provider: ImageRenderProviderId; key: string } | null {
+export function detectServerRenderProvider(): { provider: ImageRenderProviderId; key: string } {
   const fal = process.env.FAL_KEY?.trim();
   if (fal) return { provider: 'fal', key: fal };
 
@@ -123,7 +146,8 @@ export function detectServerRenderProvider(): { provider: ImageRenderProviderId;
   const gemImg = process.env.GEMINI_IMAGE_API_KEY?.trim();
   if (gemImg) return { provider: 'gemini', key: gemImg };
 
-  return null;
+  // Built-in keyless FLUX.1-schnell studio renderer (with AI Horde automatic fallback)
+  return { provider: 'flux_space', key: '' };
 }
 
 export function inferProviderFromKey(rawKey: string, hint?: string): ImageRenderProviderId {
@@ -265,6 +289,134 @@ async function runGeminiImageRender(req: RenderRequest, prompt: string, key: str
   };
 }
 
+async function runFluxSpaceRender(prompt: string): Promise<RenderResult> {
+  const baseUrl = 'https://black-forest-labs-flux-1-schnell.hf.space';
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const startRes = await fetch(`${baseUrl}/gradio_api/call/infer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: [prompt, 0, true, 768, 1024, 4] }),
+      signal: controller.signal,
+    });
+    if (!startRes.ok) {
+      const txt = await startRes.text().catch(() => '');
+      throw new ApiError(502, 'flux_space_init_error', `FLUX Studio HTTP ${startRes.status}: ${txt.slice(0, 140)}`);
+    }
+    const { event_id: eventId } = (await startRes.json()) as { event_id?: string };
+    if (!eventId) {
+      throw new ApiError(502, 'flux_space_no_event', 'FLUX Studio не вернул event_id.');
+    }
+
+    const sseRes = await fetch(`${baseUrl}/gradio_api/call/infer/${encodeURIComponent(eventId)}`, {
+      signal: controller.signal,
+    });
+    if (!sseRes.ok) {
+      throw new ApiError(502, 'flux_space_stream_error', `FLUX Studio stream HTTP ${sseRes.status}`);
+    }
+    const sseText = await sseRes.text();
+    if (/event:\s*error/i.test(sseText)) {
+      throw new ApiError(503, 'flux_space_quota', 'FLUX Studio временно занят.');
+    }
+    const dataMatch = /event:\s*complete[\s\S]*?data:\s*(\[[\s\S]*?\])(?:\r?\n|$)/i.exec(sseText);
+    if (!dataMatch?.[1]) {
+      throw new ApiError(502, 'flux_space_parse_error', 'FLUX Studio не вернул ссылку на изображение.');
+    }
+    const parsed = JSON.parse(dataMatch[1]) as Array<{ url?: string; path?: string }>;
+    const imgUrl = parsed[0]?.url || (parsed[0]?.path ? `${baseUrl}/gradio_api/file=${parsed[0].path}` : '');
+    if (!imgUrl) {
+      throw new ApiError(502, 'flux_space_empty_url', 'FLUX Studio вернул пустую ссылку на фото.');
+    }
+
+    const imgRes = await fetch(imgUrl, { signal: controller.signal });
+    if (!imgRes.ok) {
+      throw new ApiError(502, 'flux_space_download_error', `Не удалось загрузить фото (HTTP ${imgRes.status}).`);
+    }
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    const mime = imgRes.headers.get('content-type') || 'image/webp';
+    return {
+      provider: 'flux_space',
+      model: 'FLUX.1-schnell',
+      imageDataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+      promptUsed: prompt,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function runAiHordeRender(prompt: string): Promise<RenderResult> {
+  const submitRes = await fetch('https://aihorde.net/api/v2/generate/async', {
+    method: 'POST',
+    headers: {
+      apikey: '0000000000',
+      'Content-Type': 'application/json',
+      'Client-Agent': 'SAMMI-FashionTech:1.0:studio',
+    },
+    body: JSON.stringify({
+      prompt: `${prompt} ### blurry, deformed, cartoon, watermark, text, low quality, nsfw`,
+      params: {
+        sampler_name: 'k_euler_a',
+        cfg_scale: 7,
+        width: 512,
+        height: 704,
+        steps: 20,
+        n: 1,
+      },
+      nsfw: false,
+      censor_nsfw: true,
+      trusted_workers: false,
+      slow_workers: true,
+      r2: true,
+      models: ['majicMIX realistic', 'AlbedoBase XL (SDXL)', 'Juggernaut XL', 'Deliberate'],
+    }),
+  });
+  if (!submitRes.ok) {
+    throw new ApiError(502, 'aihorde_submit_error', `Резервный рендер временно недоступен (HTTP ${submitRes.status}).`);
+  }
+  const { id } = (await submitRes.json()) as { id?: string };
+  if (!id) throw new ApiError(502, 'aihorde_no_id', 'Резервный рендер не вернул ID задачи.');
+
+  for (let attempt = 0; attempt < 14; attempt++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const checkRes = await fetch(`https://aihorde.net/api/v2/generate/check/${encodeURIComponent(id)}`, {
+      headers: { 'Client-Agent': 'SAMMI-FashionTech:1.0:studio' },
+    });
+    if (!checkRes.ok) continue;
+    const chk = (await checkRes.json()) as { done?: boolean; faulted?: boolean };
+    if (chk.faulted) throw new ApiError(502, 'aihorde_faulted', 'Резервный рендер прерван.');
+    if (chk.done) {
+      const statusRes = await fetch(`https://aihorde.net/api/v2/generate/status/${encodeURIComponent(id)}`, {
+        headers: { 'Client-Agent': 'SAMMI-FashionTech:1.0:studio' },
+      });
+      const st = (await statusRes.json()) as {
+        generations?: Array<{ img?: string; model?: string }>;
+      };
+      const gen = st.generations?.[0];
+      if (!gen?.img) throw new ApiError(502, 'aihorde_empty', 'Резервный рендер не вернул картинку.');
+      if (gen.img.startsWith('http')) {
+        const imgRes = await fetch(gen.img);
+        const buf = Buffer.from(await imgRes.arrayBuffer());
+        const mime = imgRes.headers.get('content-type') || 'image/webp';
+        return {
+          provider: 'aihorde',
+          model: gen.model || 'SAMMI Lookbook SD',
+          imageDataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+          promptUsed: prompt,
+        };
+      }
+      return {
+        provider: 'aihorde',
+        model: gen.model || 'SAMMI Lookbook SD',
+        imageDataUrl: `data:image/webp;base64,${gen.img}`,
+        promptUsed: prompt,
+      };
+    }
+  }
+  throw new ApiError(504, 'aihorde_timeout', 'Сервер рендера сейчас перегружен — попробуйте ещё раз через пару секунд.');
+}
+
 export async function runPhotorealisticRender(
   req: RenderRequest,
   auth: { provider: ImageRenderProviderId; key: string },
@@ -272,5 +424,12 @@ export async function runPhotorealisticRender(
   const prompt = buildEditorialRenderPrompt(req);
   if (auth.provider === 'fal') return runFalRender(prompt, auth.key);
   if (auth.provider === 'huggingface') return runHuggingFaceRender(prompt, auth.key);
-  return runGeminiImageRender(req, prompt, auth.key);
+  if (auth.provider === 'gemini') return runGeminiImageRender(req, prompt, auth.key);
+
+  // Built-in keyless FLUX.1-schnell with automatic AI Horde backup
+  try {
+    return await runFluxSpaceRender(prompt);
+  } catch {
+    return await runAiHordeRender(prompt);
+  }
 }

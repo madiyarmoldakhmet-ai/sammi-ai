@@ -33,9 +33,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     if (innerReq.method === 'GET') {
       innerRes.status(200).json({
-        configured: serverAuth !== null,
-        provider: serverAuth?.provider ?? null,
-        supportedByokProviders: ['huggingface', 'fal', 'gemini'],
+        configured: true,
+        provider: serverAuth.provider,
+        supportedByokProviders: ['flux_space', 'huggingface', 'fal', 'gemini'],
       });
       return;
     }
@@ -52,14 +52,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const auth = headerKey
       ? { provider: inferProviderFromKey(headerKey, headerProvider), key: headerKey }
       : serverAuth;
-
-    if (!auth) {
-      throw new ApiError(
-        503,
-        'render_provider_not_configured',
-        'Генерация фото на живой модели требует ключ провайдера (бесплатный Hugging Face hf_..., Fal.ai или Gemini Image с биллингом).',
-      );
-    }
 
     const body = readJson(innerReq, RenderRequestSchema, 6_000_000);
     const result = await runPhotorealisticRender(body, auth);
