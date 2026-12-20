@@ -125,10 +125,10 @@ export function buildHumanAccessories(
     const dz = vz - headZ;
     const ax = Math.abs(dx);
 
-    // Hairline contour: high cleanly above forehead/brows in front, sweeping softly down behind ears to nape
+    // Hairline contour: high cleanly above forehead/brows in front, sweeping smoothly behind ears to nape
     const frontFactor = THREE.MathUtils.clamp((dz + 0.02) / 0.10, 0, 1);
     const sideTempleDrop = Math.exp(-Math.pow((ax - 0.068) / 0.028, 2)) * 0.018;
-    const earCutout = ax > 0.068 && dz > -0.025 && dz < 0.022 && dy < 0.048;
+    const earCutout = ax > 0.074 && dz > -0.018 && dz < 0.016 && dy < 0.032;
     if (earCutout) continue;
 
     // Front forehead hairline sits cleanly ~3.6cm above eyes; back sweeps smoothly to nape

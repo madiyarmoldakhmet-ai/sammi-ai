@@ -365,13 +365,17 @@ export function ThreeGarmentViewer({
 
     const loader = new GLTFLoader();
     loader.load(
-      '/models/sammi-human.glb',
+      '/models/sammi-human.glb?v=2',
       (gltf) => {
         if (cancelled) return;
         const model = gltf.scene;
         let primaryHumanMesh: THREE.Mesh | null = null;
         model.traverse((node) => {
           if (node instanceof THREE.Mesh) {
+            const hasVertexColors = Boolean(node.geometry?.getAttribute('color'));
+            organicMannequinMat.vertexColors = hasVertexColors;
+            organicMannequinMat.color.setHex(hasVertexColors ? 0xffffff : 0xe4c6b0);
+            organicMannequinMat.needsUpdate = true;
             node.material = organicMannequinMat;
             if (!primaryHumanMesh) primaryHumanMesh = node;
           }
