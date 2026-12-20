@@ -29,6 +29,8 @@ const PATTERNS = [
   'leopard',
 ] as const;
 
+const LACE_ZONES = ['hem', 'sleeves', 'neckline'] as const;
+
 function safeEnum<T extends readonly [string, ...string[]]>(values: T) {
   return z.unknown().transform((v): T[number] | undefined => {
     if (typeof v !== 'string') return undefined;
@@ -52,6 +54,13 @@ export const DetailsPatchSchema = z
     fit: safeEnum(FITS),
     printText: z.unknown().transform((v) => (typeof v === 'string' ? v.slice(0, 24) : undefined)),
     pattern: safeEnum(PATTERNS),
+    laceZones: z.unknown().transform((v) =>
+      Array.isArray(v)
+        ? v.filter((zItem): zItem is (typeof LACE_ZONES)[number] =>
+            typeof zItem === 'string' && (LACE_ZONES as readonly string[]).includes(zItem),
+          )
+        : undefined,
+    ),
   })
   .transform((obj) => {
     const clean: Record<string, unknown> = {};
@@ -71,6 +80,7 @@ export const DetailsPatchSchema = z
       fit?: (typeof FITS)[number];
       printText?: string;
       pattern?: (typeof PATTERNS)[number];
+      laceZones?: Array<(typeof LACE_ZONES)[number]>;
     };
   });
 
@@ -169,6 +179,7 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - printText: string (до 24 символов, только если пользователь явно просит надпись)
   - pattern: "solid" | "rhinestones" | "floral" | "plaid" | "polka_dot" | "leopard" | "minimal_stripe" | "geometric" | "monogram"
     (ВАЖНО: если просят вещь со стразами / кристаллами / блестками / пайетками — обязательно ставь pattern: "rhinestones"; если просят ткань в цветы / цветочный принт / с цветами / ткань цветов — обязательно ставь pattern: "floral"; клетку — "plaid"; горошек — "polka_dot"; леопард — "leopard". Если просят джинсы и не указали другой цвет/материал — ставь garmentType: "jeans", materialType: "Деним", colorFamily: "blue" или "sky" для светлых/голубых джинсов.)
+  - laceZones: массив из ["hem", "sleeves", "neckline"] (если пользователь просит кружева / гипюр: внизу/подол -> "hem", на рукавах -> "sleeves", около ключиц/вырез/декольте -> "neckline"; если просит просто "с кружевами" без уточнения -> ["neckline", "hem"])
 
 Верни JSON формата:
 {

@@ -257,6 +257,19 @@ export function interpretDesignPrompt(
     notes.push('Узор: геометрический акцент');
   }
 
+  if (/(кружев|кружив|ажур|гипюр|lace)/i.test(q)) {
+    const zones: Array<'hem' | 'sleeves' | 'neckline'> = [];
+    if (/(внизу|подол|по низу|по краю|снизу|hem|bottom)/i.test(q)) zones.push('hem');
+    if (/(рукав|манжет|sleeve|cuff)/i.test(q)) zones.push('sleeves');
+    if (/(ключиц|вырез|горловин|декольте|сверху|плеч|neckline|collarbone|chest)/i.test(q)) zones.push('neckline');
+    if (zones.length === 0) zones.push('neckline', 'hem');
+    patch.laceZones = zones;
+    const zoneLabels = zones.map((z) =>
+      z === 'hem' ? 'внизу (подол)' : z === 'sleeves' ? 'на рукавах' : 'около ключиц',
+    );
+    notes.push(`Кружевная отделка: ${zoneLabels.join(', ')}`);
+  }
+
   const quotedPrint = /["«]([^"»]{2,24})["»]/.exec(prompt);
   if (quotedPrint?.[1]) {
     patch.printText = quotedPrint[1].trim();

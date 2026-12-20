@@ -10,8 +10,9 @@ import {
   SEED_PRODUCTS,
   SEED_USERS,
 } from './platformData';
-import type {
-  AtelierOrganization,
+import {
+  SAMMI_OWNER_EMAIL,
+  type AtelierOrganization,
   BuyCategory,
   BuyCategorySlug,
   CustomDesignProject,
@@ -137,8 +138,40 @@ export interface PlatformStoreState {
   adminDeleteFabric: (fabricId: string) => void;
   adminAddCategory: (name: string, slug: BuyCategorySlug, description: string) => void;
   adminToggleUserStatus: (userId: string) => void;
+  adminSetUserRole: (userId: string, role: PlatformUserSummary['role']) => void;
+  adminGrantPartnerAccess: (args: {
+    emailOrPhone: string;
+    name: string;
+    role: 'seller' | 'atelier';
+    city?: string;
+    kaspiPhone?: string;
+    description?: string;
+  }) => PlatformUserSummary;
   adminUpdatePaymentStatus: (paymentId: string, status: PaymentStatus) => void;
   resetAllData: () => void;
+}
+
+export function isOwnerContact(contact: string | undefined | null): boolean {
+  return (contact ?? '').trim().toLowerCase() === SAMMI_OWNER_EMAIL;
+}
+
+export function getEffectiveUserRole(
+  registeredUser: RegisteredCreateUser | null,
+  users: PlatformUserSummary[],
+): PlatformUserSummary['role'] {
+  if (!registeredUser) return 'buyer';
+  const norm = registeredUser.contact.trim().toLowerCase();
+  if (norm === SAMMI_OWNER_EMAIL) return 'admin';
+  const match = users.find(
+    (u) =>
+      u.status === 'active' &&
+      (u.email.trim().toLowerCase() === norm || u.phone.trim().toLowerCase() === norm),
+  );
+  return match?.role ?? 'buyer';
+}
+
+export function canPublishToBuy(role: PlatformUserSummary['role']): boolean {
+  return role === 'admin' || role === 'atelier' || role === 'seller';
 }
 
 function generateOrderNumber(): string {
@@ -194,38 +227,55 @@ export const usePlatformStore = create<PlatformStoreState>()(
 
       registerCreateUser: ({ contact, nickname }) => {
         const now = new Date().toISOString();
-        const isEmail = contact.includes('@');
-        const id = generateId('usr');
+        const trimmedContact = contact.trim();
+        const normContact = trimmedContact.toLowerCase();
+        const isEmail = trimmedContact.includes('@');
+        const isOwner = normContact === SAMMI_OWNER_EMAIL;
+        const id = isOwner ? 'usr-owner-symbat' : generateId('usr');
         const reg: RegisteredCreateUser = {
           id,
-          contact: contact.trim(),
-          nickname: nickname.trim(),
-          hasSeenSizePrompt: false,
+          contact: trimmedContact,
+          nickname: nickname.trim() || (isOwner ? 'Symbat' : 'Пользователь'),
+          hasSeenSizePrompt: isOwner,
           createdAt: now,
         };
-        set((s) => ({
-          registeredUser: reg,
-          buyerProfile: {
-            ...s.buyerProfile,
-            name: s.buyerProfile.name || nickname.trim(),
-            email: isEmail ? contact.trim() : s.buyerProfile.email,
-            phone: !isEmail ? contact.trim() : s.buyerProfile.phone,
-          },
-          users: [
-            {
-              id,
-              name: nickname.trim(),
-              email: isEmail ? contact.trim() : '—',
-              phone: !isEmail ? contact.trim() : '—',
-              role: 'buyer',
-              city: s.buyerProfile.city || '—',
-              status: 'active',
-              ordersCount: 0,
-              createdAt: now,
+        set((s) => {
+          const existing = s.users.find(
+            (u) =>
+              u.email.trim().toLowerCase() === normContact ||
+              u.phone.trim().toLowerCase() === normContact,
+          );
+          const nextUsers = existing
+            ? s.users.map((u) =>
+                u.id === existing.id
+                  ? { ...u, name: existing.role === 'admin' ? existing.name : reg.nickname }
+                  : u,
+              )
+            : [
+                {
+                  id,
+                  name: reg.nickname,
+                  email: isEmail ? trimmedContact : '—',
+                  phone: !isEmail ? trimmedContact : '—',
+                  role: (isOwner ? 'admin' : 'buyer') as PlatformUserSummary['role'],
+                  city: s.buyerProfile.city || 'Алматы',
+                  status: 'active' as const,
+                  ordersCount: 0,
+                  createdAt: now,
+                },
+                ...s.users,
+              ];
+          return {
+            registeredUser: reg,
+            buyerProfile: {
+              ...s.buyerProfile,
+              name: s.buyerProfile.name || reg.nickname,
+              email: isEmail ? trimmedContact : s.buyerProfile.email,
+              phone: !isEmail ? trimmedContact : s.buyerProfile.phone,
             },
-            ...s.users,
-          ],
-        }));
+            users: nextUsers,
+          };
+        });
       },
 
       markSizePromptSeen: () =>
@@ -599,9 +649,91 @@ export const usePlatformStore = create<PlatformStoreState>()(
       adminToggleUserStatus: (userId) =>
         set((s) => ({
           users: s.users.map((u) =>
-            u.id === userId ? { ...u, status: u.status === 'active' ? 'blocked' : 'active' } : u,
+            u.id === userId && u.email.toLowerCase() !== SAMMI_OWNER_EMAIL
+              ? { ...u, status: u.status === 'active' ? 'blocked' : 'active' }
+              : u,
           ),
         })),
+
+      adminSetUserRole: (userId, role) =>
+        set((s) => ({
+          users: s.users.map((u) =>
+            u.id === userId && u.email.toLowerCase() !== SAMMI_OWNER_EMAIL ? { ...u, role } : u,
+          ),
+        })),
+
+      adminGrantPartnerAccess: ({ emailOrPhone, name, role, city, kaspiPhone, description }) => {
+        const now = new Date().toISOString();
+        const trimmed = emailOrPhone.trim();
+        const norm = trimmed.toLowerCase();
+        const isEmail = trimmed.includes('@');
+        const partnerName = name.trim() || trimmed;
+        const partnerCity = city?.trim() || 'Алматы';
+        const state = get();
+        const existing = state.users.find(
+          (u) => u.email.trim().toLowerCase() === norm || u.phone.trim().toLowerCase() === norm,
+        );
+
+        const updatedUser: PlatformUserSummary = existing
+          ? {
+              ...existing,
+              name: partnerName,
+              role: existing.email.toLowerCase() === SAMMI_OWNER_EMAIL ? 'admin' : role,
+              city: partnerCity,
+              status: 'active',
+            }
+          : {
+              id: generateId('usr'),
+              name: partnerName,
+              email: isEmail ? trimmed : '—',
+              phone: !isEmail ? trimmed : kaspiPhone?.trim() || '—',
+              role,
+              city: partnerCity,
+              status: 'active',
+              ordersCount: 0,
+              createdAt: now,
+            };
+
+        set((s) => {
+          const nextUsers = existing
+            ? s.users.map((u) => (u.id === existing.id ? updatedUser : u))
+            : [updatedUser, ...s.users];
+
+          let nextAteliers = s.ateliers;
+          if (role === 'atelier') {
+            const hasAtelier = s.ateliers.some(
+              (a) => a.contactEmail.trim().toLowerCase() === norm || a.name.trim().toLowerCase() === partnerName.toLowerCase(),
+            );
+            if (!hasAtelier) {
+              const newAtelier: AtelierOrganization = {
+                id: generateId('atl'),
+                name: partnerName,
+                type: 'atelier',
+                city: partnerCity,
+                country: 'Казахстан',
+                description:
+                  description?.trim() ||
+                  'Официальный партнёр SAMMI AI — индивидуальный пошив и готовые изделия.',
+                specializations: ['dress', 'skirt', 'coat', 'shirt', 'tshirt', 'hoodie', 'trousers', 'jeans'],
+                turnaroundDays: '5–7 дней',
+                baseTailoringKzt: 15000,
+                reviews: [],
+                completedOrders: 0,
+                portfolio: [],
+                contactEmail: isEmail ? trimmed : SAMMI_OWNER_EMAIL,
+                contactPhone: kaspiPhone?.trim() || (!isEmail ? trimmed : 'Уточняется'),
+                kaspiPhone: kaspiPhone?.trim() || (!isEmail ? trimmed : undefined),
+                verificationStatus: 'approved',
+              };
+              nextAteliers = [newAtelier, ...s.ateliers];
+            }
+          }
+
+          return { users: nextUsers, ateliers: nextAteliers };
+        });
+
+        return updatedUser;
+      },
 
       adminUpdatePaymentStatus: (paymentId, status) =>
         set((s) => {
@@ -626,7 +758,7 @@ export const usePlatformStore = create<PlatformStoreState>()(
           ateliers: [],
           orders: [],
           payments: [],
-          users: [],
+          users: SEED_USERS,
           cart: [],
           favorites: [],
           savedDesigns: [],
@@ -646,10 +778,14 @@ export const usePlatformStore = create<PlatformStoreState>()(
           ...existingFabrics,
           ...SEED_FABRICS.filter((f) => !existingIds.has(f.id)),
         ];
+        const existingUsers = Array.isArray(persisted.users) ? persisted.users : [];
+        const hasOwner = existingUsers.some((u) => u.email.trim().toLowerCase() === SAMMI_OWNER_EMAIL);
+        const mergedUsers = hasOwner ? existingUsers : [...SEED_USERS, ...existingUsers];
         return {
           ...currentState,
           ...persisted,
           fabrics: mergedFabrics,
+          users: mergedUsers,
         };
       },
     },

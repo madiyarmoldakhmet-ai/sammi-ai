@@ -75,6 +75,19 @@ function buildClientPrompt(input: {
   else if (input.details.pattern === 'plaid') extras.push('classic tartan plaid check pattern');
   else if (input.details.pattern === 'polka_dot') extras.push('classic polka-dot pattern');
   else if (input.details.pattern === 'leopard') extras.push('editorial leopard print');
+  if (input.details.laceZones && input.details.laceZones.length > 0) {
+    extras.push(
+      input.details.laceZones
+        .map((z) =>
+          z === 'hem'
+            ? 'delicate scalloped lace border along the bottom hem'
+            : z === 'sleeves'
+              ? 'delicate scalloped lace cuffs on sleeves'
+              : 'delicate scalloped lace trim along collarbone neckline',
+        )
+        .join(' and '),
+    );
+  }
   if (input.details.printText.trim()) extras.push(`minimalist chest text "${input.details.printText.trim()}"`);
 
   return [

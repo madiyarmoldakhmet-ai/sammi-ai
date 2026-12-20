@@ -64,5 +64,10 @@ describe('interpretDesignPrompt', () => {
     expect(jeans.garmentType).toBe('jeans');
     expect(jeans.materialType).toBe('Деним');
     expect(jeans.colorFamily).toBe('blue');
+
+    const laceDress = interpretDesignPrompt('бордовое платье с кружевами внизу, на рукавах и около ключиц', 'coat');
+    expect(laceDress.garmentType).toBe('dress');
+    expect(laceDress.colorFamily).toBe('burgundy');
+    expect(laceDress.detailsPatch.laceZones).toEqual(['hem', 'sleeves', 'neckline']);
   });
 });

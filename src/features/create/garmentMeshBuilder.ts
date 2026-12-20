@@ -398,6 +398,106 @@ export function buildFabricPbrMaps(
 }
 
 /**
+ * Generates a delicate scalloped guipure floral lace RGBA texture with genuine transparent eyelets
+ * and scalloped picot edge for collarbone necklines, sleeve cuffs, and dress/skirt hems.
+ */
+function buildScallopedLaceTexture(fabricHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 128);
+    // Harmonious lace tint: slightly lighter ivory/blush or deep tonal black/burgundy lace
+    const c = new THREE.Color(fabricHex);
+    const hsl = { h: 0, s: 0, l: 0 };
+    c.getHSL(hsl);
+    const laceColor =
+      hsl.l < 0.25
+        ? new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 0.9), Math.min(0.32, hsl.l + 0.14))
+        : new THREE.Color().setHSL(hsl.h, hsl.s * 0.45, Math.min(0.95, hsl.l + 0.22));
+    const strokeHex = `#${laceColor.getHexString()}`;
+
+    // 1. Delicate tulle diamond net background inside scalloped band
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(256, 0);
+    ctx.lineTo(256, 86);
+    for (let x = 256; x > 0; x -= 32) {
+      ctx.quadraticCurveTo(x - 16, 124, x - 32, 86);
+    }
+    ctx.closePath();
+    ctx.clip();
+
+    ctx.fillStyle = `${strokeHex}2e`;
+    ctx.fillRect(0, 0, 256, 128);
+
+    // Fine hexagonal/diamond mesh net
+    ctx.strokeStyle = `${strokeHex}88`;
+    ctx.lineWidth = 1.1;
+    for (let i = -128; i < 384; i += 10) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 128, 128);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(i + 128, 0);
+      ctx.lineTo(i, 128);
+      ctx.stroke();
+    }
+
+    // 2. Repeating floral filigree medallions inside each scallop
+    ctx.strokeStyle = strokeHex;
+    ctx.fillStyle = `${strokeHex}cc`;
+    for (let cx = 16; cx < 256; cx += 32) {
+      // 5-petal lace rosette
+      for (let p = 0; p < 5; p++) {
+        const a = (p * Math.PI * 2) / 5;
+        ctx.beginPath();
+        ctx.ellipse(cx + Math.cos(a) * 7, 56 + Math.sin(a) * 7, 4.6, 2.8, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(cx, 56, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Upper embroidered scroll & eyelet
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(cx, 22, 7.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 3. Thick scalloped picot hem border + top stitched seam
+    ctx.strokeStyle = strokeHex;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 4);
+    ctx.lineTo(256, 4);
+    ctx.stroke();
+
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(0, 86);
+    for (let x = 0; x < 256; x += 32) {
+      ctx.quadraticCurveTo(x + 16, 122, x + 32, 86);
+    }
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(5, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
  * Scatters real 3D faceted rhinestone crystals (InstancedMesh) flush across any garment mesh surface.
  */
 function addRhinestoneScatter(targetGroup: THREE.Group, sourceMesh: THREE.Mesh, maxCount = 150) {
@@ -1344,6 +1444,133 @@ export function buildShrinkwrappedGarment(
     roughness: 0.42,
   });
 
+  const laceZones = details.laceZones ?? [];
+  const hasLace = laceZones.length > 0;
+  const laceTex = hasLace ? buildScallopedLaceTexture(fabric.hex) : null;
+  const laceMat = laceTex
+    ? new THREE.MeshPhysicalMaterial({
+        map: laceTex,
+        transparent: true,
+        alphaTest: 0.14,
+        roughness: 0.62,
+        sheen: 0.5,
+        side: THREE.DoubleSide,
+      })
+    : null;
+  const allTextures: THREE.Texture[] = laceTex ? [map, bumpMap, laceTex] : [map, bumpMap];
+
+  // UV-mapped scalloped lace border hanging below any hem (v=1 top stitched seam, v=0 scalloped bottom)
+  const buildHemLaceBand = (
+    sampleR: (y: number, theta: number) => number,
+    yAttach: number,
+    height: number,
+    flareOut: number,
+    segs: number,
+    mat: THREE.Material,
+  ) => {
+    const pos: number[] = [];
+    const uvs: number[] = [];
+    const idx: number[] = [];
+    const yBot = Math.max(0.05, yAttach - height);
+    for (let i = 0; i <= 1; i++) {
+      const y = i === 0 ? yBot : yAttach + 0.008;
+      const v = i; // 0 = scalloped bottom edge, 1 = top stitched edge
+      for (let j = 0; j <= segs; j++) {
+        const u = j / segs;
+        const theta = u * Math.PI * 2 - Math.PI;
+        const r = sampleR(yAttach, theta) + 0.0045 + (i === 0 ? flareOut : 0);
+        pos.push(Math.sin(theta) * r, y, Math.cos(theta) * r);
+        uvs.push(u, v);
+      }
+    }
+    const stride = segs + 1;
+    for (let j = 0; j < segs; j++) {
+      idx.push(j, j + 1, j + stride, j + 1, j + stride + 1, j + stride);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return new THREE.Mesh(g, mat);
+  };
+
+  // UV-mapped scalloped lace trim hugging the collarbone / neckline
+  const buildNecklineLaceBand = (
+    sampleCollar: (theta: number) => { r: number; y: number },
+    dropH: number,
+    segs: number,
+    mat: THREE.Material,
+  ) => {
+    const pos: number[] = [];
+    const uvs: number[] = [];
+    const idx: number[] = [];
+    for (let i = 0; i <= 1; i++) {
+      const v = i; // 1 = top edge along collarbone, 0 = scalloped drop onto upper chest
+      for (let j = 0; j <= segs; j++) {
+        const u = j / segs;
+        const theta = u * Math.PI * 2 - Math.PI;
+        const c = sampleCollar(theta);
+        const y = i === 1 ? c.y + 0.004 : c.y - dropH;
+        const r = c.r + (i === 1 ? 0.0045 : 0.011);
+        pos.push(Math.sin(theta) * r, y, Math.cos(theta) * r);
+        uvs.push(u, v);
+      }
+    }
+    const stride = segs + 1;
+    for (let j = 0; j < segs; j++) {
+      idx.push(j, j + 1, j + stride, j + 1, j + stride + 1, j + stride);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return new THREE.Mesh(g, mat);
+  };
+
+  // UV-mapped scalloped lace flounce cuff around sleeve openings
+  const buildSleeveLaceCuff = (
+    arm: LimbEnvelope,
+    endT: number,
+    ease: number,
+    mat: THREE.Material,
+  ) => {
+    const segs = 28;
+    const pos: number[] = [];
+    const uvs: number[] = [];
+    const idx: number[] = [];
+    const tTop = Math.max(0.05, endT - 0.03);
+    const tBot = Math.min(1.04, endT + 0.10);
+    for (let i = 0; i <= 1; i++) {
+      const t = i === 1 ? tTop : tBot;
+      const fr = sampleLimbCenterline(arm.start, arm.mid, arm.end, Math.min(1, t));
+      const extraLen = t > 1 ? (t - 1) * arm.mid.distanceTo(arm.end) : 0;
+      const center = fr.center.clone().addScaledVector(fr.tangent, extraLen);
+      for (let j = 0; j <= segs; j++) {
+        const u = j / segs;
+        const phi = u * Math.PI * 2 - Math.PI;
+        const r = sampleLimbBodyR(arm, Math.min(1, t), phi) + ease + (i === 0 ? 0.014 : 0.004);
+        pos.push(
+          center.x + (fr.uAxis.x * Math.cos(phi) + fr.vAxis.x * Math.sin(phi)) * r,
+          center.y + (fr.uAxis.y * Math.cos(phi) + fr.vAxis.y * Math.sin(phi)) * r,
+          center.z + (fr.uAxis.z * Math.cos(phi) + fr.vAxis.z * Math.sin(phi)) * r,
+        );
+        uvs.push(u, i);
+      }
+    }
+    const stride = segs + 1;
+    for (let j = 0; j < segs; j++) {
+      idx.push(j, j + 1, j + stride, j + 1, j + stride + 1, j + stride);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return new THREE.Mesh(g, mat);
+  };
+
   const fitAdd =
     details.fit === 'oversized'
       ? 0.022
@@ -1777,6 +2004,9 @@ export function buildShrinkwrappedGarment(
       });
       group.add(mesh);
       if (details.pattern === 'rhinestones') addRhinestoneScatter(group, mesh, 140);
+      if (laceMat && laceZones.includes('hem')) {
+        group.add(buildHemLaceBand(sampleR, yBottom, 0.068, 0.016, 64, laceMat));
+      }
       group.add(buildTrimBand(sampleR, waistTopY + 0.004, 0, 0.036, 0.003, 56, trimMat));
     } else {
       // TRUE REAL-WORLD TAILORED TROUSERS & JEANS:
@@ -2313,7 +2543,7 @@ export function buildShrinkwrappedGarment(
       }
     }
 
-    return { group, textures: [map, bumpMap], clothSims, physicsProfile };
+    return { group, textures: allTextures, clothSims, physicsProfile };
   }
 
   // =========================================================================
@@ -2386,6 +2616,12 @@ export function buildShrinkwrappedGarment(
   });
   group.add(torsoMesh);
   if (details.pattern === 'rhinestones') addRhinestoneScatter(group, torsoMesh, 170);
+  if (laceMat && laceZones.includes('hem')) {
+    group.add(buildHemLaceBand(sampleR, yBottom, isDress ? 0.072 : 0.052, isDress ? 0.018 : 0.008, 64, laceMat));
+  }
+  if (laceMat && laceZones.includes('neckline')) {
+    group.add(buildNecklineLaceBand(sampleCollar, 0.062, 64, laceMat));
+  }
 
   // Crisp stitched hem / ribbed waistband finish
   if (isHoodie || isJacket) {
@@ -2420,6 +2656,9 @@ export function buildShrinkwrappedGarment(
           hasCuff ? 0.12 : 0,
         ),
       );
+      if (laceMat && laceZones.includes('sleeves')) {
+        group.add(buildSleeveLaceCuff(arm, sleeveEndT, sleeveEaseBot, laceMat));
+      }
     }
   }
 
@@ -2526,5 +2765,5 @@ export function buildShrinkwrappedGarment(
     }
   }
 
-  return { group, textures: [map, bumpMap], clothSims, physicsProfile };
+  return { group, textures: allTextures, clothSims, physicsProfile };
 }

@@ -33,6 +33,7 @@ export const RenderRequestSchema = z.object({
     fit: z.string().max(40),
     pattern: z.string().max(40),
     printText: z.string().max(40),
+    laceZones: z.array(z.enum(['hem', 'sleeves', 'neckline'])).optional(),
   }),
   bodyType: z.enum(['female', 'male', 'neutral']).default('female'),
   heightCm: z.number().min(140).max(210).default(168),
@@ -150,6 +151,16 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
     detailBits.push('editorial leopard animal print fabric');
   } else if (req.details.pattern && req.details.pattern !== 'solid') {
     detailBits.push(`${req.details.pattern} subtle pattern`);
+  }
+  if (req.details.laceZones && req.details.laceZones.length > 0) {
+    const laceBits = req.details.laceZones.map((z) =>
+      z === 'hem'
+        ? 'delicate scalloped guipure lace border along the bottom hem'
+        : z === 'sleeves'
+          ? 'delicate scalloped lace trim at the sleeve cuffs'
+          : 'delicate scalloped lace trim along the collarbone neckline',
+    );
+    detailBits.push(laceBits.join(' and '));
   }
   if (req.details.printText.trim()) detailBits.push(`minimalist chest typography "${req.details.printText.trim()}"`);
 

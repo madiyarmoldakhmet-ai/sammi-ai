@@ -118,7 +118,11 @@ export function AtelierPortalPage() {
             </div>
           ) : (
             <p className="mt-2 text-sm text-gray-600">
-              На SAMMI отображаются только реальные ателье после регистрации и проверки администратором.
+              На SAMMI отображаются только реальные ателье после выдачи прав главным администратором (для сотрудничества напишите на{' '}
+              <a href="mailto:symbat11.05@icloud.com" className="font-semibold text-brand-600 underline">
+                symbat11.05@icloud.com
+              </a>
+              ).
             </p>
           )}
         </div>

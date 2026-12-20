@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { usePlatformStore } from '@/features/platform/platformStore';
+import { getEffectiveUserRole, usePlatformStore } from '@/features/platform/platformStore';
+import { SAMMI_OWNER_EMAIL } from '@/features/platform/types';
 
 const NAV_ITEMS = [
   { to: '/create', label: 'CREATE' },
@@ -12,6 +13,9 @@ export function Layout() {
   const cartCount = usePlatformStore((s) => s.cart.reduce((sum, line) => sum + line.quantity, 0));
   const favoritesCount = usePlatformStore((s) => s.favorites.length);
   const registeredUser = usePlatformStore((s) => s.registeredUser);
+  const users = usePlatformStore((s) => s.users);
+  const currentRole = getEffectiveUserRole(registeredUser, users);
+  const isOwner = currentRole === 'admin';
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
   const location = useLocation();
@@ -63,6 +67,18 @@ export function Layout() {
                 {item.label}
               </NavLink>
             ))}
+            {isOwner ? (
+              <NavLink
+                to="/admin"
+                className={({ isActive }) =>
+                  `sammi-nav-link text-sm font-semibold tracking-wide transition-colors hover:text-brand-500 ${
+                    isActive ? 'text-brand-500' : 'text-emerald-700'
+                  }`
+                }
+              >
+                Управление
+              </NavLink>
+            ) : null}
           </nav>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-4">
@@ -132,6 +148,13 @@ export function Layout() {
                   </NavLink>
                 </li>
               ))}
+              {isOwner ? (
+                <li>
+                  <NavLink to="/admin" className="block py-1.5 font-semibold text-emerald-700">
+                    Управление (Админ)
+                  </NavLink>
+                </li>
+              ) : null}
               <li className="border-t border-gray-100 pt-3">
                 <Link to="/account" className="block py-1.5 font-medium text-ink">
                   {registeredUser ? `Кабинет (${registeredUser.nickname})` : 'Личный кабинет'}
@@ -168,10 +191,18 @@ export function Layout() {
           </div>
 
           <div className="space-y-3 text-sm">
-            <h2 className="font-semibold uppercase tracking-[0.12em] text-ink">Контакты</h2>
+            <h2 className="font-semibold uppercase tracking-[0.12em] text-ink">Сотрудничество и контакты</h2>
             <ul className="space-y-2 text-gray-600">
               <li>Алматы, Казахстан · Доставка по всему РК</li>
-              <li><a href="mailto:hello@sammi.kz" className="hover:text-brand-500">hello@sammi.kz</a></li>
+              <li>
+                <span className="block text-xs text-gray-500">По вопросам сотрудничества с SAMMI AI (ателье, бренды, продавцы):</span>
+                <a
+                  href={`mailto:${SAMMI_OWNER_EMAIL}`}
+                  className="font-semibold text-brand-600 underline underline-offset-4 hover:text-brand-500"
+                >
+                  {SAMMI_OWNER_EMAIL}
+                </a>
+              </li>
               <li className="pt-1 text-xs text-gray-400">Оплата через Kaspi QR / перевод</li>
             </ul>
           </div>

@@ -1,7 +1,12 @@
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { usePlatformStore } from '@/features/platform/platformStore';
 import {
+  canPublishToBuy,
+  getEffectiveUserRole,
+  usePlatformStore,
+} from '@/features/platform/platformStore';
+import {
+  SAMMI_OWNER_EMAIL,
   STANDARD_SIZES,
   averageRating,
   formatKzt,
@@ -17,8 +22,12 @@ export function SammiBuyCatalogPage() {
   const categories = usePlatformStore((s) => s.categories);
   const products = usePlatformStore((s) => s.products);
   const favorites = usePlatformStore((s) => s.favorites);
+  const registeredUser = usePlatformStore((s) => s.registeredUser);
+  const users = usePlatformStore((s) => s.users);
   const toggleFavorite = usePlatformStore((s) => s.toggleFavorite);
   const sellerPublishProduct = usePlatformStore((s) => s.sellerPublishProduct);
+  const currentRole = getEffectiveUserRole(registeredUser, users);
+  const canPublish = canPublishToBuy(currentRole);
 
   const selectedCategory = (params.get('category') as BuyCategorySlug | null) ?? null;
   const [search, setSearch] = useState(params.get('q') ?? '');
@@ -141,19 +150,29 @@ export function SammiBuyCatalogPage() {
             Только реальные товары от подключённых продавцов и ателье. Покупка доступна без регистрации с оплатой через Kaspi.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowPublishForm((v) => !v)}
-          className="bg-ink px-5 py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-brand-500"
-        >
-          {showPublishForm ? 'Скрыть форму публикации' : '+ Разместить товар (для продавцов)'}
-        </button>
+        {canPublish ? (
+          <button
+            type="button"
+            onClick={() => setShowPublishForm((v) => !v)}
+            className="bg-ink px-5 py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-brand-500"
+          >
+            {showPublishForm ? 'Скрыть форму публикации' : '+ Разместить товар в BUY'}
+          </button>
+        ) : (
+          <div className="max-w-sm border border-gray-200 bg-paper px-4 py-2.5 text-xs text-gray-600">
+            Размещать товары могут партнёры SAMMI (ателье и бренды). Для получения прав напишите на{' '}
+            <a href={`mailto:${SAMMI_OWNER_EMAIL}`} className="font-semibold text-brand-600 underline">
+              {SAMMI_OWNER_EMAIL}
+            </a>
+            .
+          </div>
+        )}
       </div>
 
       {publishNotice ? <div className="mt-5"><Notice kind="success">{publishNotice}</Notice></div> : null}
 
-      {/* Seller self-publishing drawer */}
-      {showPublishForm ? (
+      {/* Seller self-publishing drawer (only visible for approved partners / sellers / owner!) */}
+      {canPublish && showPublishForm ? (
         <form onSubmit={handlePublish} className="mt-6 space-y-4 border border-gray-200 bg-paper p-6 text-sm">
           <h2 className="font-display text-2xl font-bold">Размещение реального товара</h2>
           <div className="grid gap-4 sm:grid-cols-3">

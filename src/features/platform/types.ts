@@ -184,6 +184,8 @@ export type CreateGarmentType =
   | 'jacket'
   | 'coat';
 
+export type LaceZone = 'hem' | 'sleeves' | 'neckline';
+
 export interface CreateGarmentDetails {
   pockets: 'none' | 'patch' | 'welt' | 'kangaroo' | 'cargo';
   buttons: 'none' | 'minimal' | 'horn' | 'metal' | 'concealed';
@@ -206,6 +208,8 @@ export interface CreateGarmentDetails {
     | 'plaid'
     | 'polka_dot'
     | 'leopard';
+  /** Delicate scalloped lace placement zones: bottom hem, sleeve cuffs, collarbone neckline */
+  laceZones?: LaceZone[];
 }
 
 export interface CustomDesignProject {
@@ -367,12 +371,14 @@ export interface AtelierOrganization {
   rejectionNote?: string;
 }
 
+export const SAMMI_OWNER_EMAIL = 'symbat11.05@icloud.com';
+
 export interface PlatformUserSummary {
   id: string;
   name: string;
   email: string;
   phone: string;
-  role: 'buyer' | 'atelier' | 'admin';
+  role: 'buyer' | 'seller' | 'atelier' | 'admin';
   city: string;
   status: 'active' | 'blocked';
   ordersCount: number;

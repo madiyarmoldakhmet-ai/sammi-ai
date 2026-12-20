@@ -97,6 +97,7 @@ describe('CC0 MakeHuman sammi-human.glb & all 9 shrinkwrapped garments', () => {
         const det = {
           ...DEFAULT_GARMENT_DETAILS[g],
           pattern: g === 'dress' ? ('rhinestones' as const) : g === 'skirt' ? ('floral' as const) : ('solid' as const),
+          laceZones: g === 'dress' ? (['hem', 'sleeves', 'neckline'] as const).slice() : undefined,
         };
         const built = buildShrinkwrappedGarment(g, fabric, det, env);
         expect(built.group.children.length).toBeGreaterThan(0);

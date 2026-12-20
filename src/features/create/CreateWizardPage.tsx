@@ -31,6 +31,7 @@ import {
   PLACED_DETAIL_CATALOG,
   type DetailCategoryId,
 } from './detailMeshes';
+import { DetailStudioThumbnail } from './detailThumbnails';
 import {
   ThreeGarmentViewer,
   type BodyType,
@@ -553,6 +554,14 @@ export function CreateWizardPage() {
           } else if (/(леопард|leopard)/i.test(text)) {
             patchWithLength.pattern = 'leopard';
           }
+        }
+        // Ensure requested lace zones (кружева внизу / на рукавах / около ключиц) ALWAYS apply
+        if (!patchWithLength.laceZones && /(кружев|кружив|ажур|гипюр|lace)/i.test(text)) {
+          const lz: Array<'hem' | 'sleeves' | 'neckline'> = [];
+          if (/(внизу|подол|по низу|по краю|снизу|hem|bottom)/i.test(text)) lz.push('hem');
+          if (/(рукав|манжет|sleeve|cuff)/i.test(text)) lz.push('sleeves');
+          if (/(ключиц|вырез|горловин|декольте|сверху|плеч|neckline|collarbone)/i.test(text)) lz.push('neckline');
+          patchWithLength.laceZones = lz.length > 0 ? lz : ['neckline', 'hem'];
         }
         if (res.garmentType && res.garmentType !== garmentType) {
           setGarmentType(res.garmentType);
@@ -1135,8 +1144,8 @@ export function CreateWizardPage() {
                   </label>
                 </div>
 
-                {/* Draggable 3D details grid (24 items) */}
-                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 md:grid-cols-8">
+                {/* Draggable 3D details grid with studio macro thumbnails (ZERO emojis!) */}
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 md:grid-cols-8">
                   {PLACED_DETAIL_CATALOG.filter(
                     (item) => detailCategory === 'all' || item.category === detailCategory,
                   ).map((item) => {
@@ -1155,19 +1164,14 @@ export function CreateWizardPage() {
                         type="button"
                         onClick={() => handleStartDragDetail(item.kind)}
                         title={item.label}
-                        className={`relative flex flex-col items-center justify-center gap-1 border px-1.5 py-2 text-center transition-colors ${
+                        className={`flex flex-col items-center justify-center gap-1.5 border p-2 text-center transition-colors ${
                           isSelected
                             ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500'
-                            : 'border-gray-200 bg-milk hover:border-ink'
+                            : 'border-gray-200 bg-paper hover:border-ink'
                         }`}
                       >
-                        <span
-                          className="absolute right-1 top-1 h-2 w-2 rounded-full border border-black/20"
-                          style={{ backgroundColor: dotColor }}
-                          aria-hidden="true"
-                        />
-                        <span className="text-lg leading-none" aria-hidden="true">{item.icon}</span>
-                        <span className="text-[10px] font-semibold leading-tight text-ink">{item.shortLabel}</span>
+                        <DetailStudioThumbnail kind={item.kind} colorHex={dotColor} />
+                        <span className="text-[11px] font-semibold leading-tight text-ink">{item.shortLabel}</span>
                       </button>
                     );
                   })}
@@ -1336,6 +1340,37 @@ export function CreateWizardPage() {
                     <span className="font-semibold">Надпись / принт</span>
                     <input value={details.printText} maxLength={22} placeholder="Текст" onChange={(e) => handleUpdateDetails({ printText: e.target.value })} className="w-full border border-gray-200 bg-milk px-2 py-1.5" />
                   </label>
+                  <div className="col-span-2 flex flex-wrap items-center gap-2 border border-gray-200 bg-milk px-3 py-2 sm:col-span-4">
+                    <span className="text-xs font-semibold text-ink">Кружево:</span>
+                    {(
+                      [
+                        { id: 'neckline', label: 'Около ключиц' },
+                        { id: 'sleeves', label: 'На рукавах' },
+                        { id: 'hem', label: 'Внизу (подол)' },
+                      ] as const
+                    ).map((lz) => {
+                      const active = (details.laceZones ?? []).includes(lz.id);
+                      return (
+                        <button
+                          key={lz.id}
+                          type="button"
+                          onClick={() => {
+                            const cur = details.laceZones ?? [];
+                            const next = active ? cur.filter((x) => x !== lz.id) : [...cur, lz.id];
+                            handleUpdateDetails({ laceZones: next });
+                          }}
+                          className={`border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                            active
+                              ? 'border-pink-600 bg-pink-600 text-white'
+                              : 'border-gray-300 bg-paper text-ink hover:border-ink'
+                          }`}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {lz.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <div className="col-span-2 space-y-1.5 border border-gray-200 bg-milk px-3 py-2 sm:col-span-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-ink">

@@ -636,6 +636,11 @@ export function ThreeGarmentViewer({
                               : 'Монограмма'}
               </span>
             ) : null}
+            {details.laceZones && details.laceZones.length > 0 ? (
+              <span className="border border-pink-400/50 bg-pink-50 px-2 py-1 text-[11px] font-semibold text-pink-700">
+                Кружево: {details.laceZones.map((z) => (z === 'hem' ? 'низ' : z === 'sleeves' ? 'рукава' : 'ключицы')).join(' · ')}
+              </span>
+            ) : null}
             <span className="hidden border border-gray-200 bg-milk px-2.5 py-1 text-[11px] text-gray-600 sm:inline">
               {BODY_TYPE_LABELS[bodyType]} · {heightCm} см · {weightKg} кг
               {bodyEnvelope && effectiveMode === '3d' ? ' · Verlet 3D' : ''}

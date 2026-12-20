@@ -819,4 +819,16 @@ export const SEED_ATELIERS: AtelierOrganization[] = [];
 export const SEED_PRODUCTS: ReadyProduct[] = [];
 export const SEED_ORDERS: OrderRecord[] = [];
 export const SEED_PAYMENTS: PaymentTransaction[] = [];
-export const SEED_USERS: PlatformUserSummary[] = [];
+export const SEED_USERS: PlatformUserSummary[] = [
+  {
+    id: 'usr-owner-symbat',
+    name: 'Symbat (Главный администратор)',
+    email: 'symbat11.05@icloud.com',
+    phone: '—',
+    role: 'admin',
+    city: 'Алматы',
+    status: 'active',
+    ordersCount: 0,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  },
+];

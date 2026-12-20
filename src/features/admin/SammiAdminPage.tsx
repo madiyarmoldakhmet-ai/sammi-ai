@@ -1,14 +1,20 @@
 import { useState, type FormEvent } from 'react';
 import { orderStatusLabel, paymentMethodLabel, paymentStatusLabel } from '@/features/orders/OrderTimeline';
 import { COLOR_FAMILIES } from '@/features/platform/platformData';
-import { usePlatformStore } from '@/features/platform/platformStore';
+import {
+  getEffectiveUserRole,
+  isOwnerContact,
+  usePlatformStore,
+} from '@/features/platform/platformStore';
 import {
   ORDER_LIFECYCLE_STEPS,
+  SAMMI_OWNER_EMAIL,
   formatKzt,
   type ColorFamilyId,
   type FabricMaterialType,
   type OrderLifecycleStatus,
   type PaymentStatus,
+  type PlatformUserSummary,
 } from '@/features/platform/types';
 import { Notice, StatusBadge } from '@/shared/ui/ui';
 
@@ -22,18 +28,37 @@ export function SammiAdminPage() {
   const orders = usePlatformStore((s) => s.orders);
   const payments = usePlatformStore((s) => s.payments);
   const users = usePlatformStore((s) => s.users);
+  const registeredUser = usePlatformStore((s) => s.registeredUser);
+  const registerCreateUser = usePlatformStore((s) => s.registerCreateUser);
 
   const adminVerifyAtelier = usePlatformStore((s) => s.adminVerifyAtelier);
   const adminDeleteProduct = usePlatformStore((s) => s.adminDeleteProduct);
   const adminAddFabric = usePlatformStore((s) => s.adminAddFabric);
   const adminDeleteFabric = usePlatformStore((s) => s.adminDeleteFabric);
   const adminToggleUserStatus = usePlatformStore((s) => s.adminToggleUserStatus);
+  const adminSetUserRole = usePlatformStore((s) => s.adminSetUserRole);
+  const adminGrantPartnerAccess = usePlatformStore((s) => s.adminGrantPartnerAccess);
   const adminUpdatePaymentStatus = usePlatformStore((s) => s.adminUpdatePaymentStatus);
   const updateOrderFulfillmentStatus = usePlatformStore((s) => s.updateOrderFulfillmentStatus);
   const resetAllData = usePlatformStore((s) => s.resetAllData);
 
-  const [tab, setTab] = useState<AdminTab>('stats');
+  const [tab, setTab] = useState<AdminTab>('users');
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Owner sign-in gate state
+  const [ownerEmailInput, setOwnerEmailInput] = useState('');
+  const [ownerLoginError, setOwnerLoginError] = useState<string | null>(null);
+
+  // YouTube-Studio-style partner permission grant state
+  const [partnerContact, setPartnerContact] = useState('');
+  const [partnerName, setPartnerName] = useState('');
+  const [partnerRole, setPartnerRole] = useState<'seller' | 'atelier'>('atelier');
+  const [partnerCity, setPartnerCity] = useState('Алматы');
+  const [partnerKaspi, setPartnerKaspi] = useState('');
+  const [partnerDesc, setPartnerDesc] = useState('');
+
+  const currentRole = getEffectiveUserRole(registeredUser, users);
+  const isOwner = currentRole === 'admin';
 
   const [fName, setFName] = useState('');
   const [fColorFamily, setFColorFamily] = useState<ColorFamilyId>('purple');
@@ -72,14 +97,87 @@ export function SammiAdminPage() {
     setNotice('Новая ткань добавлена в библиотеку CREATE.');
   }
 
+  function handleOwnerSignIn(e: FormEvent) {
+    e.preventDefault();
+    setOwnerLoginError(null);
+    if (!isOwnerContact(ownerEmailInput)) {
+      setOwnerLoginError(`Доступ разрешён только главному аккаунту владельца (${SAMMI_OWNER_EMAIL}).`);
+      return;
+    }
+    registerCreateUser({ contact: SAMMI_OWNER_EMAIL, nickname: 'Symbat (Владелец)' });
+    setOwnerEmailInput('');
+  }
+
+  function handleGrantPartner(e: FormEvent) {
+    e.preventDefault();
+    if (!partnerContact.trim()) return;
+    const granted = adminGrantPartnerAccess({
+      emailOrPhone: partnerContact.trim(),
+      name: partnerName.trim() || partnerContact.trim(),
+      role: partnerRole,
+      city: partnerCity.trim() || 'Алматы',
+      kaspiPhone: partnerKaspi.trim() || undefined,
+      description: partnerDesc.trim() || undefined,
+    });
+    setNotice(
+      partnerRole === 'atelier'
+        ? `Партнёру «${granted.name}» выданы права Ателье + Продавец (CREATE + BUY). Теперь он может размещать товары в BUY и принимать заказы на пошив.`
+        : `Партнёру «${granted.name}» выданы права Продавца BUY. Теперь он может размещать товары в каталоге BUY.`,
+    );
+    setPartnerContact('');
+    setPartnerName('');
+    setPartnerKaspi('');
+    setPartnerDesc('');
+  }
+
+  if (!isOwner) {
+    return (
+      <main className="mx-auto max-w-md px-4 py-16">
+        <div className="border border-gray-200 bg-paper p-7">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
+            SAMMI Studio · Главный администратор
+          </p>
+          <h1 className="mt-2 font-display text-3xl font-bold text-ink">Вход владельца</h1>
+          <p className="mt-2 text-xs leading-relaxed text-gray-600">
+            Управление партнёрами, выдача прав ателье и продавцам (как в YouTube Studio) доступны только главному
+            аккаунту <strong>{SAMMI_OWNER_EMAIL}</strong>.
+          </p>
+          <form onSubmit={handleOwnerSignIn} className="mt-5 space-y-3">
+            {ownerLoginError ? <Notice kind="error">{ownerLoginError}</Notice> : null}
+            <div>
+              <label htmlFor="owner-email" className="block text-xs font-semibold text-ink">
+                Почта главного администратора
+              </label>
+              <input
+                id="owner-email"
+                type="email"
+                required
+                value={ownerEmailInput}
+                onChange={(e) => setOwnerEmailInput(e.target.value)}
+                placeholder={SAMMI_OWNER_EMAIL}
+                className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5 text-sm outline-none focus:border-ink"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full bg-ink py-3 text-xs font-semibold uppercase tracking-wider text-paper transition-colors hover:bg-brand-500"
+            >
+              Войти как главный администратор
+            </button>
+          </form>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-gray-200 pb-6">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
-            Административная панель SAMMI
+            Главный администратор · {SAMMI_OWNER_EMAIL}
           </p>
-          <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">Управление платформой</h1>
+          <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">Управление SAMMI</h1>
         </div>
         <button
           type="button"
@@ -92,13 +190,13 @@ export function SammiAdminPage() {
 
       <nav aria-label="Разделы администрирования" className="mt-6 flex flex-wrap gap-2 border-b border-gray-200 pb-4">
         {[
-          { id: 'stats', label: 'Статистика' },
+          { id: 'users', label: `Права и партнёры (${users.length})` },
           { id: 'ateliers', label: `Ателье (${ateliers.length}${pendingAteliers ? ` · ${pendingAteliers} новых` : ''})` },
           { id: 'catalog', label: `Товары BUY (${products.length})` },
-          { id: 'fabrics', label: `База тканей (${fabrics.length})` },
           { id: 'orders', label: `Заказы (${orders.length})` },
           { id: 'payments', label: `Платежи Kaspi (${payments.length})` },
-          { id: 'users', label: `Пользователи (${users.length})` },
+          { id: 'fabrics', label: `База тканей (${fabrics.length})` },
+          { id: 'stats', label: 'Статистика' },
         ].map((t) => (
           <button
             key={t.id}
@@ -362,41 +460,156 @@ export function SammiAdminPage() {
         </section>
       ) : null}
 
-      {/* USERS */}
+      {/* USERS & YOUTUBE-STYLE PARTNER PERMISSIONS */}
       {tab === 'users' ? (
-        <section className="mt-6">
-          {users.length === 0 ? (
-            <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">Зарегистрированных пользователей пока нет.</div>
-          ) : (
-            <div tabIndex={0} role="region" aria-label="Пользователи" className="sammi-table-region border border-gray-200 bg-paper">
-              <table className="text-left text-sm">
-                <thead className="border-b border-gray-200 bg-milk text-xs uppercase tracking-wider text-gray-600">
-                  <tr>
-                    <th className="px-4 py-3">Никнейм</th>
-                    <th className="px-4 py-3">Контакт</th>
-                    <th className="px-4 py-3">Роль</th>
-                    <th className="px-4 py-3">Статус</th>
-                    <th className="px-4 py-3">Действие</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {users.map((u) => (
+        <section className="mt-6 space-y-6">
+          <form onSubmit={handleGrantPartner} className="space-y-4 border border-brand-500/40 bg-paper p-5">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-600">
+                Доступ и роли (как в YouTube Studio)
+              </p>
+              <h2 className="mt-1 font-display text-2xl font-bold text-ink">
+                Выдать права партнёра (Ателье / Продавец)
+              </h2>
+              <p className="mt-1 text-xs text-gray-600">
+                Добавьте почту или телефон человека — он сразу получит расширенные права и сможет размещать товары в BUY
+                (а при роли «Ателье + Продавец» ещё и принимать заказы на пошив из CREATE).
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label htmlFor="pt-contact" className="block text-xs font-semibold">Email или телефон партнёра *</label>
+                <input
+                  id="pt-contact"
+                  required
+                  value={partnerContact}
+                  onChange={(e) => setPartnerContact(e.target.value)}
+                  placeholder="partner@mail.ru или +7701..."
+                  className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="pt-name" className="block text-xs font-semibold">Название ателье / бренда *</label>
+                <input
+                  id="pt-name"
+                  required
+                  value={partnerName}
+                  onChange={(e) => setPartnerName(e.target.value)}
+                  placeholder="Ателье Aru / Бренд Almaty"
+                  className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="pt-role" className="block text-xs font-semibold">Уровень полномочий *</label>
+                <select
+                  id="pt-role"
+                  value={partnerRole}
+                  onChange={(e) => setPartnerRole(e.target.value as 'seller' | 'atelier')}
+                  className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-sm"
+                >
+                  <option value="atelier">Ателье + Продавец (CREATE + BUY)</option>
+                  <option value="seller">Продавец (только товары в BUY)</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="pt-city" className="block text-xs font-semibold">Город</label>
+                <input
+                  id="pt-city"
+                  value={partnerCity}
+                  onChange={(e) => setPartnerCity(e.target.value)}
+                  className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="pt-kaspi" className="block text-xs font-semibold">Kaspi номер (для оплаты)</label>
+                <input
+                  id="pt-kaspi"
+                  value={partnerKaspi}
+                  onChange={(e) => setPartnerKaspi(e.target.value)}
+                  placeholder="+7 (701) 000-00-00"
+                  className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="pt-desc" className="block text-xs font-semibold">Краткое описание</label>
+                <input
+                  id="pt-desc"
+                  value={partnerDesc}
+                  onChange={(e) => setPartnerDesc(e.target.value)}
+                  placeholder="Специализация ателье / бренда"
+                  className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="bg-brand-500 px-6 py-2.5 text-xs font-semibold uppercase tracking-wider text-paper transition-colors hover:bg-brand-600"
+            >
+              + Выдать права партнёра
+            </button>
+          </form>
+
+          <div tabIndex={0} role="region" aria-label="Пользователи и права доступа" className="sammi-table-region border border-gray-200 bg-paper">
+            <table className="text-left text-sm">
+              <thead className="border-b border-gray-200 bg-milk text-xs uppercase tracking-wider text-gray-600">
+                <tr>
+                  <th className="px-4 py-3">Имя / Ателье</th>
+                  <th className="px-4 py-3">Почта / Телефон</th>
+                  <th className="px-4 py-3">Полномочия</th>
+                  <th className="px-4 py-3">Статус</th>
+                  <th className="px-4 py-3">Действие</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {users.map((u) => {
+                  const isChief = u.email.trim().toLowerCase() === SAMMI_OWNER_EMAIL;
+                  return (
                     <tr key={u.id}>
-                      <th scope="row" className="px-4 py-3 font-medium">{u.name}</th>
+                      <th scope="row" className="px-4 py-3 font-medium">
+                        {u.name}
+                        {isChief ? (
+                          <span className="ml-2 rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
+                            Главный
+                          </span>
+                        ) : null}
+                      </th>
                       <td className="px-4 py-3 text-xs text-gray-600">{u.email !== '—' ? u.email : u.phone}</td>
-                      <td className="px-4 py-3 text-xs uppercase">{u.role}</td>
+                      <td className="px-4 py-3 text-xs">
+                        {isChief ? (
+                          <span className="font-semibold text-brand-600">Владелец (все права)</span>
+                        ) : (
+                          <select
+                            aria-label={`Полномочия для ${u.name}`}
+                            value={u.role}
+                            onChange={(e) => {
+                              const nextRole = e.target.value as PlatformUserSummary['role'];
+                              adminSetUserRole(u.id, nextRole);
+                              setNotice(`Права для «${u.name}» обновлены.`);
+                            }}
+                            className="border border-gray-200 bg-milk px-2 py-1 text-xs font-medium"
+                          >
+                            <option value="buyer">Покупатель (только покупки)</option>
+                            <option value="seller">Продавец BUY (размещает товары)</option>
+                            <option value="atelier">Ателье + Продавец (CREATE + BUY)</option>
+                          </select>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-xs">{u.status === 'active' ? 'Активен' : 'Заблокирован'}</td>
                       <td className="px-4 py-3">
-                        <button type="button" onClick={() => adminToggleUserStatus(u.id)} className="text-xs underline">
-                          {u.status === 'active' ? 'Заблокировать' : 'Разблокировать'}
-                        </button>
+                        {isChief ? (
+                          <span className="text-xs text-gray-400">—</span>
+                        ) : (
+                          <button type="button" onClick={() => adminToggleUserStatus(u.id)} className="text-xs underline">
+                            {u.status === 'active' ? 'Заблокировать' : 'Разблокировать'}
+                          </button>
+                        )}
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </section>
       ) : null}
     </main>
