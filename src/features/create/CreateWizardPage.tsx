@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { COLOR_FAMILIES, CREATE_GARMENT_OPTIONS } from '@/features/platform/platformData';
+import {
+  TAILORING_MEASUREMENT_FIELDS,
+  countFilledMeasurements,
+  getMissingCoreMeasurements,
+} from '@/features/platform/measurementsHelper';
 import { calculateAtelierOrderPriceKzt, usePlatformStore } from '@/features/platform/platformStore';
 import {
-  STANDARD_SIZES,
   averageRating,
   formatKzt,
   type ColorFamilyId,
@@ -15,8 +19,8 @@ import {
   type PlacedDetailKind,
   type PlacedGarmentDetail,
   type SizeSelection,
-  type StandardSize,
 } from '@/features/platform/types';
+import { uploadSammiImage } from '@/shared/lib/imageUpload';
 import { Notice } from '@/shared/ui/ui';
 import {
   fetchGeminiStatus,
@@ -144,6 +148,8 @@ export function CreateWizardPage() {
   const allAteliers = usePlatformStore((s) => s.ateliers);
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
   const registeredUser = usePlatformStore((s) => s.registeredUser);
+  const authRegisterRemote = usePlatformStore((s) => s.authRegisterRemote);
+  const authLoginRemote = usePlatformStore((s) => s.authLoginRemote);
   const registerCreateUser = usePlatformStore((s) => s.registerCreateUser);
   const markSizePromptSeen = usePlatformStore((s) => s.markSizePromptSeen);
   const saveDesignProject = usePlatformStore((s) => s.saveDesignProject);
@@ -158,17 +164,39 @@ export function CreateWizardPage() {
     [allAteliers],
   );
 
-  // Registration form state (required before first entry into CREATE)
+  // Registration / Login form state (real PostgreSQL auth before entering CREATE)
+  const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
+  const [authBusy, setAuthBusy] = useState(false);
   const [regContact, setRegContact] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regNickname, setRegNickname] = useState('');
   const [regError, setRegError] = useState<string | null>(null);
 
-  // Optional first-entry sizing modal
+  // Exact individual body measurements for CREATE tailoring (per businessman advisor!)
   const [showSizeModal, setShowSizeModal] = useState(false);
-  const [sizeMode, setSizeMode] = useState<'standard' | 'custom' | 'skipped'>('standard');
-  const [standardSize, setStandardSize] = useState<StandardSize>(buyerProfile.savedStandardSize);
+  const [sizeMode, setSizeMode] = useState<'custom' | 'skipped'>('custom');
   const [customMeasurements, setCustomMeasurements] = useState<CustomMeasurements>(buyerProfile.savedMeasurements);
+
+  // Sync exact measurements when cloud PostgreSQL profile hydrates on a new device
+  useEffect(() => {
+    const saved = buyerProfile.savedMeasurements;
+    if (!saved) return;
+    setCustomMeasurements((prev) => {
+      const merged: CustomMeasurements = { ...saved, ...prev };
+      // Prefer cloud values for fields not yet edited locally
+      let changed = false;
+      for (const k of Object.keys(saved) as (keyof CustomMeasurements)[]) {
+        if (prev[k] == null && saved[k] != null) {
+          merged[k] = saved[k];
+          changed = true;
+        }
+      }
+      return changed ? merged : prev;
+    });
+    if (saved.heightCm && heightCm === 168 && saved.heightCm !== 168) {
+      setHeightCm(saved.heightCm);
+    }
+  }, [buyerProfile.savedMeasurements]);
 
   // Unified workspace state
   const [projectId] = useState(() => `design-${Date.now().toString(36)}`);
@@ -271,9 +299,9 @@ export function CreateWizardPage() {
 
   const createdOrder = createdOrderId ? orders.find((o) => o.id === createdOrderId) ?? null : null;
 
-  // 1. Registration Gate before first entry into CREATE
+  // 1. Real Cloud Registration / Sign-In Gate before first entry into CREATE
   if (!registeredUser) {
-    function handleRegister(e: FormEvent) {
+    async function handleRegister(e: FormEvent) {
       e.preventDefault();
       setRegError(null);
       if (regContact.trim().length < 5) {
@@ -284,12 +312,33 @@ export function CreateWizardPage() {
         setRegError('Пароль должен содержать минимум 6 символов.');
         return;
       }
-      if (regNickname.trim().length < 2) {
+      if (authMode === 'register' && regNickname.trim().length < 2) {
         setRegError('Укажите никнейм (от 2 символов).');
         return;
       }
-      registerCreateUser({ contact: regContact.trim(), nickname: regNickname.trim() });
-      setShowSizeModal(true);
+      setAuthBusy(true);
+      try {
+        if (authMode === 'login') {
+          await authLoginRemote({ contact: regContact.trim(), password: regPassword });
+        } else {
+          await authRegisterRemote({
+            contact: regContact.trim(),
+            password: regPassword,
+            nickname: regNickname.trim(),
+          });
+          setShowSizeModal(true);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Ошибка входа.';
+        if (/failed to fetch|network/i.test(msg)) {
+          registerCreateUser({ contact: regContact.trim(), nickname: regNickname.trim() || regContact.trim() });
+          setShowSizeModal(true);
+        } else {
+          setRegError(msg);
+        }
+      } finally {
+        setAuthBusy(false);
+      }
     }
 
     return (
@@ -299,15 +348,34 @@ export function CreateWizardPage() {
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
               SAMMI CREATE · Вход в мастерскую
             </p>
-            <h1 className="mt-2 font-display text-4xl font-bold">Регистрация</h1>
+            <h1 className="mt-2 font-display text-4xl font-bold">
+              {authMode === 'register' ? 'Регистрация' : 'Вход в аккаунт'}
+            </h1>
             <p className="mt-2 text-sm text-gray-600">
-              Чтобы создавать дизайны, сохранять проекты и заказывать пошив в ателье, создайте профиль.
+              Создайте профиль или войдите — ваши дизайны, точные мерки, заказы и права партнёра сохраняются в облаке на всех устройствах.
             </p>
+          </div>
+
+          <div className="grid grid-cols-2 border border-gray-200 bg-milk text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => { setAuthMode('register'); setRegError(null); }}
+              className={`py-2.5 transition-colors ${authMode === 'register' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'}`}
+            >
+              Регистрация
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAuthMode('login'); setRegError(null); }}
+              className={`py-2.5 transition-colors ${authMode === 'login' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'}`}
+            >
+              Уже есть аккаунт
+            </button>
           </div>
 
           {regError ? <Notice kind="error">{regError}</Notice> : null}
 
-          <form onSubmit={handleRegister} className="space-y-4 text-sm">
+          <form onSubmit={(e) => void handleRegister(e)} className="space-y-4 text-sm">
             <div>
               <label htmlFor="reg-contact" className="block font-medium">
                 Номер телефона или электронная почта
@@ -332,7 +400,7 @@ export function CreateWizardPage() {
                 type="password"
                 required
                 minLength={6}
-                autoComplete="new-password"
+                autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
                 placeholder="Минимум 6 символов"
                 value={regPassword}
                 onChange={(e) => setRegPassword(e.target.value)}
@@ -340,27 +408,34 @@ export function CreateWizardPage() {
               />
             </div>
 
-            <div>
-              <label htmlFor="reg-nick" className="block font-medium">
-                Никнейм
-              </label>
-              <input
-                id="reg-nick"
-                required
-                minLength={2}
-                autoComplete="nickname"
-                placeholder="Как к вам обращаться"
-                value={regNickname}
-                onChange={(e) => setRegNickname(e.target.value)}
-                className="mt-1.5 w-full border border-gray-200 bg-milk px-4 py-3 outline-none focus:border-ink"
-              />
-            </div>
+            {authMode === 'register' ? (
+              <div>
+                <label htmlFor="reg-nick" className="block font-medium">
+                  Никнейм
+                </label>
+                <input
+                  id="reg-nick"
+                  required
+                  minLength={2}
+                  autoComplete="nickname"
+                  placeholder="Как к вам обращаться"
+                  value={regNickname}
+                  onChange={(e) => setRegNickname(e.target.value)}
+                  className="mt-1.5 w-full border border-gray-200 bg-milk px-4 py-3 outline-none focus:border-ink"
+                />
+              </div>
+            ) : null}
 
             <button
               type="submit"
-              className="w-full bg-brand-500 py-3.5 text-sm font-semibold uppercase tracking-[0.14em] text-paper transition-colors hover:bg-brand-600"
+              disabled={authBusy}
+              className="w-full bg-brand-500 py-3.5 text-sm font-semibold uppercase tracking-[0.14em] text-paper transition-colors hover:bg-brand-600 disabled:opacity-50"
             >
-              Зарегистрироваться и открыть CREATE
+              {authBusy
+                ? 'Подключаемся…'
+                : authMode === 'register'
+                  ? 'Зарегистрироваться и открыть CREATE'
+                  : 'Войти и открыть CREATE'}
             </button>
           </form>
         </div>
@@ -490,6 +565,11 @@ export function CreateWizardPage() {
       }
     };
     reader.readAsDataURL(file);
+    void uploadSammiImage(file, 'references').then((cdnUrl) => {
+      if (cdnUrl.startsWith('https://')) {
+        setReferenceImageUrl(cdnUrl);
+      }
+    });
     e.target.value = '';
   }
 
@@ -673,13 +753,17 @@ export function CreateWizardPage() {
   })();
   const isMinorAuthor = parsedAuthorAge !== null && parsedAuthorAge < 14;
 
+  const filledMeasurementsCount = countFilledMeasurements(customMeasurements);
+
   function buildProject(): CustomDesignProject {
+    const mergedCustom: CustomMeasurements = {
+      ...customMeasurements,
+      heightCm: customMeasurements.heightCm ?? Math.round(heightCm),
+    };
     const sizing: SizeSelection =
-      sizeMode === 'standard'
-        ? { mode: 'standard', standardSize }
-        : sizeMode === 'custom'
-          ? { mode: 'custom', custom: customMeasurements }
-          : { mode: 'skipped' };
+      sizeMode === 'custom' && countFilledMeasurements(mergedCustom) > 0
+        ? { mode: 'custom', custom: mergedCustom }
+        : { mode: 'skipped' };
     const now = new Date().toISOString();
     const gLabel = CREATE_GARMENT_OPTIONS.find((g) => g.id === garmentType)?.label ?? 'Изделие';
     return {
@@ -717,6 +801,20 @@ export function CreateWizardPage() {
   function handleCreateAtelierOrder(e: FormEvent) {
     e.preventDefault();
     setOrderError(null);
+    const mergedCustom: CustomMeasurements = {
+      ...customMeasurements,
+      heightCm: customMeasurements.heightCm ?? Math.round(heightCm),
+    };
+    const missingMeasures = getMissingCoreMeasurements(mergedCustom);
+    if (missingMeasures.length > 0) {
+      setOrderError(
+        `Для точного индивидуального пошива укажите мерки в см: ${missingMeasures.join(', ')}. (В магазине BUY достаточно стандартного размера S/M/L.)`,
+      );
+      return;
+    }
+    setSizeMode('custom');
+    saveMeasurements(buyerProfile.savedStandardSize, mergedCustom);
+
     if (parsedAuthorAge === null) {
       setOrderError('Укажите возраст автора дизайна (полных лет).');
       return;
@@ -791,15 +889,15 @@ export function CreateWizardPage() {
                   Добро пожаловать, {registeredUser.nickname}
                 </p>
                 <h2 id="size-modal-title" className="mt-1 font-display text-3xl font-bold">
-                  Укажите ваш размер
+                  Точные мерки для пошива (см)
                 </h2>
-                <p className="mt-1 text-xs text-gray-600">
-                  Необязательно — вы можете пропустить и указать параметры позже.
+                <p className="mt-1 text-xs leading-relaxed text-gray-600">
+                  В CREATE ателье шьёт изделие точно по вашей фигуре — укажите реальные замеры груди, талии, бёдер и длины (а не примерные S/M/L). Можно пропустить сейчас и заполнить перед заказом.
                 </p>
               </div>
               <button
                 type="button"
-                aria-label="Закрыть окно размеров"
+                aria-label="Закрыть окно мерок"
                 onClick={() => {
                   setSizeMode('skipped');
                   markSizePromptSeen();
@@ -811,67 +909,33 @@ export function CreateWizardPage() {
               </button>
             </div>
 
-            <div className="mt-5 flex gap-2">
-              <button
-                type="button"
-                onClick={() => setSizeMode('standard')}
-                className={`flex-1 border py-2.5 text-xs font-semibold ${
-                  sizeMode === 'standard' ? 'border-brand-500 bg-brand-50 text-brand-600' : 'border-gray-200 bg-milk'
-                }`}
-              >
-                Стандартный размер (XS–XXL)
-              </button>
-              <button
-                type="button"
-                onClick={() => setSizeMode('custom')}
-                className={`flex-1 border py-2.5 text-xs font-semibold ${
-                  sizeMode === 'custom' ? 'border-brand-500 bg-brand-50 text-brand-600' : 'border-gray-200 bg-milk'
-                }`}
-              >
-                Индивидуальные параметры (см)
-              </button>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {TAILORING_MEASUREMENT_FIELDS.map((f) => (
+                <label key={f.key} className="space-y-1 text-xs">
+                  <span className="font-semibold text-ink">
+                    {f.label}
+                    {f.requiredForTailoring ? ' *' : ''}
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={30}
+                    max={250}
+                    placeholder={`Напр.: ${f.placeholder}`}
+                    value={customMeasurements[f.key] ?? ''}
+                    onChange={(e) => {
+                      updateMeasure(f.key, e.target.value);
+                      if (f.key === 'heightCm') {
+                        const n = Number(e.target.value);
+                        if (Number.isFinite(n) && n >= 145 && n <= 205) setHeightCm(n);
+                      }
+                    }}
+                    className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm outline-none focus:border-ink"
+                  />
+                  <span className="block text-[10px] text-gray-500">{f.hint}</span>
+                </label>
+              ))}
             </div>
-
-            {sizeMode === 'standard' ? (
-              <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-6">
-                {STANDARD_SIZES.map((sz) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    onClick={() => setStandardSize(sz)}
-                    className={`border py-3 text-sm font-semibold ${
-                      standardSize === sz ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk hover:border-ink'
-                    }`}
-                  >
-                    {sz}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {[
-                  { key: 'heightCm', label: 'Рост (см)' },
-                  { key: 'chestCm', label: 'Грудь (см)' },
-                  { key: 'waistCm', label: 'Талия (см)' },
-                  { key: 'hipsCm', label: 'Бёдра (см)' },
-                  { key: 'shoulderWidthCm', label: 'Плечи (см)' },
-                  { key: 'sleeveLengthCm', label: 'Длина рукава (см)' },
-                  { key: 'garmentLengthCm', label: 'Длина изделия (см)' },
-                  { key: 'inseamCm', label: 'Длина ноги (см)' },
-                ].map((f) => (
-                  <label key={f.key} className="space-y-1 text-xs">
-                    <span className="font-medium text-ink">{f.label}</span>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      value={customMeasurements[f.key as keyof CustomMeasurements] ?? ''}
-                      onChange={(e) => updateMeasure(f.key as keyof CustomMeasurements, e.target.value)}
-                      className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm"
-                    />
-                  </label>
-                ))}
-              </div>
-            )}
 
             <div className="mt-6 flex flex-wrap justify-end gap-3">
               <button
@@ -888,13 +952,14 @@ export function CreateWizardPage() {
               <button
                 type="button"
                 onClick={() => {
-                  saveMeasurements(standardSize, customMeasurements);
+                  setSizeMode('custom');
+                  saveMeasurements(buyerProfile.savedStandardSize, customMeasurements);
                   markSizePromptSeen();
                   setShowSizeModal(false);
                 }}
                 className="bg-ink px-6 py-2.5 text-sm font-semibold text-paper hover:bg-brand-500"
               >
-                Сохранить и перейти в CREATE
+                Сохранить мерки и перейти в CREATE
               </button>
             </div>
           </div>
@@ -1467,7 +1532,9 @@ export function CreateWizardPage() {
             onClick={() => setShowSizeModal(true)}
             className="border border-gray-200 bg-milk px-3 py-2 text-xs font-medium text-gray-800 hover:border-ink sm:px-3.5 sm:py-2.5"
           >
-            Размер: {sizeMode === 'standard' ? standardSize : sizeMode === 'custom' ? 'Свои мерки' : 'Не указан'}
+            {filledMeasurementsCount > 0
+              ? `Точные мерки (${filledMeasurementsCount}/8)`
+              : 'Точные мерки (см)'}
           </button>
         </div>
 
@@ -1719,30 +1786,51 @@ export function CreateWizardPage() {
                   </label>
                 </div>
 
-                <div className="space-y-2 border-t border-gray-100 pt-4">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">Стандартный размер</p>
-                  <div className="grid grid-cols-6 gap-1.5">
-                    {STANDARD_SIZES.map((sz) => (
-                      <button
-                        key={sz}
-                        type="button"
-                        onClick={() => {
-                          setSizeMode('standard');
-                          setStandardSize(sz);
-                          saveMeasurements(sz, { ...customMeasurements, heightCm: Math.round(heightCm) });
-                        }}
-                        className={`border py-2 text-xs font-semibold ${
-                          sizeMode === 'standard' && standardSize === sz
-                            ? 'border-ink bg-ink text-paper'
-                            : 'border-gray-200 bg-milk hover:border-ink'
-                        }`}
-                      >
-                        {sz}
-                      </button>
+                <div className="space-y-3 border-t border-gray-100 pt-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">
+                      Точные мерки для ателье (см)
+                    </p>
+                    <span className="text-[11px] font-semibold text-brand-600">
+                      {filledMeasurementsCount}/8 заполнено
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {TAILORING_MEASUREMENT_FIELDS.map((f) => (
+                      <label key={f.key} className="space-y-0.5 text-[11px]">
+                        <span className="font-medium text-ink">
+                          {f.shortLabel} (см){f.requiredForTailoring ? ' *' : ''}
+                        </span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          placeholder={f.placeholder}
+                          value={customMeasurements[f.key] ?? ''}
+                          onChange={(e) => {
+                            updateMeasure(f.key, e.target.value);
+                            setSizeMode('custom');
+                          }}
+                          className="w-full border border-gray-200 bg-milk px-2.5 py-1.5 text-xs outline-none focus:border-ink"
+                        />
+                      </label>
                     ))}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSizeMode('custom');
+                      saveMeasurements(buyerProfile.savedStandardSize, {
+                        ...customMeasurements,
+                        heightCm: customMeasurements.heightCm ?? Math.round(heightCm),
+                      });
+                      setSavedNotice('Точные мерки (см) сохранены в профиле.');
+                    }}
+                    className="w-full border border-ink bg-milk py-2 text-xs font-semibold text-ink hover:bg-ink hover:text-paper"
+                  >
+                    Сохранить точные мерки
+                  </button>
                   <p className="text-[11px] text-gray-600">
-                    Параметры фигуры меняют 3D-модель в реальном времени и сохраняются в заказе для ателье.
+                    Для индивидуального пошива ателье использует именно ваши точные замеры в см — изделие сядет идеально.
                   </p>
                 </div>
               </div>
@@ -1885,6 +1973,48 @@ export function CreateWizardPage() {
                     </button>
 
                     {orderError ? <Notice kind="error">{orderError}</Notice> : null}
+
+                    {/* Exact Individual Tailoring Measurements (cm) required before custom sewing order */}
+                    <div className="space-y-2.5 border border-brand-500/30 bg-brand-50/30 p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-ink">
+                          Точные мерки для пошива (см) *
+                        </p>
+                        <span className="text-[11px] font-semibold text-brand-600">
+                          {filledMeasurementsCount}/8
+                        </span>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-gray-600">
+                        Укажите ваши реальные обхваты (грудь, талия, бёдра, рост и доп. параметры) — ателье раскроит изделие точно по фигуре, а не примерно.
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {TAILORING_MEASUREMENT_FIELDS.map((f) => (
+                          <label key={f.key} className="space-y-0.5 text-[11px]">
+                            <span className="font-semibold text-ink">
+                              {f.shortLabel} (см){f.requiredForTailoring ? ' *' : ''}
+                            </span>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={30}
+                              max={250}
+                              required={Boolean(f.requiredForTailoring)}
+                              placeholder={`Напр. ${f.placeholder}`}
+                              value={
+                                f.key === 'heightCm'
+                                  ? (customMeasurements.heightCm ?? Math.round(heightCm))
+                                  : (customMeasurements[f.key] ?? '')
+                              }
+                              onChange={(e) => {
+                                updateMeasure(f.key, e.target.value);
+                                setSizeMode('custom');
+                              }}
+                              className="w-full border border-gray-200 bg-paper px-2.5 py-1.5 text-xs outline-none focus:border-ink"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
 
                     {/* Author Age & Mandatory Parental Contact for < 14 (IVL-style verification) */}
                     <div className="space-y-3 border border-gray-200 bg-milk p-3.5">

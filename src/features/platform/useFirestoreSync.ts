@@ -1,53 +1,37 @@
 import { useEffect } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { getFirebaseDb } from '@/shared/lib/firebase';
 import { usePlatformStore } from './platformStore';
-import type { AtelierOrganization, ReadyProduct } from './types';
 
 /**
- * Subscribes to live Cloud Firestore public collections (`products`, `ateliers`)
- * when Cloud Firestore is enabled on the Firebase project.
- * Fails silently to local persisted state if Firestore API is not yet enabled.
+ * Keeps the SAMMI frontend synchronized in real time with the shared Neon PostgreSQL
+ * production backend (`/api/platform`) across all phones, tablets, and desktops:
+ * - Immediate hydration on app boot
+ * - Instant refresh whenever the user returns to the tab/window
+ * - Gentle background polling (20s) while the tab is visible so new BUY products,
+ *   partner permissions, atelier approvals, and Kaspi orders appear live across devices.
  */
 export function useFirestoreSync() {
   useEffect(() => {
-    const db = getFirebaseDb();
-    if (!db) return;
+    const sync = () => {
+      void usePlatformStore.getState().syncFromCloud();
+    };
 
-    const unsubs: Array<() => void> = [];
+    sync();
 
-    try {
-      const unsubProducts = onSnapshot(
-        collection(db, 'products'),
-        (snap) => {
-          if (snap.empty) return;
-          const remote = snap.docs.map((d) => ({ ...(d.data() as ReadyProduct), id: d.id }));
-          usePlatformStore.setState({ products: remote });
-        },
-        () => {
-          // Firestore not enabled or permission denied: keep local store cleanly
-        },
-      );
-      unsubs.push(unsubProducts);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') sync();
+    };
+    const onFocus = () => sync();
 
-      const unsubAteliers = onSnapshot(
-        query(collection(db, 'ateliers'), where('verificationStatus', '==', 'approved')),
-        (snap) => {
-          if (snap.empty) return;
-          const remote = snap.docs.map((d) => ({ ...(d.data() as AtelierOrganization), id: d.id }));
-          usePlatformStore.setState({ ateliers: remote });
-        },
-        () => {
-          // Firestore not enabled or permission denied: keep local store cleanly
-        },
-      );
-      unsubs.push(unsubAteliers);
-    } catch {
-      // Ignore initialization errors when offline
-    }
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') sync();
+    }, 20_000);
 
     return () => {
-      for (const u of unsubs) u();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(timer);
     };
   }, []);
 }

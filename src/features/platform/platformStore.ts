@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
+  callPlatformAction,
+  fetchPlatformSnapshot,
+  setSessionToken,
+  type PlatformCloudSnapshot,
+} from './platformApi';
+import {
   BUY_CATEGORIES,
   CREATE_GARMENT_OPTIONS,
   SEED_ATELIERS,
@@ -13,22 +19,22 @@ import {
 import {
   SAMMI_OWNER_EMAIL,
   type AtelierOrganization,
-  BuyCategory,
-  BuyCategorySlug,
-  CustomDesignProject,
-  CustomMeasurements,
-  DeliveryAddress,
-  FabricItem,
-  GuestCartItem,
-  OrderLifecycleStatus,
-  OrderRecord,
-  PaymentMethod,
-  PaymentStatus,
-  PaymentTransaction,
-  PlatformUserSummary,
-  ReadyProduct,
-  RegisteredCreateUser,
-  StandardSize,
+  type BuyCategory,
+  type BuyCategorySlug,
+  type CustomDesignProject,
+  type CustomMeasurements,
+  type DeliveryAddress,
+  type FabricItem,
+  type GuestCartItem,
+  type OrderLifecycleStatus,
+  type OrderRecord,
+  type PaymentMethod,
+  type PaymentStatus,
+  type PaymentTransaction,
+  type PlatformUserSummary,
+  type ReadyProduct,
+  type RegisteredCreateUser,
+  type StandardSize,
 } from './types';
 
 export interface BuyerProfileState {
@@ -41,6 +47,8 @@ export interface BuyerProfileState {
 }
 
 export interface PlatformStoreState {
+  cloudConnected: boolean;
+  cloudHydrated: boolean;
   categories: BuyCategory[];
   products: ReadyProduct[];
   fabrics: FabricItem[];
@@ -56,7 +64,13 @@ export interface PlatformStoreState {
   registeredUser: RegisteredCreateUser | null;
   activeAtelierId: string;
 
-  // Registration & first-entry sizing for CREATE
+  // Cloud sync & real PostgreSQL Auth
+  applyCloudSnapshot: (snap: PlatformCloudSnapshot) => void;
+  syncFromCloud: (guestOrderNumber?: string) => Promise<void>;
+  authRegisterRemote: (args: { contact: string; password: string; nickname: string }) => Promise<void>;
+  authLoginRemote: (args: { contact: string; password: string }) => Promise<void>;
+
+  // Registration & first-entry sizing for CREATE (local fallback + cloud sync)
   registerCreateUser: (args: { contact: string; nickname: string }) => void;
   markSizePromptSeen: () => void;
   signOutCreateUser: () => void;
@@ -84,7 +98,7 @@ export interface PlatformStoreState {
   addProductReview: (productId: string, author: string, rating: number, comment: string) => void;
   addAtelierReview: (atelierId: string, author: string, rating: number, comment: string) => void;
 
-  // Orders & Honest Kaspi Payment Confirmation (marked pending_verification until seller/admin verifies)
+  // Orders & Honest Kaspi Payment Confirmation
   createReadyMadeOrder: (args: {
     buyerName: string;
     buyerEmail: string;
@@ -126,6 +140,7 @@ export interface PlatformStoreState {
   registerAtelierApplication: (
     app: Omit<AtelierOrganization, 'id' | 'reviews' | 'completedOrders' | 'verificationStatus'>,
   ) => AtelierOrganization;
+  updateAtelierProfile: (atelierId: string, patch: Partial<AtelierOrganization>) => void;
   sellerPublishProduct: (product: Omit<ReadyProduct, 'id' | 'createdAt' | 'reviews'>) => ReadyProduct;
   atelierDecideOrder: (orderId: string, decision: 'accepted' | 'rejected', reason?: string) => void;
   updateOrderFulfillmentStatus: (orderId: string, status: OrderLifecycleStatus) => void;
@@ -155,17 +170,26 @@ export function isOwnerContact(contact: string | undefined | null): boolean {
   return (contact ?? '').trim().toLowerCase() === SAMMI_OWNER_EMAIL;
 }
 
+function normalizeContactClient(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.includes('@')) return trimmed;
+  const digits = trimmed.replace(/[^\d+]/g, '');
+  if (digits.startsWith('8') && digits.length === 11) return `+7${digits.slice(1)}`;
+  if (digits.startsWith('7') && digits.length === 11) return `+${digits}`;
+  return digits || trimmed;
+}
+
 export function getEffectiveUserRole(
   registeredUser: RegisteredCreateUser | null,
   users: PlatformUserSummary[],
 ): PlatformUserSummary['role'] {
   if (!registeredUser) return 'buyer';
-  const norm = registeredUser.contact.trim().toLowerCase();
+  const norm = normalizeContactClient(registeredUser.contact);
   if (norm === SAMMI_OWNER_EMAIL) return 'admin';
   const match = users.find(
     (u) =>
       u.status === 'active' &&
-      (u.email.trim().toLowerCase() === norm || u.phone.trim().toLowerCase() === norm),
+      (normalizeContactClient(u.email) === norm || normalizeContactClient(u.phone) === norm),
   );
   return match?.role ?? 'buyer';
 }
@@ -185,6 +209,17 @@ function generateOrderNumber(): string {
 
 function generateId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function bgSync(action: string, payload: Record<string, unknown>, after?: () => void): void {
+  if (typeof window === 'undefined') return;
+  void callPlatformAction(action, payload)
+    .then(() => {
+      after?.();
+    })
+    .catch(() => {
+      // Offline / guest fallback: local store already updated optimistically
+    });
 }
 
 const EMPTY_BUYER_PROFILE: BuyerProfileState = {
@@ -207,9 +242,16 @@ export function calculateAtelierOrderPriceKzt(
   return base + fabric.priceDeltaKzt + printExtra + atelier.baseTailoringKzt;
 }
 
+function mergeFabricsWithSeed(customFabrics: FabricItem[]): FabricItem[] {
+  const customIds = new Set(customFabrics.map((f) => f.id));
+  return [...customFabrics, ...SEED_FABRICS.filter((f) => !customIds.has(f.id))];
+}
+
 export const usePlatformStore = create<PlatformStoreState>()(
   persist(
     (set, get) => ({
+      cloudConnected: false,
+      cloudHydrated: false,
       categories: BUY_CATEGORIES,
       products: SEED_PRODUCTS,
       fabrics: SEED_FABRICS,
@@ -225,10 +267,100 @@ export const usePlatformStore = create<PlatformStoreState>()(
       registeredUser: null,
       activeAtelierId: '',
 
+      applyCloudSnapshot: (snap) => {
+        set((s) => {
+          const mergedFabrics = mergeFabricsWithSeed(snap.customFabrics ?? []);
+          const nextUsers =
+            snap.users && snap.users.length > 0
+              ? snap.users
+              : s.users.length > 0
+                ? s.users
+                : SEED_USERS;
+
+          // Merge remote orders with any local guest orders placed in this browser
+          const remoteOrderIds = new Set(snap.orders.map((o) => o.id));
+          const localGuestOrders = s.orders.filter((o) => o.isGuestOrder && !remoteOrderIds.has(o.id));
+          const mergedOrders = [...snap.orders, ...localGuestOrders];
+
+          const remotePayIds = new Set(snap.payments.map((p) => p.id));
+          const localGuestPays = s.payments.filter(
+            (p) => localGuestOrders.some((o) => o.id === p.orderId) && !remotePayIds.has(p.id),
+          );
+          const mergedPayments = [...snap.payments, ...localGuestPays];
+
+          const nextPatch: Partial<PlatformStoreState> = {
+            cloudConnected: snap.dbConnected,
+            cloudHydrated: true,
+            products: snap.products,
+            ateliers: snap.ateliers,
+            fabrics: mergedFabrics,
+            orders: mergedOrders,
+            payments: mergedPayments,
+            users: nextUsers,
+            activeAtelierId:
+              s.activeAtelierId && snap.ateliers.some((a) => a.id === s.activeAtelierId)
+                ? s.activeAtelierId
+                : snap.ateliers[0]?.id ?? '',
+          };
+
+          if (snap.me) {
+            nextPatch.registeredUser = {
+              id: snap.me.id,
+              contact: snap.me.contact,
+              nickname: snap.me.nickname,
+              hasSeenSizePrompt: snap.me.hasSeenSizePrompt || Boolean(s.registeredUser?.hasSeenSizePrompt),
+              createdAt: snap.me.createdAt,
+            };
+            nextPatch.buyerProfile = {
+              name: snap.me.nickname || s.buyerProfile.name,
+              email: snap.me.email || s.buyerProfile.email,
+              phone: snap.me.phone || s.buyerProfile.phone,
+              city: snap.me.city || s.buyerProfile.city,
+              savedStandardSize: snap.me.savedStandardSize || s.buyerProfile.savedStandardSize,
+              savedMeasurements:
+                Object.keys(snap.me.savedMeasurements ?? {}).length > 0
+                  ? snap.me.savedMeasurements
+                  : s.buyerProfile.savedMeasurements,
+            };
+            if (snap.me.addresses.length > 0) nextPatch.addresses = snap.me.addresses;
+            if (snap.me.favorites.length > 0) nextPatch.favorites = snap.me.favorites;
+            nextPatch.savedDesigns = snap.savedDesigns;
+          }
+
+          return nextPatch;
+        });
+      },
+
+      syncFromCloud: async (guestOrderNumber) => {
+        const snap = await fetchPlatformSnapshot(guestOrderNumber);
+        if (snap) {
+          get().applyCloudSnapshot(snap);
+        }
+      },
+
+      authRegisterRemote: async ({ contact, password, nickname }) => {
+        const res = await callPlatformAction<{ token: string; snapshot: PlatformCloudSnapshot }>('auth_register', {
+          contact: contact.trim(),
+          password,
+          nickname: nickname.trim(),
+        });
+        setSessionToken(res.token);
+        get().applyCloudSnapshot(res.snapshot);
+      },
+
+      authLoginRemote: async ({ contact, password }) => {
+        const res = await callPlatformAction<{ token: string; snapshot: PlatformCloudSnapshot }>('auth_login', {
+          contact: contact.trim(),
+          password,
+        });
+        setSessionToken(res.token);
+        get().applyCloudSnapshot(res.snapshot);
+      },
+
       registerCreateUser: ({ contact, nickname }) => {
         const now = new Date().toISOString();
         const trimmedContact = contact.trim();
-        const normContact = trimmedContact.toLowerCase();
+        const normContact = normalizeContactClient(trimmedContact);
         const isEmail = trimmedContact.includes('@');
         const isOwner = normContact === SAMMI_OWNER_EMAIL;
         const id = isOwner ? 'usr-owner-symbat' : generateId('usr');
@@ -242,8 +374,8 @@ export const usePlatformStore = create<PlatformStoreState>()(
         set((s) => {
           const existing = s.users.find(
             (u) =>
-              u.email.trim().toLowerCase() === normContact ||
-              u.phone.trim().toLowerCase() === normContact,
+              normalizeContactClient(u.email) === normContact ||
+              normalizeContactClient(u.phone) === normContact,
           );
           const nextUsers = existing
             ? s.users.map((u) =>
@@ -278,12 +410,18 @@ export const usePlatformStore = create<PlatformStoreState>()(
         });
       },
 
-      markSizePromptSeen: () =>
+      markSizePromptSeen: () => {
         set((s) => ({
           registeredUser: s.registeredUser ? { ...s.registeredUser, hasSeenSizePrompt: true } : null,
-        })),
+        }));
+        bgSync('update_profile', { hasSeenSizePrompt: true });
+      },
 
-      signOutCreateUser: () => set({ registeredUser: null }),
+      signOutCreateUser: () => {
+        setSessionToken(null);
+        set({ registeredUser: null, savedDesigns: [] });
+        void get().syncFromCloud();
+      },
 
       addToCart: (item) =>
         set((state) => {
@@ -310,14 +448,16 @@ export const usePlatformStore = create<PlatformStoreState>()(
       removeFromCart: (key) => set((state) => ({ cart: state.cart.filter((c) => c.key !== key) })),
       clearCart: () => set({ cart: [] }),
 
-      toggleFavorite: (productId) =>
+      toggleFavorite: (productId) => {
         set((state) => ({
           favorites: state.favorites.includes(productId)
             ? state.favorites.filter((id) => id !== productId)
             : [...state.favorites, productId],
-        })),
+        }));
+        bgSync('update_profile', { favorites: get().favorites });
+      },
 
-      saveDesignProject: (project) =>
+      saveDesignProject: (project) => {
         set((state) => {
           const exists = state.savedDesigns.some((d) => d.id === project.id);
           return {
@@ -325,32 +465,44 @@ export const usePlatformStore = create<PlatformStoreState>()(
               ? state.savedDesigns.map((d) => (d.id === project.id ? project : d))
               : [project, ...state.savedDesigns],
           };
-        }),
+        });
+        bgSync('save_design', { design: project });
+      },
 
-      deleteDesignProject: (projectId) =>
-        set((state) => ({ savedDesigns: state.savedDesigns.filter((d) => d.id !== projectId) })),
+      deleteDesignProject: (projectId) => {
+        set((state) => ({ savedDesigns: state.savedDesigns.filter((d) => d.id !== projectId) }));
+        bgSync('delete_design', { designId: projectId });
+      },
 
-      updateBuyerProfile: (patch) =>
-        set((state) => ({ buyerProfile: { ...state.buyerProfile, ...patch } })),
+      updateBuyerProfile: (patch) => {
+        set((state) => ({ buyerProfile: { ...state.buyerProfile, ...patch } }));
+        bgSync('update_profile', { ...patch });
+      },
 
-      saveMeasurements: (size, custom) =>
+      saveMeasurements: (size, custom) => {
         set((state) => ({
           buyerProfile: {
             ...state.buyerProfile,
             savedStandardSize: size,
             savedMeasurements: { ...custom },
           },
-        })),
+        }));
+        bgSync('update_profile', { savedStandardSize: size, savedMeasurements: custom });
+      },
 
-      addAddress: (addr) =>
-        set((state) => ({
-          addresses: [{ ...addr, id: generateId('addr') }, ...state.addresses],
-        })),
+      addAddress: (addr) => {
+        const next = [{ ...addr, id: generateId('addr') }, ...get().addresses];
+        set({ addresses: next });
+        bgSync('update_profile', { addresses: next });
+      },
 
-      removeAddress: (id) =>
-        set((state) => ({ addresses: state.addresses.filter((a) => a.id !== id) })),
+      removeAddress: (id) => {
+        const next = get().addresses.filter((a) => a.id !== id);
+        set({ addresses: next });
+        bgSync('update_profile', { addresses: next });
+      },
 
-      addProductReview: (productId, author, rating, comment) =>
+      addProductReview: (productId, author, rating, comment) => {
         set((s) => ({
           products: s.products.map((p) =>
             p.id === productId
@@ -369,9 +521,16 @@ export const usePlatformStore = create<PlatformStoreState>()(
                 }
               : p,
           ),
-        })),
+        }));
+        bgSync('add_product_review', {
+          productId,
+          author: author.trim(),
+          rating: Math.max(1, Math.min(5, Math.round(rating))),
+          comment: comment.trim(),
+        });
+      },
 
-      addAtelierReview: (atelierId, author, rating, comment) =>
+      addAtelierReview: (atelierId, author, rating, comment) => {
         set((s) => ({
           ateliers: s.ateliers.map((a) =>
             a.id === atelierId
@@ -390,7 +549,14 @@ export const usePlatformStore = create<PlatformStoreState>()(
                 }
               : a,
           ),
-        })),
+        }));
+        bgSync('add_atelier_review', {
+          atelierId,
+          author: author.trim(),
+          rating: Math.max(1, Math.min(5, Math.round(rating))),
+          comment: comment.trim(),
+        });
+      },
 
       createReadyMadeOrder: (args) => {
         const state = get();
@@ -399,8 +565,9 @@ export const usePlatformStore = create<PlatformStoreState>()(
         const totalKzt = subtotalKzt + deliveryKzt;
         const now = new Date().toISOString();
         const firstLine = state.cart[0];
+        const tempId = generateId('ord');
         const order: OrderRecord = {
-          id: generateId('ord'),
+          id: tempId,
           orderNumber: generateOrderNumber(),
           orderType: 'ready_made',
           isGuestOrder: args.isGuestOrder,
@@ -453,6 +620,20 @@ export const usePlatformStore = create<PlatformStoreState>()(
           payments: [payment, ...s.payments],
           cart: [],
         }));
+        if (typeof window !== 'undefined') {
+          void callPlatformAction<{ order?: OrderRecord; payment?: PaymentTransaction }>('create_order', { order })
+            .then((res) => {
+              if (res.order) {
+                set((s) => ({
+                  orders: s.orders.map((o) => (o.id === tempId ? res.order! : o)),
+                  payments: res.payment
+                    ? s.payments.map((p) => (p.orderId === tempId ? res.payment! : p))
+                    : s.payments,
+                }));
+              }
+            })
+            .catch(() => {});
+        }
         return order;
       },
 
@@ -466,8 +647,9 @@ export const usePlatformStore = create<PlatformStoreState>()(
         );
         const deliveryKzt = 0;
         const totalKzt = subtotalKzt + deliveryKzt;
+        const tempId = generateId('ord');
         const order: OrderRecord = {
-          id: generateId('ord'),
+          id: tempId,
           orderNumber: generateOrderNumber(),
           orderType: 'custom_design',
           isGuestOrder: args.isGuestOrder,
@@ -528,24 +710,43 @@ export const usePlatformStore = create<PlatformStoreState>()(
             ? s.savedDesigns
             : [args.project, ...s.savedDesigns],
         }));
+        bgSync('save_design', { design: args.project });
+        if (typeof window !== 'undefined') {
+          void callPlatformAction<{ order?: OrderRecord; payment?: PaymentTransaction }>('create_order', { order })
+            .then((res) => {
+              if (res.order) {
+                set((s) => ({
+                  orders: s.orders.map((o) => (o.id === tempId ? res.order! : o)),
+                  payments: res.payment
+                    ? s.payments.map((p) => (p.orderId === tempId ? res.payment! : p))
+                    : s.payments,
+                }));
+              }
+            })
+            .catch(() => {});
+        }
         return order;
       },
 
-      markKaspiTransferSent: (orderId) =>
+      markKaspiTransferSent: (orderId) => {
         set((s) => ({
           orders: s.orders.map((o) =>
             o.id === orderId ? { ...o, paymentStatus: 'pending_verification', updatedAt: new Date().toISOString() } : o,
           ),
           payments: s.payments.map((p) => (p.orderId === orderId ? { ...p, status: 'pending_verification' } : p)),
-        })),
+        }));
+        bgSync('mark_kaspi_sent', { orderId });
+      },
 
-      verifyPaymentReceived: (orderId) =>
+      verifyPaymentReceived: (orderId) => {
         set((s) => ({
           orders: s.orders.map((o) =>
             o.id === orderId ? { ...o, paymentStatus: 'paid', updatedAt: new Date().toISOString() } : o,
           ),
           payments: s.payments.map((p) => (p.orderId === orderId ? { ...p, status: 'paid' } : p)),
-        })),
+        }));
+        bgSync('verify_payment', { orderId }, () => void get().syncFromCloud());
+      },
 
       setActiveAtelierId: (atelierId) => set({ activeAtelierId: atelierId }),
 
@@ -561,7 +762,15 @@ export const usePlatformStore = create<PlatformStoreState>()(
           ateliers: [created, ...s.ateliers],
           activeAtelierId: s.activeAtelierId || created.id,
         }));
+        bgSync('register_atelier', { atelier: app }, () => void get().syncFromCloud());
         return created;
+      },
+
+      updateAtelierProfile: (atelierId, patch) => {
+        set((s) => ({
+          ateliers: s.ateliers.map((a) => (a.id === atelierId ? { ...a, ...patch } : a)),
+        }));
+        bgSync('update_atelier', { atelierId, patch }, () => void get().syncFromCloud());
       },
 
       sellerPublishProduct: (product) => {
@@ -572,10 +781,11 @@ export const usePlatformStore = create<PlatformStoreState>()(
           createdAt: new Date().toISOString(),
         };
         set((s) => ({ products: [created, ...s.products] }));
+        bgSync('publish_product', { product: created }, () => void get().syncFromCloud());
         return created;
       },
 
-      atelierDecideOrder: (orderId, decision, reason) =>
+      atelierDecideOrder: (orderId, decision, reason) => {
         set((s) => ({
           orders: s.orders.map((o) =>
             o.id === orderId
@@ -591,9 +801,11 @@ export const usePlatformStore = create<PlatformStoreState>()(
                 }
               : o,
           ),
-        })),
+        }));
+        bgSync('atelier_decide_order', { orderId, decision, reason });
+      },
 
-      updateOrderFulfillmentStatus: (orderId, status) =>
+      updateOrderFulfillmentStatus: (orderId, status) => {
         set((s) => ({
           orders: s.orders.map((o) =>
             o.id === orderId
@@ -605,38 +817,45 @@ export const usePlatformStore = create<PlatformStoreState>()(
                 }
               : o,
           ),
-        })),
+        }));
+        bgSync('update_order_status', { orderId, status });
+      },
 
-      adminVerifyAtelier: (atelierId, status, note) =>
+      adminVerifyAtelier: (atelierId, status, note) => {
         set((s) => ({
           ateliers: s.ateliers.map((a) =>
             a.id === atelierId ? { ...a, verificationStatus: status, rejectionNote: note } : a,
           ),
-        })),
+        }));
+        bgSync('admin_verify_atelier', { atelierId, status, note }, () => void get().syncFromCloud());
+      },
 
-      adminAddProduct: (product) =>
-        set((s) => ({
-          products: [
-            {
-              ...product,
-              id: generateId('prod'),
-              reviews: [],
-              createdAt: new Date().toISOString(),
-            },
-            ...s.products,
-          ],
-        })),
+      adminAddProduct: (product) => {
+        const created: ReadyProduct = {
+          ...product,
+          id: generateId('prod'),
+          reviews: [],
+          createdAt: new Date().toISOString(),
+        };
+        set((s) => ({ products: [created, ...s.products] }));
+        bgSync('publish_product', { product: created }, () => void get().syncFromCloud());
+      },
 
-      adminDeleteProduct: (productId) =>
-        set((s) => ({ products: s.products.filter((p) => p.id !== productId) })),
+      adminDeleteProduct: (productId) => {
+        set((s) => ({ products: s.products.filter((p) => p.id !== productId) }));
+        bgSync('delete_product', { productId });
+      },
 
-      adminAddFabric: (fabric) =>
-        set((s) => ({
-          fabrics: [{ ...fabric, id: generateId('fab') }, ...s.fabrics],
-        })),
+      adminAddFabric: (fabric) => {
+        const created: FabricItem = { ...fabric, id: generateId('fab') };
+        set((s) => ({ fabrics: [created, ...s.fabrics] }));
+        bgSync('admin_add_fabric', { fabric: created }, () => void get().syncFromCloud());
+      },
 
-      adminDeleteFabric: (fabricId) =>
-        set((s) => ({ fabrics: s.fabrics.filter((f) => f.id !== fabricId) })),
+      adminDeleteFabric: (fabricId) => {
+        set((s) => ({ fabrics: s.fabrics.filter((f) => f.id !== fabricId) }));
+        bgSync('admin_delete_fabric', { fabricId });
+      },
 
       adminAddCategory: (name, slug, description) =>
         set((s) => {
@@ -646,32 +865,36 @@ export const usePlatformStore = create<PlatformStoreState>()(
           };
         }),
 
-      adminToggleUserStatus: (userId) =>
+      adminToggleUserStatus: (userId) => {
         set((s) => ({
           users: s.users.map((u) =>
             u.id === userId && u.email.toLowerCase() !== SAMMI_OWNER_EMAIL
               ? { ...u, status: u.status === 'active' ? 'blocked' : 'active' }
               : u,
           ),
-        })),
+        }));
+        bgSync('admin_toggle_user', { userId });
+      },
 
-      adminSetUserRole: (userId, role) =>
+      adminSetUserRole: (userId, role) => {
         set((s) => ({
           users: s.users.map((u) =>
             u.id === userId && u.email.toLowerCase() !== SAMMI_OWNER_EMAIL ? { ...u, role } : u,
           ),
-        })),
+        }));
+        bgSync('admin_set_role', { userId, role }, () => void get().syncFromCloud());
+      },
 
       adminGrantPartnerAccess: ({ emailOrPhone, name, role, city, kaspiPhone, description }) => {
         const now = new Date().toISOString();
         const trimmed = emailOrPhone.trim();
-        const norm = trimmed.toLowerCase();
+        const norm = normalizeContactClient(trimmed);
         const isEmail = trimmed.includes('@');
         const partnerName = name.trim() || trimmed;
         const partnerCity = city?.trim() || 'Алматы';
         const state = get();
         const existing = state.users.find(
-          (u) => u.email.trim().toLowerCase() === norm || u.phone.trim().toLowerCase() === norm,
+          (u) => normalizeContactClient(u.email) === norm || normalizeContactClient(u.phone) === norm,
         );
 
         const updatedUser: PlatformUserSummary = existing
@@ -702,7 +925,9 @@ export const usePlatformStore = create<PlatformStoreState>()(
           let nextAteliers = s.ateliers;
           if (role === 'atelier') {
             const hasAtelier = s.ateliers.some(
-              (a) => a.contactEmail.trim().toLowerCase() === norm || a.name.trim().toLowerCase() === partnerName.toLowerCase(),
+              (a) =>
+                normalizeContactClient(a.contactEmail) === norm ||
+                a.name.trim().toLowerCase() === partnerName.toLowerCase(),
             );
             if (!hasAtelier) {
               const newAtelier: AtelierOrganization = {
@@ -732,10 +957,23 @@ export const usePlatformStore = create<PlatformStoreState>()(
           return { users: nextUsers, ateliers: nextAteliers };
         });
 
+        bgSync(
+          'admin_grant_partner',
+          {
+            emailOrPhone: trimmed,
+            name: partnerName,
+            role,
+            city: partnerCity,
+            kaspiPhone: kaspiPhone?.trim() || undefined,
+            description: description?.trim() || undefined,
+          },
+          () => void get().syncFromCloud(),
+        );
+
         return updatedUser;
       },
 
-      adminUpdatePaymentStatus: (paymentId, status) =>
+      adminUpdatePaymentStatus: (paymentId, status) => {
         set((s) => {
           const target = s.payments.find((p) => p.id === paymentId);
           return {
@@ -748,7 +986,9 @@ export const usePlatformStore = create<PlatformStoreState>()(
                 )
               : s.orders,
           };
-        }),
+        });
+        bgSync('admin_update_payment', { paymentId, status });
+      },
 
       resetAllData: () =>
         set({

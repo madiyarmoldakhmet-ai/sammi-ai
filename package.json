@@ -18,8 +18,10 @@
     "db:test": "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/rls_checks.sql"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "@supabase/supabase-js": "^2.47.0",
     "@tanstack/react-query": "^5.62.0",
+    "@vercel/blob": "^3.0.1",
     "firebase": "^13.5.0",
     "konva": "^9.3.0",
     "react": "^18.3.1",

@@ -13,6 +13,7 @@ import {
   type BuyCategorySlug,
   type StandardSize,
 } from '@/features/platform/types';
+import { uploadSammiImage } from '@/shared/lib/imageUpload';
 import { Notice } from '@/shared/ui/ui';
 
 type SortOption = 'newest' | 'price_asc' | 'price_desc';
@@ -26,6 +27,9 @@ export function SammiBuyCatalogPage() {
   const users = usePlatformStore((s) => s.users);
   const toggleFavorite = usePlatformStore((s) => s.toggleFavorite);
   const sellerPublishProduct = usePlatformStore((s) => s.sellerPublishProduct);
+  const adminDeleteProduct = usePlatformStore((s) => s.adminDeleteProduct);
+  const authLoginRemote = usePlatformStore((s) => s.authLoginRemote);
+
   const currentRole = getEffectiveUserRole(registeredUser, users);
   const canPublish = canPublishToBuy(currentRole);
 
@@ -37,20 +41,28 @@ export function SammiBuyCatalogPage() {
   const [sort, setSort] = useState<SortOption>('newest');
   const [showPublishForm, setShowPublishForm] = useState(false);
 
-  // Seller self-publish form state (real products only!)
+  // Inline partner login box for shop owners / ateliers opening /buy on a new phone
+  const [showPartnerLogin, setShowPartnerLogin] = useState(false);
+  const [loginContact, setLoginContact] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  // Seller self-publish form state (real products only, multi-photo Vercel Blob CDN!)
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<BuyCategorySlug>('hoodies');
   const [price, setPrice] = useState('');
   const [description, setDescription] = useState('');
   const [composition, setComposition] = useState('');
-  const [sellerName, setSellerName] = useState('');
+  const [sellerName, setSellerName] = useState(registeredUser?.nickname ?? '');
   const [sellerCity, setSellerCity] = useState('Алматы');
   const [kaspiPhone, setKaspiPhone] = useState('');
   const [instagramUrl, setInstagramUrl] = useState('');
   const [tiktokUrl, setTiktokUrl] = useState('');
   const [sizes, setSizes] = useState<StandardSize[]>(['S', 'M', 'L']);
-  const [photoDataUrl, setPhotoDataUrl] = useState<string>('');
+  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
   const [kaspiQrDataUrl, setKaspiQrDataUrl] = useState<string>('');
+  const [uploadBusy, setUploadBusy] = useState(false);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
@@ -84,14 +96,65 @@ export function SammiBuyCatalogPage() {
     setParams(next);
   }
 
-  function handleFileRead(e: ChangeEvent<HTMLInputElement>, setter: (v: string) => void) {
+  async function handlePartnerLogin(e: FormEvent) {
+    e.preventDefault();
+    setLoginError(null);
+    if (!loginContact.trim() || loginPassword.trim().length < 6) {
+      setLoginError('Введите email/телефон и пароль (от 6 символов).');
+      return;
+    }
+    setLoginBusy(true);
+    try {
+      await authLoginRemote({ contact: loginContact.trim(), password: loginPassword });
+      setLoginPassword('');
+      setShowPartnerLogin(false);
+      const nextState = usePlatformStore.getState();
+      const nextRole = getEffectiveUserRole(nextState.registeredUser, nextState.users);
+      const nick = nextState.registeredUser?.nickname ?? loginContact.trim();
+      setSellerName((prev) => prev || nick);
+      if (canPublishToBuy(nextRole)) {
+        setShowPublishForm(true);
+        setPublishNotice(`Добро пожаловать, ${nick}! Теперь вы можете размещать реальные товары в BUY.`);
+      } else {
+        setPublishNotice(`Вы вошли как покупатель. Для публикации товаров запросите права партнёра у ${SAMMI_OWNER_EMAIL}.`);
+      }
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Не удалось войти. Проверьте контакт и пароль.');
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  async function handleAddProductPhotos(e: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []).filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) return;
+    const slots = Math.max(0, 4 - photoUrls.length);
+    const batch = files.slice(0, slots);
+    if (batch.length === 0) return;
+    setUploadBusy(true);
+    try {
+      const uploaded: string[] = [];
+      for (const file of batch) {
+        uploaded.push(await uploadSammiImage(file, 'products'));
+      }
+      setPhotoUrls((prev) => [...prev, ...uploaded].slice(0, 4));
+    } finally {
+      setUploadBusy(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleUploadKaspiQr(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setter(reader.result);
-    };
-    reader.readAsDataURL(file);
+    setUploadBusy(true);
+    try {
+      const url = await uploadSammiImage(file, 'kaspi-qr');
+      setKaspiQrDataUrl(url);
+    } finally {
+      setUploadBusy(false);
+      e.target.value = '';
+    }
   }
 
   function toggleSizeOption(sz: StandardSize) {
@@ -102,6 +165,12 @@ export function SammiBuyCatalogPage() {
     e.preventDefault();
     const priceKzt = Number(price);
     if (!title.trim() || !sellerName.trim() || !Number.isFinite(priceKzt) || priceKzt <= 0) return;
+    const fallbackUrl = categories.find((c) => c.slug === category)?.image || '/images/garment-coat.jpg';
+    const photos =
+      photoUrls.length > 0
+        ? photoUrls.map((url, idx) => ({ url, label: idx === 0 ? 'Основное фото' : `Фото ${idx + 1}` }))
+        : [{ url: fallbackUrl, label: 'Основное фото' }];
+
     sellerPublishProduct({
       title: title.trim(),
       category,
@@ -109,7 +178,7 @@ export function SammiBuyCatalogPage() {
       description: description.trim() || 'Реальное изделие от партнёра SAMMI.',
       fabricComposition: composition.trim() || 'Уточняйте у продавца',
       fabricCare: 'По рекомендациям на ярлыке.',
-      manufacturerId: `seller-${Date.now().toString(36)}`,
+      manufacturerId: registeredUser?.contact || `seller-${Date.now().toString(36)}`,
       manufacturerName: sellerName.trim(),
       manufacturerCity: sellerCity.trim() || 'Алматы',
       kaspiPhone: kaspiPhone.trim() || undefined,
@@ -118,22 +187,17 @@ export function SammiBuyCatalogPage() {
       tiktokUrl: tiktokUrl.trim() || undefined,
       sizes: sizes.length > 0 ? sizes : ['M'],
       colors: [{ name: 'Как на фото', hex: '#18181B' }],
-      photos: [
-        {
-          url: photoDataUrl || categories.find((c) => c.slug === category)?.image || '/images/garment-coat.jpg',
-          label: 'Основное фото',
-        },
-      ],
+      photos,
       popular: false,
       inStock: true,
       stockCount: 10,
     });
-    setPublishNotice(`Товар «${title.trim()}» опубликован в каталоге BUY.`);
+    setPublishNotice(`Товар «${title.trim()}» опубликован в облачном каталоге BUY и сразу виден всем покупателям!`);
     setTitle('');
     setPrice('');
     setDescription('');
     setComposition('');
-    setPhotoDataUrl('');
+    setPhotoUrls([]);
     setKaspiQrDataUrl('');
     setShowPublishForm(false);
   }
@@ -147,27 +211,84 @@ export function SammiBuyCatalogPage() {
           </p>
           <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">Магазин одежды</h1>
           <p className="mt-2 max-w-2xl text-sm text-gray-600">
-            Только реальные товары от подключённых продавцов и ателье. Покупка доступна без регистрации с оплатой через Kaspi.
+            Только реальные товары от подключённых магазинов и ателье. Быстрый выбор стандартного размера (XS–XXL) и оплата через Kaspi без обязательной регистрации.
           </p>
         </div>
         {canPublish ? (
           <button
             type="button"
-            onClick={() => setShowPublishForm((v) => !v)}
+            onClick={() => {
+              if (!sellerName && registeredUser?.nickname) setSellerName(registeredUser.nickname);
+              setShowPublishForm((v) => !v);
+            }}
             className="bg-ink px-5 py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-brand-500"
           >
             {showPublishForm ? 'Скрыть форму публикации' : '+ Разместить товар в BUY'}
           </button>
         ) : (
-          <div className="max-w-sm border border-gray-200 bg-paper px-4 py-2.5 text-xs text-gray-600">
-            Размещать товары могут партнёры SAMMI (ателье и бренды). Для получения прав напишите на{' '}
-            <a href={`mailto:${SAMMI_OWNER_EMAIL}`} className="font-semibold text-brand-600 underline">
-              {SAMMI_OWNER_EMAIL}
-            </a>
-            .
+          <div className="flex max-w-md flex-col gap-2 border border-gray-200 bg-paper px-4 py-3 text-xs text-gray-600">
+            <div>
+              Размещать товары могут партнёры SAMMI (магазины и ателье). Для подключения напишите на{' '}
+              <a href={`mailto:${SAMMI_OWNER_EMAIL}`} className="font-semibold text-brand-600 underline">
+                {SAMMI_OWNER_EMAIL}
+              </a>
+              .
+            </div>
+            {!registeredUser ? (
+              <button
+                type="button"
+                onClick={() => setShowPartnerLogin((v) => !v)}
+                className="w-fit bg-ink px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-paper hover:bg-brand-500"
+              >
+                {showPartnerLogin ? 'Скрыть вход' : 'Вход для партнёров / продавцов'}
+              </button>
+            ) : null}
           </div>
         )}
       </div>
+
+      {/* Inline Partner Login for shop owners */}
+      {!registeredUser && showPartnerLogin ? (
+        <form onSubmit={handlePartnerLogin} className="mt-5 space-y-3 border border-brand-500/40 bg-paper p-5 text-xs">
+          <p className="font-semibold text-ink">
+            Вход для партнёров SAMMI BUY (при первом входе введите желаемый пароль от 6 символов)
+          </p>
+          {loginError ? <Notice kind="error">{loginError}</Notice> : null}
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[200px] flex-1">
+              <label htmlFor="buy-login-contact" className="block font-semibold text-gray-700">Email или телефон</label>
+              <input
+                id="buy-login-contact"
+                required
+                value={loginContact}
+                onChange={(e) => setLoginContact(e.target.value)}
+                placeholder="shop@mail.ru или +7701..."
+                className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="min-w-[180px] flex-1">
+              <label htmlFor="buy-login-pass" className="block font-semibold text-gray-700">Пароль</label>
+              <input
+                id="buy-login-pass"
+                type="password"
+                required
+                minLength={6}
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Минимум 6 символов"
+                className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loginBusy}
+              className="bg-brand-500 px-6 py-2.5 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600 disabled:opacity-50"
+            >
+              {loginBusy ? 'Вход…' : 'Войти'}
+            </button>
+          </div>
+        </form>
+      ) : null}
 
       {publishNotice ? <div className="mt-5"><Notice kind="success">{publishNotice}</Notice></div> : null}
 
@@ -203,7 +324,7 @@ export function SammiBuyCatalogPage() {
                 <input id="sp-comp" value={composition} onChange={(e) => setComposition(e.target.value)} placeholder="100% хлопок / 80% шерсть, 20% кашемир" className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
               </div>
               <div>
-                <p className="font-medium">Доступные размеры</p>
+                <p className="font-medium">Доступные размеры (XS–XXL)</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {STANDARD_SIZES.map((sz) => (
                     <button
@@ -222,7 +343,7 @@ export function SammiBuyCatalogPage() {
 
           <div className="grid gap-4 sm:grid-cols-4">
             <div>
-              <label htmlFor="sp-seller" className="block font-medium">Название продавца / ателье *</label>
+              <label htmlFor="sp-seller" className="block font-medium">Название магазина / ателье *</label>
               <input id="sp-seller" required value={sellerName} onChange={(e) => setSellerName(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
             </div>
             <div>
@@ -245,17 +366,57 @@ export function SammiBuyCatalogPage() {
               <input id="sp-tt" type="url" value={tiktokUrl} onChange={(e) => setTiktokUrl(e.target.value)} placeholder="https://tiktok.com/@..." className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
             </div>
             <div>
-              <label htmlFor="sp-photo" className="block font-medium">Фотография товара</label>
-              <input id="sp-photo" type="file" accept="image/*" onChange={(e) => handleFileRead(e, setPhotoDataUrl)} className="mt-1 w-full text-xs" />
+              <label htmlFor="sp-photo" className="block font-medium">
+                Фотографии товара (до 4 фото · {photoUrls.length}/4)
+              </label>
+              <input
+                id="sp-photo"
+                type="file"
+                accept="image/*"
+                multiple
+                disabled={uploadBusy || photoUrls.length >= 4}
+                onChange={(e) => void handleAddProductPhotos(e)}
+                className="mt-1 w-full text-xs"
+              />
+              {photoUrls.length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {photoUrls.map((url, idx) => (
+                    <div key={`${url}-${idx}`} className="relative h-14 w-14 border border-gray-200">
+                      <img src={url} alt={`Фото ${idx + 1}`} className="h-full w-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setPhotoUrls((prev) => prev.filter((_, i) => i !== idx))}
+                        className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-[10px] text-white"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div>
               <label htmlFor="sp-qr" className="block font-medium">Изображение Kaspi QR (опционально)</label>
-              <input id="sp-qr" type="file" accept="image/*" onChange={(e) => handleFileRead(e, setKaspiQrDataUrl)} className="mt-1 w-full text-xs" />
+              <input
+                id="sp-qr"
+                type="file"
+                accept="image/*"
+                disabled={uploadBusy}
+                onChange={(e) => void handleUploadKaspiQr(e)}
+                className="mt-1 w-full text-xs"
+              />
+              {kaspiQrDataUrl ? (
+                <img src={kaspiQrDataUrl} alt="Kaspi QR" className="mt-2 h-16 w-16 border object-contain bg-white" />
+              ) : null}
             </div>
           </div>
 
-          <button type="submit" className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600">
-            Опубликовать товар в BUY
+          <button
+            type="submit"
+            disabled={uploadBusy}
+            className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600 disabled:opacity-50"
+          >
+            {uploadBusy ? 'Загрузка фотографий в облако…' : 'Опубликовать товар в BUY'}
           </button>
         </form>
       ) : null}
@@ -315,7 +476,7 @@ export function SammiBuyCatalogPage() {
           </div>
 
           <div className="border-t border-gray-100 pt-4">
-            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">Размер</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">Размер (XS–XXL)</h2>
             <div className="mt-2 grid grid-cols-3 gap-1.5">
               {STANDARD_SIZES.map((sz) => (
                 <button
@@ -344,15 +505,35 @@ export function SammiBuyCatalogPage() {
             <div className="border border-gray-200 bg-paper p-12 text-center">
               <h2 className="font-display text-3xl font-bold text-ink">В каталоге пока нет опубликованных товаров</h2>
               <p className="mx-auto mt-3 max-w-lg text-sm text-gray-600">
-                Мы не добавляем фальшивые товары и выдуманных продавцов. Нажмите «+ Разместить товар (для продавцов)» выше, чтобы опубликовать реальное изделие с фото, ценой, реквизитами Kaspi и ссылками на Instagram / TikTok.
+                Мы не добавляем фальшивые товары и выдуманных продавцов. Подключённые бренды и ателье публикуют свои реальные изделия с фото, размерами XS–XXL и реквизитами Kaspi.
               </p>
-              <button
-                type="button"
-                onClick={() => setShowPublishForm(true)}
-                className="mt-6 bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600"
-              >
-                + Разместить первый реальный товар
-              </button>
+              {canPublish ? (
+                <button
+                  type="button"
+                  onClick={() => setShowPublishForm(true)}
+                  className="mt-6 bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600"
+                >
+                  + Разместить первый реальный товар
+                </button>
+              ) : (
+                <div className="mt-6 flex flex-wrap justify-center gap-3">
+                  {!registeredUser ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowPartnerLogin(true)}
+                      className="bg-ink px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-500"
+                    >
+                      Вход для партнёров (разместить товары)
+                    </button>
+                  ) : null}
+                  <Link
+                    to="/create"
+                    className="border border-brand-500 bg-brand-50 px-6 py-3 text-sm font-semibold text-brand-700"
+                  >
+                    Создать одежду в CREATE →
+                  </Link>
+                </div>
+              )}
             </div>
           ) : filtered.length === 0 ? (
             <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
@@ -363,6 +544,9 @@ export function SammiBuyCatalogPage() {
               {filtered.map((p) => {
                 const isFav = favorites.includes(p.id);
                 const rating = averageRating(p.reviews);
+                const canDeleteThis =
+                  currentRole === 'admin' ||
+                  (canPublish && registeredUser && p.manufacturerId === registeredUser.contact);
                 return (
                   <article key={p.id} className="group flex flex-col border border-gray-200 bg-paper transition-shadow hover:shadow-md">
                     <div className="relative aspect-[3/4] overflow-hidden bg-gray-50">
@@ -392,7 +576,18 @@ export function SammiBuyCatalogPage() {
                         <p className="text-xs text-gray-600">Размеры: {p.sizes.join(', ')}</p>
                       </div>
                       <div className="mt-4 space-y-2.5 border-t border-gray-100 pt-3">
-                        <p className="text-lg font-bold text-ink">{formatKzt(p.priceKzt)}</p>
+                        <div className="flex items-center justify-between">
+                          <p className="text-lg font-bold text-ink">{formatKzt(p.priceKzt)}</p>
+                          {canDeleteThis ? (
+                            <button
+                              type="button"
+                              onClick={() => adminDeleteProduct(p.id)}
+                              className="text-[11px] text-danger underline"
+                            >
+                              Удалить
+                            </button>
+                          ) : null}
+                        </div>
                         <Link
                           to={`/buy/product/${p.id}`}
                           className="block w-full bg-brand-500 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600"

@@ -1,7 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { OrderTimeline, orderStatusLabel, paymentMethodLabel, paymentStatusLabel } from '@/features/orders/OrderTimeline';
+import {
+  TAILORING_MEASUREMENT_FIELDS,
+  formatMeasurementsList,
+  formatSizingSummary,
+} from '@/features/platform/measurementsHelper';
 import { CREATE_GARMENT_OPTIONS } from '@/features/platform/platformData';
 import { usePlatformStore } from '@/features/platform/platformStore';
 import { STANDARD_SIZES, formatKzt, type CustomMeasurements, type StandardSize } from '@/features/platform/types';
@@ -17,6 +22,8 @@ export function SammiAccountPage() {
 
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
   const registeredUser = usePlatformStore((s) => s.registeredUser);
+  const authLoginRemote = usePlatformStore((s) => s.authLoginRemote);
+  const authRegisterRemote = usePlatformStore((s) => s.authRegisterRemote);
   const signOutCreateUser = usePlatformStore((s) => s.signOutCreateUser);
   const updateBuyerProfile = usePlatformStore((s) => s.updateBuyerProfile);
   const saveMeasurements = usePlatformStore((s) => s.saveMeasurements);
@@ -32,6 +39,14 @@ export function SammiAccountPage() {
   const addAddress = usePlatformStore((s) => s.addAddress);
   const removeAddress = usePlatformStore((s) => s.removeAddress);
 
+  // Cloud sign-in / registration when logged out
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authContact, setAuthContact] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authNickname, setAuthNickname] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
   const [name, setName] = useState(buyerProfile.name || registeredUser?.nickname || '');
   const [email, setEmail] = useState(user?.email ?? buyerProfile.email);
   const [phone, setPhone] = useState(buyerProfile.phone);
@@ -46,6 +61,16 @@ export function SammiAccountPage() {
   const [addrStreet, setAddrStreet] = useState('');
   const [addrPhone, setAddrPhone] = useState(buyerProfile.phone);
 
+  // Hydrate form values whenever cloud profile loads
+  useEffect(() => {
+    setName(buyerProfile.name || registeredUser?.nickname || '');
+    setEmail(user?.email ?? buyerProfile.email);
+    setPhone(buyerProfile.phone);
+    setCity(buyerProfile.city);
+    setStdSize(buyerProfile.savedStandardSize);
+    setMeasures(buyerProfile.savedMeasurements);
+  }, [buyerProfile, registeredUser?.nickname, user?.email]);
+
   const favoriteProducts = products.filter((p) => favorites.includes(p.id));
 
   function setTab(t: AccountTab) {
@@ -53,16 +78,44 @@ export function SammiAccountPage() {
     setParams({ tab: t });
   }
 
+  async function handleAccountAuth(e: FormEvent) {
+    e.preventDefault();
+    setAuthError(null);
+    if (!authContact.trim() || authPassword.trim().length < 6) {
+      setAuthError('Укажите email/телефон и пароль (от 6 символов).');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      if (authMode === 'login') {
+        await authLoginRemote({ contact: authContact.trim(), password: authPassword });
+      } else {
+        await authRegisterRemote({
+          contact: authContact.trim(),
+          password: authPassword,
+          nickname: authNickname.trim() || authContact.trim(),
+        });
+      }
+      setAuthPassword('');
+      const nick = usePlatformStore.getState().registeredUser?.nickname || authContact.trim();
+      setNotice(`Добро пожаловать, ${nick}! Ваши мерки, дизайны и заказы синхронизированы.`);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Не удалось выполнить вход. Проверьте данные.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
   function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
     updateBuyerProfile({ name, email, phone, city });
-    setNotice('Личные данные сохранены.');
+    setNotice('Личные данные сохранены в облаке.');
   }
 
   function handleSaveMeasures(e: FormEvent) {
     e.preventDefault();
     saveMeasurements(stdSize, measures);
-    setNotice('Размеры и индивидуальные мерки сохранены.');
+    setNotice('Точные мерки для CREATE и стандартный размер для BUY сохранены в облаке.');
   }
 
   function handleAddAddress(e: FormEvent) {
@@ -88,7 +141,7 @@ export function SammiAccountPage() {
             {registeredUser?.nickname || buyerProfile.name || 'Ваш профиль'}
           </h1>
           <p className="mt-1 text-sm text-gray-600">
-            {registeredUser?.contact || user?.email || buyerProfile.email || 'Профиль не заполнен'}
+            {registeredUser?.contact || user?.email || buyerProfile.email || 'Войдите, чтобы синхронизировать мерки, дизайны и заказы на всех устройствах'}
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -101,7 +154,7 @@ export function SammiAccountPage() {
               onClick={() => signOutCreateUser()}
               className="border border-gray-300 px-4 py-2.5 text-sm hover:border-ink"
             >
-              Выйти из профиля CREATE
+              Выйти из аккаунта
             </button>
           ) : null}
           {isSupabaseConfigured && user ? (
@@ -112,12 +165,79 @@ export function SammiAccountPage() {
         </div>
       </div>
 
+      {/* Cloud account sign-in / registration banner when signed out */}
+      {!registeredUser ? (
+        <section className="mt-6 border border-brand-500/40 bg-paper p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-600">
+                Облачный профиль SAMMI
+              </p>
+              <h2 className="mt-1 font-display text-xl font-bold">
+                {authMode === 'login' ? 'Войти в аккаунт' : 'Создать аккаунт'}
+              </h2>
+            </div>
+            <div className="flex gap-1 text-xs">
+              <button
+                type="button"
+                onClick={() => { setAuthMode('login'); setAuthError(null); }}
+                className={`border px-3 py-1.5 font-semibold ${authMode === 'login' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
+              >
+                Вход
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAuthMode('register'); setAuthError(null); }}
+                className={`border px-3 py-1.5 font-semibold ${authMode === 'register' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
+              >
+                Регистрация
+              </button>
+            </div>
+          </div>
+          {authError ? <div className="mt-3"><Notice kind="error">{authError}</Notice></div> : null}
+          <form onSubmit={handleAccountAuth} className="mt-4 grid gap-3 sm:grid-cols-4">
+            <input
+              required
+              value={authContact}
+              onChange={(e) => setAuthContact(e.target.value)}
+              placeholder="Email или телефон"
+              className="border border-gray-200 bg-milk px-3 py-2 text-sm"
+            />
+            {authMode === 'register' ? (
+              <input
+                required
+                value={authNickname}
+                onChange={(e) => setAuthNickname(e.target.value)}
+                placeholder="Имя / никнейм"
+                className="border border-gray-200 bg-milk px-3 py-2 text-sm"
+              />
+            ) : null}
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={authPassword}
+              onChange={(e) => setAuthPassword(e.target.value)}
+              placeholder="Пароль (от 6 символов)"
+              className="border border-gray-200 bg-milk px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="bg-brand-500 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600 disabled:opacity-50"
+            >
+              {authBusy ? 'Подождите…' : authMode === 'login' ? 'Войти' : 'Зарегистрироваться'}
+            </button>
+          </form>
+        </section>
+      ) : null}
+
       <nav aria-label="Разделы личного кабинета" className="mt-6 flex flex-wrap gap-2 border-b border-gray-200 pb-4">
         {[
           { id: 'orders', label: `Заказы (${orders.length})` },
           { id: 'designs', label: `Сохранённые дизайны (${savedDesigns.length})` },
           { id: 'favorites', label: `Избранное (${favoriteProducts.length})` },
-          { id: 'sizes', label: 'Мои размеры и мерки' },
+          { id: 'sizes', label: 'Мои мерки и размеры' },
           { id: 'addresses', label: `Адреса (${addresses.length})` },
           { id: 'profile', label: 'Личные данные' },
         ].map((t) => (
@@ -144,7 +264,11 @@ export function SammiAccountPage() {
               У вас пока нет заказов. Создайте изделие в CREATE или выберите готовый товар в BUY.
             </div>
           ) : (
-            orders.map((order) => (
+            orders.map((order) => {
+              const mList = order.customDesign?.sizing.custom
+                ? formatMeasurementsList(order.customDesign.sizing.custom)
+                : [];
+              return (
               <article key={order.id} className="space-y-4 border border-gray-200 bg-paper p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4 border-b border-gray-100 pb-4">
                   <div>
@@ -160,6 +284,15 @@ export function SammiAccountPage() {
                     <p className="mt-1 text-xs text-gray-600">
                       Исполнитель: <strong>{order.atelierName}</strong> · {order.deliveryCity}
                     </p>
+                    {mList.length > 0 ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {mList.map((m) => (
+                          <span key={m.label} className="bg-milk px-2 py-0.5 text-[11px] text-gray-700">
+                            {m.label}: {m.value}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
                   <div className="text-left sm:text-right">
                     <p className="text-lg font-semibold">{formatKzt(order.totalKzt)}</p>
@@ -179,7 +312,8 @@ export function SammiAccountPage() {
                   </button>
                 ) : null}
               </article>
-            ))
+              );
+            })
           )}
         </section>
       ) : null}
@@ -208,10 +342,10 @@ export function SammiAccountPage() {
                       </div>
                       <h2 className="font-semibold text-ink">{d.title}</h2>
                       <p className="text-xs text-gray-600">{fab ? `${fab.name} · ${fab.composition}` : 'Ткань выбрана'}</p>
-                      <p className="text-xs text-gray-600">
-                        Размер: {d.sizing.mode === 'standard' ? d.sizing.standardSize : d.sizing.mode === 'custom' ? 'Индивидуальные мерки' : 'Не указан'}
+                      <p className="text-xs text-gray-700">
+                        Мерки: {formatSizingSummary(d.sizing)}
                       </p>
-                      <p className="text-[11px] text-gray-600">Стоимость рассчитывается при выборе ателье</p>
+                      <p className="text-[11px] text-gray-500">Стоимость рассчитывается при выборе ателье</p>
                     </div>
                     <div className="mt-4 flex gap-2 border-t border-gray-100 pt-3">
                       <Link to="/create" className="flex-1 bg-ink py-2 text-center text-xs font-medium text-paper">Открыть в CREATE</Link>
@@ -256,49 +390,61 @@ export function SammiAccountPage() {
         </section>
       ) : null}
 
-      {/* SIZES */}
+      {/* SIZES: CLEAR SPLIT BETWEEN EXACT CREATE TAILORING CM & QUICK BUY STANDARD SIZE */}
       {activeTab === 'sizes' ? (
         <form onSubmit={handleSaveMeasures} className="mt-6 max-w-2xl space-y-6 border border-gray-200 bg-paper p-6">
-          <h2 className="font-display text-2xl font-bold">Сохранённые размеры и мерки</h2>
-          <div className="grid grid-cols-6 gap-2">
-            {STANDARD_SIZES.map((sz) => (
-              <button
-                key={sz}
-                type="button"
-                onClick={() => setStdSize(sz)}
-                className={`border py-2.5 text-sm font-semibold ${stdSize === sz ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
-              >
-                {sz}
-              </button>
-            ))}
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-600">
+              Для индивидуального пошива в CREATE
+            </p>
+            <h2 className="mt-1 font-display text-2xl font-bold">Точные мерки фигуры (см)</h2>
+            <p className="mt-1 text-xs text-gray-600">
+              Эти точные параметры в сантиметрах передаются мастеру в ателье при заказе пошива из CREATE, чтобы одежда села идеально.
+            </p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              {TAILORING_MEASUREMENT_FIELDS.map((f) => (
+                <label key={f.key} className="space-y-1 text-sm">
+                  <span className="font-medium">
+                    {f.label} {f.requiredForTailoring ? <span className="text-brand-600">*</span> : null}
+                  </span>
+                  <input
+                    type="number"
+                    min={20}
+                    max={250}
+                    placeholder={f.placeholder}
+                    value={measures[f.key] ?? ''}
+                    onChange={(e) => {
+                      const v = e.target.value.trim() === '' ? undefined : Number(e.target.value);
+                      setMeasures((prev) => ({ ...prev, [f.key]: v }));
+                    }}
+                    className="w-full border border-gray-200 bg-milk px-3.5 py-2.5 text-sm"
+                  />
+                </label>
+              ))}
+            </div>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {[
-              { key: 'heightCm', label: 'Рост (см)' },
-              { key: 'chestCm', label: 'Обхват груди (см)' },
-              { key: 'waistCm', label: 'Обхват талии (см)' },
-              { key: 'hipsCm', label: 'Обхват бёдер (см)' },
-              { key: 'shoulderWidthCm', label: 'Ширина плеч (см)' },
-              { key: 'sleeveLengthCm', label: 'Длина рукава (см)' },
-              { key: 'garmentLengthCm', label: 'Длина изделия (см)' },
-              { key: 'inseamCm', label: 'Длина ноги (см)' },
-            ].map((f) => (
-              <label key={f.key} className="space-y-1 text-sm">
-                <span className="font-medium">{f.label}</span>
-                <input
-                  type="number"
-                  value={measures[f.key as keyof CustomMeasurements] ?? ''}
-                  onChange={(e) => {
-                    const v = e.target.value.trim() === '' ? undefined : Number(e.target.value);
-                    setMeasures((prev) => ({ ...prev, [f.key]: v }));
-                  }}
-                  className="w-full border border-gray-200 bg-milk px-3.5 py-2.5 text-sm"
-                />
-              </label>
-            ))}
+
+          <div className="border-t border-gray-200 pt-5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-gray-600">
+              Для готовой одежды в BUY
+            </p>
+            <h3 className="mt-1 font-display text-xl font-bold">Стандартный размер (XS–XXL)</h3>
+            <div className="mt-3 grid grid-cols-6 gap-2">
+              {STANDARD_SIZES.map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => setStdSize(sz)}
+                  className={`border py-2.5 text-sm font-semibold ${stdSize === sz ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
+                >
+                  {sz}
+                </button>
+              ))}
+            </div>
           </div>
-          <button type="submit" className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper">
-            Сохранить размеры
+
+          <button type="submit" className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600">
+            Сохранить мерки и размер
           </button>
         </form>
       ) : null}

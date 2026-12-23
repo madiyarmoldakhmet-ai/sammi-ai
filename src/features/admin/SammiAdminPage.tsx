@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { orderStatusLabel, paymentMethodLabel, paymentStatusLabel } from '@/features/orders/OrderTimeline';
+import { formatMeasurementsList } from '@/features/platform/measurementsHelper';
 import { COLOR_FAMILIES } from '@/features/platform/platformData';
 import {
   getEffectiveUserRole,
@@ -20,6 +21,24 @@ import { Notice, StatusBadge } from '@/shared/ui/ui';
 
 type AdminTab = 'stats' | 'ateliers' | 'catalog' | 'fabrics' | 'orders' | 'payments' | 'users';
 
+function buildPartnerInviteText(contact: string, role: 'seller' | 'atelier'): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://sammi-fashion-tech.web.app';
+  if (role === 'atelier') {
+    return [
+      'Вам открыт доступ партнёра (Ателье + Продавец) на платформе SAMMI!',
+      `1. Откройте кабинет ателье: ${origin}/atelier`,
+      `2. Войдите по контакту: ${contact} (при первом входе придумайте пароль от 6 символов).`,
+      '3. Добавьте фото работ и Kaspi QR во вкладке «О компании и портфолио», а готовые изделия можно публиковать в разделе BUY.',
+    ].join('\n');
+  }
+  return [
+    'Вам открыт доступ Продавца на платформе SAMMI BUY!',
+    `1. Откройте магазин: ${origin}/buy`,
+    `2. Нажмите «Вход для партнёров» и войдите по контакту: ${contact} (при первом входе придумайте пароль от 6 символов).`,
+    '3. Нажмите «+ Разместить товар в BUY» и загрузите реальные фото, размеры и реквизиты Kaspi.',
+  ].join('\n');
+}
+
 export function SammiAdminPage() {
   const categories = usePlatformStore((s) => s.categories);
   const products = usePlatformStore((s) => s.products);
@@ -29,7 +48,10 @@ export function SammiAdminPage() {
   const payments = usePlatformStore((s) => s.payments);
   const users = usePlatformStore((s) => s.users);
   const registeredUser = usePlatformStore((s) => s.registeredUser);
-  const registerCreateUser = usePlatformStore((s) => s.registerCreateUser);
+  const cloudConnected = usePlatformStore((s) => s.cloudConnected);
+  const syncFromCloud = usePlatformStore((s) => s.syncFromCloud);
+  const authLoginRemote = usePlatformStore((s) => s.authLoginRemote);
+  const signOutCreateUser = usePlatformStore((s) => s.signOutCreateUser);
 
   const adminVerifyAtelier = usePlatformStore((s) => s.adminVerifyAtelier);
   const adminDeleteProduct = usePlatformStore((s) => s.adminDeleteProduct);
@@ -40,13 +62,15 @@ export function SammiAdminPage() {
   const adminGrantPartnerAccess = usePlatformStore((s) => s.adminGrantPartnerAccess);
   const adminUpdatePaymentStatus = usePlatformStore((s) => s.adminUpdatePaymentStatus);
   const updateOrderFulfillmentStatus = usePlatformStore((s) => s.updateOrderFulfillmentStatus);
-  const resetAllData = usePlatformStore((s) => s.resetAllData);
 
   const [tab, setTab] = useState<AdminTab>('users');
   const [notice, setNotice] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
 
-  // Owner sign-in gate state
-  const [ownerEmailInput, setOwnerEmailInput] = useState('');
+  // Owner sign-in gate state (real PostgreSQL password auth)
+  const [ownerEmailInput, setOwnerEmailInput] = useState<string>(SAMMI_OWNER_EMAIL);
+  const [ownerPasswordInput, setOwnerPasswordInput] = useState('');
+  const [ownerLoginBusy, setOwnerLoginBusy] = useState(false);
   const [ownerLoginError, setOwnerLoginError] = useState<string | null>(null);
 
   // YouTube-Studio-style partner permission grant state
@@ -56,6 +80,12 @@ export function SammiAdminPage() {
   const [partnerCity, setPartnerCity] = useState('Алматы');
   const [partnerKaspi, setPartnerKaspi] = useState('');
   const [partnerDesc, setPartnerDesc] = useState('');
+  const [lastGrantedInvite, setLastGrantedInvite] = useState<{
+    name: string;
+    contact: string;
+    role: 'seller' | 'atelier';
+  } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const currentRole = getEffectiveUserRole(registeredUser, users);
   const isOwner = currentRole === 'admin';
@@ -72,6 +102,16 @@ export function SammiAdminPage() {
   const paidRevenue = payments.filter((p) => p.status === 'paid').reduce((s, p) => s + p.amountKzt, 0);
   const totalGmv = orders.reduce((s, o) => s + o.totalKzt, 0);
   const pendingAteliers = ateliers.filter((a) => a.verificationStatus === 'pending').length;
+
+  function handleCopyInvite(contact: string, role: 'seller' | 'atelier', key: string) {
+    const text = buildPartnerInviteText(contact, role);
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(text);
+    }
+    setCopiedId(key);
+    setNotice(`Приглашение для ${contact} скопировано — отправьте его партнёру в WhatsApp или Telegram.`);
+    window.setTimeout(() => setCopiedId((prev) => (prev === key ? null : prev)), 2500);
+  }
 
   function handleAddFabric(e: FormEvent) {
     e.preventDefault();
@@ -94,40 +134,63 @@ export function SammiAdminPage() {
     });
     setFName('');
     setFShade('');
-    setNotice('Новая ткань добавлена в библиотеку CREATE.');
+    setNotice('Новая ткань добавлена в библиотеку CREATE и синхронизирована с облаком.');
   }
 
-  function handleOwnerSignIn(e: FormEvent) {
+  async function handleOwnerSignIn(e: FormEvent) {
     e.preventDefault();
     setOwnerLoginError(null);
     if (!isOwnerContact(ownerEmailInput)) {
       setOwnerLoginError(`Доступ разрешён только главному аккаунту владельца (${SAMMI_OWNER_EMAIL}).`);
       return;
     }
-    registerCreateUser({ contact: SAMMI_OWNER_EMAIL, nickname: 'Symbat (Владелец)' });
-    setOwnerEmailInput('');
+    if (ownerPasswordInput.trim().length < 6) {
+      setOwnerLoginError('Введите пароль (минимум 6 символов). При первом входе этот пароль закрепится за аккаунтом.');
+      return;
+    }
+    setOwnerLoginBusy(true);
+    try {
+      await authLoginRemote({
+        contact: SAMMI_OWNER_EMAIL,
+        password: ownerPasswordInput,
+      });
+      setOwnerPasswordInput('');
+    } catch (err) {
+      setOwnerLoginError(err instanceof Error ? err.message : 'Не удалось войти. Проверьте пароль.');
+    } finally {
+      setOwnerLoginBusy(false);
+    }
   }
 
   function handleGrantPartner(e: FormEvent) {
     e.preventDefault();
     if (!partnerContact.trim()) return;
+    const contactClean = partnerContact.trim();
     const granted = adminGrantPartnerAccess({
-      emailOrPhone: partnerContact.trim(),
-      name: partnerName.trim() || partnerContact.trim(),
+      emailOrPhone: contactClean,
+      name: partnerName.trim() || contactClean,
       role: partnerRole,
       city: partnerCity.trim() || 'Алматы',
       kaspiPhone: partnerKaspi.trim() || undefined,
       description: partnerDesc.trim() || undefined,
     });
+    setLastGrantedInvite({ name: granted.name, contact: contactClean, role: partnerRole });
     setNotice(
       partnerRole === 'atelier'
-        ? `Партнёру «${granted.name}» выданы права Ателье + Продавец (CREATE + BUY). Теперь он может размещать товары в BUY и принимать заказы на пошив.`
-        : `Партнёру «${granted.name}» выданы права Продавца BUY. Теперь он может размещать товары в каталоге BUY.`,
+        ? `Партнёру «${granted.name}» выданы права Ателье + Продавец (CREATE + BUY) в облачной базе. Скопируйте приглашение ниже и отправьте партнёру.`
+        : `Партнёру «${granted.name}» выданы права Продавца BUY в облачной базе. Скопируйте приглашение ниже и отправьте партнёру.`,
     );
     setPartnerContact('');
     setPartnerName('');
     setPartnerKaspi('');
     setPartnerDesc('');
+  }
+
+  async function handleManualSync() {
+    setSyncBusy(true);
+    await syncFromCloud();
+    setSyncBusy(false);
+    setNotice('Данные обновлены из облачной базы PostgreSQL.');
   }
 
   if (!isOwner) {
@@ -142,6 +205,10 @@ export function SammiAdminPage() {
             Управление партнёрами, выдача прав ателье и продавцам (как в YouTube Studio) доступны только главному
             аккаунту <strong>{SAMMI_OWNER_EMAIL}</strong>.
           </p>
+          <p className="mt-2 rounded bg-brand-50 px-3 py-2 text-[11px] leading-relaxed text-brand-700">
+            При самом первом входе придумайте пароль владельца (минимум 6 символов) — он безопасно сохранится в облачной
+            базе PostgreSQL и будет защищать админку на всех устройствах.
+          </p>
           <form onSubmit={handleOwnerSignIn} className="mt-5 space-y-3">
             {ownerLoginError ? <Notice kind="error">{ownerLoginError}</Notice> : null}
             <div>
@@ -152,17 +219,35 @@ export function SammiAdminPage() {
                 id="owner-email"
                 type="email"
                 required
+                autoComplete="email"
                 value={ownerEmailInput}
                 onChange={(e) => setOwnerEmailInput(e.target.value)}
                 placeholder={SAMMI_OWNER_EMAIL}
                 className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5 text-sm outline-none focus:border-ink"
               />
             </div>
+            <div>
+              <label htmlFor="owner-pass" className="block text-xs font-semibold text-ink">
+                Пароль владельца
+              </label>
+              <input
+                id="owner-pass"
+                type="password"
+                required
+                minLength={6}
+                autoComplete="current-password"
+                value={ownerPasswordInput}
+                onChange={(e) => setOwnerPasswordInput(e.target.value)}
+                placeholder="Минимум 6 символов"
+                className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5 text-sm outline-none focus:border-ink"
+              />
+            </div>
             <button
               type="submit"
-              className="w-full bg-ink py-3 text-xs font-semibold uppercase tracking-wider text-paper transition-colors hover:bg-brand-500"
+              disabled={ownerLoginBusy}
+              className="w-full bg-ink py-3 text-xs font-semibold uppercase tracking-wider text-paper transition-colors hover:bg-brand-500 disabled:opacity-50"
             >
-              Войти как главный администратор
+              {ownerLoginBusy ? 'Проверка доступа…' : 'Войти как главный администратор'}
             </button>
           </form>
         </div>
@@ -174,18 +259,40 @@ export function SammiAdminPage() {
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-gray-200 pb-6">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
-            Главный администратор · {SAMMI_OWNER_EMAIL}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
+              Главный администратор · {SAMMI_OWNER_EMAIL}
+            </p>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                cloudConnected
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-amber-50 text-amber-800'
+              }`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${cloudConnected ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              {cloudConnected ? 'Облачная база PostgreSQL подключена' : 'Подключение к облаку…'}
+            </span>
+          </div>
           <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">Управление SAMMI</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => { resetAllData(); setNotice('Локальные данные очищены.'); }}
-          className="border border-gray-300 bg-paper px-4 py-2 text-xs font-medium text-gray-600 hover:border-ink hover:text-ink"
-        >
-          Очистить локальные данные
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={syncBusy}
+            onClick={() => void handleManualSync()}
+            className="border border-brand-500 bg-brand-50 px-4 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 disabled:opacity-50"
+          >
+            {syncBusy ? 'Обновление…' : '↻ Обновить из облака'}
+          </button>
+          <button
+            type="button"
+            onClick={() => signOutCreateUser()}
+            className="border border-gray-300 bg-paper px-4 py-2 text-xs font-medium text-gray-600 hover:border-ink hover:text-ink"
+          >
+            Выйти
+          </button>
+        </div>
       </div>
 
       <nav aria-label="Разделы администрирования" className="mt-6 flex flex-wrap gap-2 border-b border-gray-200 pb-4">
@@ -381,16 +488,40 @@ export function SammiAdminPage() {
                   <tr>
                     <th className="px-4 py-3">Номер</th>
                     <th className="px-4 py-3">Покупатель</th>
+                    <th className="px-4 py-3">Мерки / Размер</th>
                     <th className="px-4 py-3">Ателье / Продавец</th>
                     <th className="px-4 py-3">Сумма</th>
                     <th className="px-4 py-3">Статус</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {orders.map((o) => (
+                  {orders.map((o) => {
+                    const mList = o.customDesign?.sizing.custom
+                      ? formatMeasurementsList(o.customDesign.sizing.custom)
+                      : [];
+                    return (
                     <tr key={o.id}>
                       <th scope="row" className="px-4 py-3 font-semibold">{o.orderNumber}</th>
                       <td className="px-4 py-3 text-xs">{o.buyerName} · {o.buyerPhone}</td>
+                      <td className="px-4 py-3 text-xs text-gray-700">
+                        {o.customDesign ? (
+                          mList.length > 0 ? (
+                            <div className="flex max-w-xs flex-wrap gap-1">
+                              {mList.map((m) => (
+                                <span key={m.label} className="rounded bg-milk px-1.5 py-0.5 text-[10px]">
+                                  {m.label}: {m.value}
+                                </span>
+                              ))}
+                            </div>
+                          ) : o.customDesign.sizing.standardSize ? (
+                            <span>Размер {o.customDesign.sizing.standardSize}</span>
+                          ) : (
+                            <span className="text-gray-400">Не указаны</span>
+                          )
+                        ) : (
+                          <span>{(o.items ?? []).map((it) => `${it.title} (${it.size})`).join(', ') || '—'}</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-xs">{o.atelierName}</td>
                       <td className="px-4 py-3 font-medium">{formatKzt(o.totalKzt)}</td>
                       <td className="px-4 py-3">
@@ -405,7 +536,8 @@ export function SammiAdminPage() {
                         <span className="sr-only">{orderStatusLabel(o.fulfillmentStatus)}</span>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -547,6 +679,27 @@ export function SammiAdminPage() {
             >
               + Выдать права партнёра
             </button>
+
+            {lastGrantedInvite ? (
+              <div className="mt-4 space-y-2 border border-emerald-300 bg-emerald-50/70 p-4 text-xs">
+                <p className="font-semibold text-emerald-900">
+                  Права выданы для «{lastGrantedInvite.name}» ({lastGrantedInvite.contact})!
+                </p>
+                <p className="text-emerald-800">
+                  Отправьте партнёру готовую инструкцию со ссылкой — при первом входе на своём телефоне он сам задаст
+                  пароль и сразу сможет загружать товары / портфолио и принимать заказы:
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleCopyInvite(lastGrantedInvite.contact, lastGrantedInvite.role, 'last-granted')}
+                  className="bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                >
+                  {copiedId === 'last-granted'
+                    ? '✓ Инструкция скопирована!'
+                    : 'Скопировать ссылку-приглашение для WhatsApp / Telegram'}
+                </button>
+              </div>
+            ) : null}
           </form>
 
           <div tabIndex={0} role="region" aria-label="Пользователи и права доступа" className="sammi-table-region border border-gray-200 bg-paper">
@@ -599,9 +752,26 @@ export function SammiAdminPage() {
                         {isChief ? (
                           <span className="text-xs text-gray-400">—</span>
                         ) : (
-                          <button type="button" onClick={() => adminToggleUserStatus(u.id)} className="text-xs underline">
-                            {u.status === 'active' ? 'Заблокировать' : 'Разблокировать'}
-                          </button>
+                          <div className="flex flex-wrap items-center gap-3">
+                            {u.role === 'atelier' || u.role === 'seller' ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopyInvite(
+                                    u.email !== '—' ? u.email : u.phone,
+                                    u.role === 'atelier' ? 'atelier' : 'seller',
+                                    u.id,
+                                  )
+                                }
+                                className="text-xs font-semibold text-brand-600 underline"
+                              >
+                                {copiedId === u.id ? '✓ Скопировано' : 'Пригласить'}
+                              </button>
+                            ) : null}
+                            <button type="button" onClick={() => adminToggleUserStatus(u.id)} className="text-xs underline">
+                              {u.status === 'active' ? 'Заблокировать' : 'Разблокировать'}
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>

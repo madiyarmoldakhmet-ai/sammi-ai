@@ -1,36 +1,120 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { OrderTimeline, orderStatusLabel, paymentStatusLabel } from '@/features/orders/OrderTimeline';
+import { formatMeasurementsList, formatSizingSummary } from '@/features/platform/measurementsHelper';
 import { CREATE_GARMENT_OPTIONS } from '@/features/platform/platformData';
-import { usePlatformStore } from '@/features/platform/platformStore';
+import { getEffectiveUserRole, usePlatformStore } from '@/features/platform/platformStore';
 import {
   ORDER_LIFECYCLE_STEPS,
+  SAMMI_OWNER_EMAIL,
   averageRating,
   formatKzt,
   type CreateGarmentType,
   type OrderLifecycleStatus,
 } from '@/features/platform/types';
+import { uploadSammiImage } from '@/shared/lib/imageUpload';
 import { Notice, StatusBadge } from '@/shared/ui/ui';
+
+function normContact(v: string): string {
+  const s = v.trim().toLowerCase();
+  if (s.includes('@')) return s;
+  const digits = s.replace(/\D+/g, '');
+  return digits.length >= 9 ? digits : s;
+}
 
 export function AtelierPortalPage() {
   const ateliers = usePlatformStore((s) => s.ateliers);
   const activeAtelierId = usePlatformStore((s) => s.activeAtelierId);
   const setActiveAtelierId = usePlatformStore((s) => s.setActiveAtelierId);
   const orders = usePlatformStore((s) => s.orders);
+  const users = usePlatformStore((s) => s.users);
+  const registeredUser = usePlatformStore((s) => s.registeredUser);
+  const cloudConnected = usePlatformStore((s) => s.cloudConnected);
+  const authLoginRemote = usePlatformStore((s) => s.authLoginRemote);
+  const signOutCreateUser = usePlatformStore((s) => s.signOutCreateUser);
   const atelierDecideOrder = usePlatformStore((s) => s.atelierDecideOrder);
   const updateOrderFulfillmentStatus = usePlatformStore((s) => s.updateOrderFulfillmentStatus);
   const verifyPaymentReceived = usePlatformStore((s) => s.verifyPaymentReceived);
   const registerAtelierApplication = usePlatformStore((s) => s.registerAtelierApplication);
+  const updateAtelierProfile = usePlatformStore((s) => s.updateAtelierProfile);
 
-  const [tab, setTab] = useState<'orders' | 'profile' | 'register'>(ateliers.length === 0 ? 'register' : 'orders');
+  const currentRole = getEffectiveUserRole(registeredUser, users);
+  const isAdmin = currentRole === 'admin';
+
+  // Partner login state
+  const [loginContact, setLoginContact] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  // Scope visible ateliers cleanly (admin sees all; partner sees their own first)
+  const visibleAteliers = useMemo(() => {
+    if (isAdmin || !registeredUser) return ateliers;
+    const me = normContact(registeredUser.contact);
+    const owned = ateliers.filter(
+      (a) =>
+        (a.contactEmail && normContact(a.contactEmail) === me) ||
+        (a.contactPhone && normContact(a.contactPhone) === me),
+    );
+    return owned.length > 0 ? owned : ateliers;
+  }, [ateliers, isAdmin, registeredUser]);
+
+  const activeAtelier =
+    visibleAteliers.find((a) => a.id === activeAtelierId) ?? visibleAteliers[0] ?? null;
+  const atelierOrders = activeAtelier ? orders.filter((o) => o.atelierId === activeAtelier.id) : [];
+
+  const canEditActiveAtelier = useMemo(() => {
+    if (!activeAtelier || !registeredUser) return false;
+    if (isAdmin) return true;
+    const me = normContact(registeredUser.contact);
+    return (
+      (activeAtelier.contactEmail && normContact(activeAtelier.contactEmail) === me) ||
+      (activeAtelier.contactPhone && normContact(activeAtelier.contactPhone) === me)
+    );
+  }, [activeAtelier, isAdmin, registeredUser]);
+
+  const [tab, setTab] = useState<'orders' | 'profile' | 'register'>(
+    ateliers.length === 0 ? 'register' : 'orders',
+  );
   const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
 
-  // Registration form for real atelier / manufacturer
+  // Live Profile / Kaspi QR / Portfolio editor state
+  const [editDesc, setEditDesc] = useState('');
+  const [editCity, setEditCity] = useState('');
+  const [editTurnaround, setEditTurnaround] = useState('');
+  const [editBasePrice, setEditBasePrice] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editKaspiPhone, setEditKaspiPhone] = useState('');
+  const [editKaspiQr, setEditKaspiQr] = useState('');
+  const [editIg, setEditIg] = useState('');
+  const [editTt, setEditTt] = useState('');
+  const [editSpecs, setEditSpecs] = useState<CreateGarmentType[]>([]);
+  const [newPortfolioTitle, setNewPortfolioTitle] = useState('');
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activeAtelier) return;
+    setEditDesc(activeAtelier.description);
+    setEditCity(activeAtelier.city);
+    setEditTurnaround(activeAtelier.turnaroundDays);
+    setEditBasePrice(String(activeAtelier.baseTailoringKzt));
+    setEditPhone(activeAtelier.contactPhone);
+    setEditKaspiPhone(activeAtelier.kaspiPhone ?? '');
+    setEditKaspiQr(activeAtelier.kaspiQrDataUrl ?? '');
+    setEditIg(activeAtelier.instagramUrl ?? '');
+    setEditTt(activeAtelier.tiktokUrl ?? '');
+    setEditSpecs(activeAtelier.specializations);
+  }, [activeAtelier?.id]);
+
+  // Registration form for new real atelier / manufacturer
   const [orgName, setOrgName] = useState('');
   const [orgType, setOrgType] = useState<'atelier' | 'manufacturer' | 'designer'>('atelier');
   const [orgCity, setOrgCity] = useState('Алматы');
   const [orgDesc, setOrgDesc] = useState('');
-  const [orgEmail, setOrgEmail] = useState('');
-  const [orgPhone, setOrgPhone] = useState('');
+  const [orgEmail, setOrgEmail] = useState(registeredUser?.contact.includes('@') ? registeredUser.contact : '');
+  const [orgPhone, setOrgPhone] = useState(
+    registeredUser && !registeredUser.contact.includes('@') ? registeredUser.contact : '',
+  );
   const [kaspiPhone, setKaspiPhone] = useState('');
   const [kaspiQrDataUrl, setKaspiQrDataUrl] = useState('');
   const [instagramUrl, setInstagramUrl] = useState('');
@@ -41,21 +125,96 @@ export function AtelierPortalPage() {
   const [orgSpecs, setOrgSpecs] = useState<CreateGarmentType[]>(['coat', 'hoodie', 'shirt']);
   const [regSuccess, setRegSuccess] = useState<string | null>(null);
 
-  const activeAtelier = ateliers.find((a) => a.id === activeAtelierId) ?? ateliers[0] ?? null;
-  const atelierOrders = activeAtelier ? orders.filter((o) => o.atelierId === activeAtelier.id) : [];
-
   function toggleSpec(id: CreateGarmentType) {
     setOrgSpecs((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
-  function handleReadFile(e: ChangeEvent<HTMLInputElement>, setter: (v: string) => void) {
+  function toggleEditSpec(id: CreateGarmentType) {
+    setEditSpecs((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  async function handlePartnerLogin(e: FormEvent) {
+    e.preventDefault();
+    setLoginError(null);
+    if (!loginContact.trim() || loginPassword.trim().length < 6) {
+      setLoginError('Укажите email/телефон и пароль (минимум 6 символов).');
+      return;
+    }
+    setLoginBusy(true);
+    try {
+      await authLoginRemote({ contact: loginContact.trim(), password: loginPassword });
+      setLoginPassword('');
+      setTab('orders');
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Не удалось войти. Проверьте контакт и пароль.');
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  async function handleUploadImage(
+    e: ChangeEvent<HTMLInputElement>,
+    folder: 'portfolio' | 'kaspi-qr',
+    setter: (url: string) => void,
+  ) {
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setter(reader.result);
-    };
-    reader.readAsDataURL(file);
+    setUploadBusy(true);
+    try {
+      const url = await uploadSammiImage(file, folder);
+      setter(url);
+    } finally {
+      setUploadBusy(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleAddPortfolioPhoto(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/') || !activeAtelier) return;
+    setUploadBusy(true);
+    try {
+      const url = await uploadSammiImage(file, 'portfolio');
+      const nextPortfolio = [
+        ...activeAtelier.portfolio,
+        {
+          title: newPortfolioTitle.trim() || `Работа #${activeAtelier.portfolio.length + 1}`,
+          image: url,
+          category: 'Портфолио',
+        },
+      ];
+      updateAtelierProfile(activeAtelier.id, { portfolio: nextPortfolio });
+      setNewPortfolioTitle('');
+      setProfileNotice('Фото работы загружено в облако и добавлено в портфолио!');
+    } finally {
+      setUploadBusy(false);
+      e.target.value = '';
+    }
+  }
+
+  function handleRemovePortfolioPhoto(idx: number) {
+    if (!activeAtelier) return;
+    const nextPortfolio = activeAtelier.portfolio.filter((_, i) => i !== idx);
+    updateAtelierProfile(activeAtelier.id, { portfolio: nextPortfolio });
+    setProfileNotice('Фото удалено из портфолио.');
+  }
+
+  function handleSaveProfile(e: FormEvent) {
+    e.preventDefault();
+    if (!activeAtelier) return;
+    updateAtelierProfile(activeAtelier.id, {
+      description: editDesc.trim() || activeAtelier.description,
+      city: editCity.trim() || activeAtelier.city,
+      turnaroundDays: editTurnaround.trim() || activeAtelier.turnaroundDays,
+      baseTailoringKzt: Number(editBasePrice) || activeAtelier.baseTailoringKzt,
+      contactPhone: editPhone.trim() || activeAtelier.contactPhone,
+      kaspiPhone: editKaspiPhone.trim() || undefined,
+      kaspiQrDataUrl: editKaspiQr || undefined,
+      instagramUrl: editIg.trim() || undefined,
+      tiktokUrl: editTt.trim() || undefined,
+      specializations: editSpecs.length > 0 ? editSpecs : activeAtelier.specializations,
+    });
+    setProfileNotice('Профиль ателье и реквизиты Kaspi сохранены в облачной базе!');
   }
 
   function handleRegister(e: FormEvent) {
@@ -81,7 +240,7 @@ export function AtelierPortalPage() {
       tiktokUrl: tiktokUrl.trim() || undefined,
     });
     setRegSuccess(
-      `Заявка «${created.name}» отправлена на проверку администратору. После одобрения в разделе «Админ» ателье появится в CREATE при нажатии «Готово».`,
+      `Заявка «${created.name}» отправлена в облачную базу на проверку администратору (${SAMMI_OWNER_EMAIL}). После одобрения ателье сразу появится в CREATE при нажатии «Готово».`,
     );
     setOrgName('');
     setOrgDesc('');
@@ -98,9 +257,17 @@ export function AtelierPortalPage() {
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-gray-200 pb-6">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
-            ATELIER · Кабинет ателье и производителей
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
+              ATELIER · Кабинет ателье и производителей
+            </p>
+            {cloudConnected ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Онлайн-синхронизация
+              </span>
+            ) : null}
+          </div>
           <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">
             {activeAtelier ? activeAtelier.name : 'Подключение ателье-партнёров'}
           </h1>
@@ -119,31 +286,97 @@ export function AtelierPortalPage() {
           ) : (
             <p className="mt-2 text-sm text-gray-600">
               На SAMMI отображаются только реальные ателье после выдачи прав главным администратором (для сотрудничества напишите на{' '}
-              <a href="mailto:symbat11.05@icloud.com" className="font-semibold text-brand-600 underline">
-                symbat11.05@icloud.com
+              <a href={`mailto:${SAMMI_OWNER_EMAIL}`} className="font-semibold text-brand-600 underline">
+                {SAMMI_OWNER_EMAIL}
               </a>
               ).
             </p>
           )}
         </div>
 
-        {ateliers.length > 0 && activeAtelier ? (
-          <label className="space-y-1 text-xs">
-            <span className="block font-semibold uppercase tracking-wider text-gray-600">Выбрать организацию</span>
-            <select
-              value={activeAtelier.id}
-              onChange={(e) => setActiveAtelierId(e.target.value)}
-              className="border border-gray-200 bg-paper px-3.5 py-2.5 text-sm font-medium"
-            >
-              {ateliers.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} ({a.verificationStatus === 'approved' ? 'Активно' : a.verificationStatus === 'pending' ? 'Проверка' : 'Отклонено'})
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+        <div className="flex flex-wrap items-end gap-3">
+          {visibleAteliers.length > 0 && activeAtelier ? (
+            <label className="space-y-1 text-xs">
+              <span className="block font-semibold uppercase tracking-wider text-gray-600">Выбрать организацию</span>
+              <select
+                value={activeAtelier.id}
+                onChange={(e) => setActiveAtelierId(e.target.value)}
+                className="border border-gray-200 bg-paper px-3.5 py-2.5 text-sm font-medium"
+              >
+                {visibleAteliers.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({a.verificationStatus === 'approved' ? 'Активно' : a.verificationStatus === 'pending' ? 'Проверка' : 'Отклонено'})
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {registeredUser ? (
+            <div className="flex items-center gap-2 border border-gray-200 bg-paper px-3 py-2 text-xs">
+              <span className="text-gray-600">
+                Вы вошли: <strong className="text-ink">{registeredUser.contact}</strong>
+              </span>
+              <button type="button" onClick={() => signOutCreateUser()} className="text-brand-600 underline">
+                Выйти
+              </button>
+            </div>
+          ) : null}
+        </div>
       </div>
+
+      {/* Partner quick sign-in banner if not logged in */}
+      {!registeredUser ? (
+        <section className="mt-6 border border-brand-500/40 bg-paper p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-xl">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-600">
+                Вход для приглашённых ателье и партнёров
+              </p>
+              <h2 className="mt-1 font-display text-xl font-bold text-ink">
+                Войти в кабинет партнёра
+              </h2>
+              <p className="mt-1 text-xs text-gray-600">
+                Если администратор SAMMI уже выдал вам права партнёра, введите ваш email или телефон и пароль
+                (при самом первом входе введите желаемый пароль от 6 символов — он закрепится за вашим кабинетом).
+              </p>
+            </div>
+            <form onSubmit={handlePartnerLogin} className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end">
+              <div>
+                <label htmlFor="at-login-contact" className="block text-[11px] font-semibold text-gray-700">Email или телефон</label>
+                <input
+                  id="at-login-contact"
+                  required
+                  value={loginContact}
+                  onChange={(e) => setLoginContact(e.target.value)}
+                  placeholder="partner@mail.ru или +7701..."
+                  className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-xs sm:w-48"
+                />
+              </div>
+              <div>
+                <label htmlFor="at-login-pass" className="block text-[11px] font-semibold text-gray-700">Пароль</label>
+                <input
+                  id="at-login-pass"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="От 6 символов"
+                  className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-xs sm:w-40"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={loginBusy}
+                className="bg-brand-500 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600 disabled:opacity-50"
+              >
+                {loginBusy ? 'Вход…' : 'Войти'}
+              </button>
+            </form>
+          </div>
+          {loginError ? <div className="mt-3"><Notice kind="error">{loginError}</Notice></div> : null}
+        </section>
+      ) : null}
 
       {/* Tabs */}
       <div className="mt-6 flex flex-wrap gap-2 border-b border-gray-200 pb-4">
@@ -159,7 +392,7 @@ export function AtelierPortalPage() {
           onClick={() => setTab('profile')}
           className={`border px-4 py-2.5 text-sm font-medium ${tab === 'profile' ? 'border-brand-500 bg-brand-50 text-brand-600' : 'border-gray-200 bg-paper'}`}
         >
-          О компании и портфолио
+          О компании, Kaspi и портфолио
         </button>
         <button
           type="button"
@@ -175,13 +408,13 @@ export function AtelierPortalPage() {
         <section className="mt-6 space-y-6">
           {!activeAtelier ? (
             <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
-              Зарегистрированных ателье пока нет. Перейдите во вкладку «+ Регистрация ателье».
+              Зарегистрированных ателье пока нет. Перейдите во вкладку «+ Регистрация ателье» или войдите как партнёр.
             </div>
           ) : (
             <>
               {activeAtelier.verificationStatus !== 'approved' ? (
                 <Notice kind="info">
-                  Организация ожидает проверки администратора. Одобрите её в разделе «Админ», чтобы принимать заказы из CREATE.
+                  Организация ожидает проверки администратора ({SAMMI_OWNER_EMAIL}). После одобрения вы начнёте получать заказы из CREATE.
                 </Notice>
               ) : null}
 
@@ -190,13 +423,19 @@ export function AtelierPortalPage() {
                   Поступивших заказов для «{activeAtelier.name}» пока нет.
                 </div>
               ) : (
-                atelierOrders.map((order) => (
+                atelierOrders.map((order) => {
+                  const mList = order.customDesign?.sizing.custom
+                    ? formatMeasurementsList(order.customDesign.sizing.custom)
+                    : [];
+                  const placedList = order.customDesign?.placedDetails ?? [];
+                  return (
                   <article key={order.id} className="space-y-4 border border-gray-200 bg-paper p-6">
                     <div className="flex flex-wrap items-start justify-between gap-4 border-b border-gray-100 pb-4">
                       <div>
                         <h2 className="font-display text-2xl font-bold">{order.orderNumber}</h2>
                         <p className="mt-1 text-xs text-gray-600">
                           Покупатель: <strong>{order.buyerName}</strong> · {order.buyerPhone} · {order.deliveryCity}
+                          {order.deliveryAddress ? ` (${order.deliveryAddress})` : ''}
                         </p>
                         {order.authorAge ? (
                           <p className="mt-0.5 text-[11px] text-gray-700">
@@ -218,25 +457,70 @@ export function AtelierPortalPage() {
 
                     {order.customDesign ? (
                       <div className="grid gap-4 bg-milk p-4 text-xs md:grid-cols-3">
-                        <div>
-                          <p className="font-semibold uppercase text-gray-600">Дизайн</p>
-                          <p className="mt-1 font-semibold text-ink">{order.customDesign.title}</p>
-                          <p className="mt-1 text-gray-600">{order.customDesign.prompt}</p>
+                        <div className="space-y-1.5">
+                          <p className="font-semibold uppercase text-gray-600">Дизайн и пожелания</p>
+                          <p className="font-semibold text-ink">{order.customDesign.title}</p>
+                          <p className="text-gray-700">{order.customDesign.prompt}</p>
+                          {order.customDesign.referenceImageUrl ? (
+                            <a
+                              href={order.customDesign.referenceImageUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-block pt-1"
+                            >
+                              <img
+                                src={order.customDesign.referenceImageUrl}
+                                alt="Референс клиента"
+                                className="h-24 w-24 border border-gray-200 object-cover"
+                              />
+                              <span className="mt-1 block text-[10px] text-brand-600 underline">Открыть референс ↗</span>
+                            </a>
+                          ) : null}
                         </div>
-                        <div>
+                        <div className="space-y-1.5">
                           <p className="font-semibold uppercase text-gray-600">Ткань и детали</p>
-                          <p className="mt-1 font-medium">{order.customDesign.fabricName} ({order.customDesign.fabricShade})</p>
-                          <p className="mt-0.5 text-gray-600">{order.customDesign.fabricComposition}</p>
-                        </div>
-                        <div>
-                          <p className="font-semibold uppercase text-gray-600">Размеры</p>
-                          <p className="mt-1">
-                            {order.customDesign.sizing.mode === 'standard'
-                              ? `Стандартный: ${order.customDesign.sizing.standardSize}`
-                              : order.customDesign.sizing.mode === 'custom'
-                                ? 'Индивидуальные мерки указаны'
-                                : 'Не указаны — уточнить по телефону'}
+                          <p className="font-medium text-ink">
+                            {order.customDesign.fabricName} ({order.customDesign.fabricShade})
                           </p>
+                          <p className="text-gray-600">{order.customDesign.fabricComposition}</p>
+                          <p className="text-gray-700">
+                            Силуэт: {order.customDesign.details.fit} · Длина: {order.customDesign.details.length} ·
+                            Рукав: {order.customDesign.details.sleeves} · Воротник: {order.customDesign.details.collar}
+                          </p>
+                          {order.customDesign.details.laceZones && order.customDesign.details.laceZones.length > 0 ? (
+                            <p className="text-brand-700">
+                              Кружево: {order.customDesign.details.laceZones.join(', ')}
+                            </p>
+                          ) : null}
+                          {placedList.length > 0 ? (
+                            <div className="pt-1">
+                              <p className="font-semibold text-gray-700">3D-детали ({placedList.length}):</p>
+                              <ul className="mt-0.5 list-disc pl-4 text-gray-700">
+                                {placedList.map((d) => (
+                                  <li key={d.id}>
+                                    {d.label} ({d.nz >= 0 ? 'спереди' : 'сзади'}{d.colorHex ? `, цвет ${d.colorHex}` : ''})
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
+                        </div>
+                        <div className="space-y-1.5">
+                          <p className="font-semibold uppercase text-gray-600">Точные мерки клиента (см)</p>
+                          {mList.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {mList.map((m) => (
+                                <span
+                                  key={m.label}
+                                  className="border border-brand-200 bg-paper px-2 py-1 text-[11px] font-medium text-ink"
+                                >
+                                  {m.label}: <strong>{m.value}</strong>
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-gray-700">{formatSizingSummary(order.customDesign.sizing)}</p>
+                          )}
                         </div>
                       </div>
                     ) : null}
@@ -293,16 +577,18 @@ export function AtelierPortalPage() {
                       )}
                     </div>
                   </article>
-                ))
+                  );
+                })
               )}
             </>
           )}
         </section>
       ) : null}
 
-      {/* TAB 2: PROFILE */}
+      {/* TAB 2: PROFILE + LIVE EDITOR + PORTFOLIO */}
       {tab === 'profile' ? (
-        <section className="mt-6">
+        <section className="mt-6 space-y-5">
+          {profileNotice ? <Notice kind="success">{profileNotice}</Notice> : null}
           {!activeAtelier ? (
             <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
               Сначала зарегистрируйте организацию во вкладке «+ Регистрация ателье».
@@ -311,29 +597,156 @@ export function AtelierPortalPage() {
             <div className="grid gap-6 lg:grid-cols-12">
               <div className="space-y-4 border border-gray-200 bg-paper p-6 text-sm lg:col-span-5">
                 <h2 className="font-display text-2xl font-bold">{activeAtelier.name}</h2>
-                <p className="text-gray-800">{activeAtelier.description}</p>
-                <dl className="divide-y divide-gray-100">
-                  <div className="flex justify-between py-2"><dt className="text-gray-600">Рейтинг</dt><dd>{averageRating(activeAtelier.reviews) ?? 'Нет отзывов'}</dd></div>
-                  <div className="flex justify-between py-2"><dt className="text-gray-600">Срок пошива</dt><dd>{activeAtelier.turnaroundDays}</dd></div>
-                  <div className="flex justify-between py-2"><dt className="text-gray-600">Базовая работа</dt><dd>{formatKzt(activeAtelier.baseTailoringKzt)}</dd></div>
-                  <div className="flex justify-between py-2"><dt className="text-gray-600">Kaspi получатель</dt><dd>{activeAtelier.kaspiPhone ?? 'Не указан'}</dd></div>
-                  <div className="flex justify-between py-2"><dt className="text-gray-600">Контакты</dt><dd>{activeAtelier.contactPhone} · {activeAtelier.contactEmail}</dd></div>
-                </dl>
-                <div className="flex gap-3 text-xs">
-                  {activeAtelier.instagramUrl ? <a href={activeAtelier.instagramUrl} target="_blank" rel="noreferrer" className="text-brand-600 underline">Instagram ↗</a> : null}
-                  {activeAtelier.tiktokUrl ? <a href={activeAtelier.tiktokUrl} target="_blank" rel="noreferrer" className="text-brand-600 underline">TikTok ↗</a> : null}
-                </div>
+                {canEditActiveAtelier ? (
+                  <form onSubmit={handleSaveProfile} className="space-y-3 text-xs">
+                    <div>
+                      <label htmlFor="ed-desc" className="block font-semibold">Описание и специализация</label>
+                      <textarea
+                        id="ed-desc"
+                        rows={3}
+                        value={editDesc}
+                        onChange={(e) => setEditDesc(e.target.value)}
+                        className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label htmlFor="ed-city" className="block font-semibold">Город</label>
+                        <input id="ed-city" value={editCity} onChange={(e) => setEditCity(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
+                      </div>
+                      <div>
+                        <label htmlFor="ed-days" className="block font-semibold">Срок пошива</label>
+                        <input id="ed-days" value={editTurnaround} onChange={(e) => setEditTurnaround(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
+                      </div>
+                      <div>
+                        <label htmlFor="ed-price" className="block font-semibold">Базовая цена (₸)</label>
+                        <input id="ed-price" type="number" value={editBasePrice} onChange={(e) => setEditBasePrice(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
+                      </div>
+                      <div>
+                        <label htmlFor="ed-phone" className="block font-semibold">Телефон</label>
+                        <input id="ed-phone" type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
+                      </div>
+                    </div>
+                    <div>
+                      <label htmlFor="ed-kaspi" className="block font-semibold">Номер Kaspi для оплаты</label>
+                      <input id="ed-kaspi" type="tel" value={editKaspiPhone} onChange={(e) => setEditKaspiPhone(e.target.value)} placeholder="+7 (701) ..." className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
+                    </div>
+                    <div>
+                      <label htmlFor="ed-qr" className="block font-semibold">Kaspi QR (загрузить картинку)</label>
+                      <input
+                        id="ed-qr"
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadBusy}
+                        onChange={(e) => void handleUploadImage(e, 'kaspi-qr', setEditKaspiQr)}
+                        className="mt-1 w-full text-xs"
+                      />
+                      {editKaspiQr ? (
+                        <img src={editKaspiQr} alt="Kaspi QR" className="mt-2 h-28 w-28 border border-gray-200 object-contain bg-white p-1" />
+                      ) : null}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label htmlFor="ed-ig" className="block font-semibold">Instagram</label>
+                        <input id="ed-ig" type="url" value={editIg} onChange={(e) => setEditIg(e.target.value)} placeholder="https://instagram.com/..." className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
+                      </div>
+                      <div>
+                        <label htmlFor="ed-tt" className="block font-semibold">TikTok</label>
+                        <input id="ed-tt" type="url" value={editTt} onChange={(e) => setEditTt(e.target.value)} placeholder="https://tiktok.com/@..." className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
+                      </div>
+                    </div>
+                    <div>
+                      <p className="font-semibold">Специализация</p>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {CREATE_GARMENT_OPTIONS.map((g) => (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onClick={() => toggleEditSpec(g.id)}
+                            className={`border px-2 py-1 text-[11px] ${
+                              editSpecs.includes(g.id) ? 'border-brand-500 bg-brand-50 font-semibold text-brand-700' : 'border-gray-200 bg-milk'
+                            }`}
+                          >
+                            {g.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={uploadBusy}
+                      className="w-full bg-brand-500 py-2.5 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600 disabled:opacity-50"
+                    >
+                      {uploadBusy ? 'Загрузка фото…' : 'Сохранить профиль ателье'}
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    <p className="text-gray-800">{activeAtelier.description}</p>
+                    <dl className="divide-y divide-gray-100">
+                      <div className="flex justify-between py-2"><dt className="text-gray-600">Рейтинг</dt><dd>{averageRating(activeAtelier.reviews) ?? 'Нет отзывов'}</dd></div>
+                      <div className="flex justify-between py-2"><dt className="text-gray-600">Срок пошива</dt><dd>{activeAtelier.turnaroundDays}</dd></div>
+                      <div className="flex justify-between py-2"><dt className="text-gray-600">Базовая работа</dt><dd>{formatKzt(activeAtelier.baseTailoringKzt)}</dd></div>
+                      <div className="flex justify-between py-2"><dt className="text-gray-600">Kaspi получатель</dt><dd>{activeAtelier.kaspiPhone ?? 'Не указан'}</dd></div>
+                      <div className="flex justify-between py-2"><dt className="text-gray-600">Контакты</dt><dd>{activeAtelier.contactPhone} · {activeAtelier.contactEmail}</dd></div>
+                    </dl>
+                    <div className="flex gap-3 text-xs">
+                      {activeAtelier.instagramUrl ? <a href={activeAtelier.instagramUrl} target="_blank" rel="noreferrer" className="text-brand-600 underline">Instagram ↗</a> : null}
+                      {activeAtelier.tiktokUrl ? <a href={activeAtelier.tiktokUrl} target="_blank" rel="noreferrer" className="text-brand-600 underline">TikTok ↗</a> : null}
+                    </div>
+                  </>
+                )}
               </div>
+
               <div className="space-y-4 border border-gray-200 bg-paper p-6 lg:col-span-7">
-                <h2 className="font-display text-2xl font-bold">Портфолио работ</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-2xl font-bold">Портфолио работ ({activeAtelier.portfolio.length})</h2>
+                </div>
+
+                {canEditActiveAtelier ? (
+                  <div className="flex flex-wrap items-end gap-2 border border-dashed border-brand-300 bg-milk p-3 text-xs">
+                    <div className="flex-1 min-w-[160px]">
+                      <label htmlFor="port-title" className="block font-semibold text-gray-700">Подпись к работе</label>
+                      <input
+                        id="port-title"
+                        value={newPortfolioTitle}
+                        onChange={(e) => setNewPortfolioTitle(e.target.value)}
+                        placeholder="Например: Шерстяное пальто на заказ"
+                        className="mt-1 w-full border border-gray-200 bg-paper px-3 py-1.5"
+                      />
+                    </div>
+                    <label className="cursor-pointer bg-ink px-4 py-2 text-xs font-semibold text-paper hover:bg-brand-500">
+                      {uploadBusy ? 'Загрузка…' : '+ Добавить фото работы'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadBusy}
+                        onChange={(e) => void handleAddPortfolioPhoto(e)}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                ) : null}
+
                 {activeAtelier.portfolio.length === 0 ? (
                   <p className="text-sm text-gray-600">Фотографии работ пока не загружены.</p>
                 ) : (
                   <div className="grid gap-4 sm:grid-cols-2">
                     {activeAtelier.portfolio.map((item, idx) => (
-                      <figure key={idx} className="border border-gray-200 bg-milk">
+                      <figure key={`${item.image}-${idx}`} className="relative border border-gray-200 bg-milk">
                         <img src={item.image} alt={item.title} className="aspect-[3/4] w-full object-cover" />
-                        <figcaption className="p-3 text-sm font-medium">{item.title}</figcaption>
+                        <figcaption className="flex items-center justify-between gap-2 p-3 text-sm font-medium">
+                          <span>{item.title}</span>
+                          {canEditActiveAtelier ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRemovePortfolioPhoto(idx)}
+                              className="text-xs text-danger underline"
+                            >
+                              Удалить
+                            </button>
+                          ) : null}
+                        </figcaption>
                       </figure>
                     ))}
                   </div>
@@ -349,7 +762,7 @@ export function AtelierPortalPage() {
         <section className="mt-6 max-w-2xl border border-gray-200 bg-paper p-6">
           <h2 className="font-display text-2xl font-bold">Регистрация ателье или производителя</h2>
           <p className="mt-1 text-sm text-gray-600">
-            Укажите реальные данные организации и реквизиты Kaspi. Заявка поступает администратору на проверку.
+            Укажите реальные данные организации и реквизиты Kaspi. Заявка сохраняется в облаке и поступает администратору на проверку.
           </p>
           {regSuccess ? <div className="mt-4"><Notice kind="success">{regSuccess}</Notice></div> : null}
 
@@ -418,11 +831,27 @@ export function AtelierPortalPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="at-port" className="block font-medium">Фото работы (портфолио)</label>
-                <input id="at-port" type="file" accept="image/*" onChange={(e) => handleReadFile(e, setPortfolioImage)} className="mt-1 w-full text-xs" />
+                <input
+                  id="at-port"
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadBusy}
+                  onChange={(e) => void handleUploadImage(e, 'portfolio', setPortfolioImage)}
+                  className="mt-1 w-full text-xs"
+                />
+                {portfolioImage ? <img src={portfolioImage} alt="Превью работы" className="mt-2 h-20 w-20 border object-cover" /> : null}
               </div>
               <div>
                 <label htmlFor="at-qr" className="block font-medium">Загрузить Kaspi QR</label>
-                <input id="at-qr" type="file" accept="image/*" onChange={(e) => handleReadFile(e, setKaspiQrDataUrl)} className="mt-1 w-full text-xs" />
+                <input
+                  id="at-qr"
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadBusy}
+                  onChange={(e) => void handleUploadImage(e, 'kaspi-qr', setKaspiQrDataUrl)}
+                  className="mt-1 w-full text-xs"
+                />
+                {kaspiQrDataUrl ? <img src={kaspiQrDataUrl} alt="Превью QR" className="mt-2 h-20 w-20 border object-contain bg-white" /> : null}
               </div>
             </div>
 
@@ -444,8 +873,12 @@ export function AtelierPortalPage() {
               </div>
             </fieldset>
 
-            <button type="submit" className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600">
-              Отправить заявку на проверку администратору
+            <button
+              type="submit"
+              disabled={uploadBusy}
+              className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600 disabled:opacity-50"
+            >
+              {uploadBusy ? 'Загрузка изображений…' : 'Отправить заявку на проверку администратору'}
             </button>
           </form>
         </section>

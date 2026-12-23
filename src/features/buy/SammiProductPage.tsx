@@ -14,6 +14,7 @@ export function SammiProductPage() {
   const addProductReview = usePlatformStore((s) => s.addProductReview);
 
   const [selectedSize, setSelectedSize] = useState<StandardSize | null>(null);
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [added, setAdded] = useState(false);
 
   // Real buyer review form
@@ -76,15 +77,31 @@ export function SammiProductPage() {
       </nav>
 
       <div className="grid gap-10 lg:grid-cols-12">
-        <section className="lg:col-span-6">
+        <section className="space-y-3 lg:col-span-6">
           <div className="aspect-[3/4] overflow-hidden border border-gray-200 bg-paper">
             <img
-              src={product.photos[0]?.url}
+              src={product.photos[activePhotoIdx]?.url ?? product.photos[0]?.url}
               alt={product.title}
               {...({ fetchpriority: 'high' } as Record<string, string>)}
               className="h-full w-full object-cover"
             />
           </div>
+          {product.photos.length > 1 ? (
+            <div className="grid grid-cols-4 gap-2">
+              {product.photos.map((ph, idx) => (
+                <button
+                  key={`${ph.url}-${idx}`}
+                  type="button"
+                  onClick={() => setActivePhotoIdx(idx)}
+                  className={`aspect-square overflow-hidden border ${
+                    activePhotoIdx === idx ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  <img src={ph.url} alt={ph.label || `${product.title} ${idx + 1}`} className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          ) : null}
         </section>
 
         <section className="space-y-6 lg:col-span-6">
