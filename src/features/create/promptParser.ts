@@ -102,7 +102,7 @@ export function interpretDesignPrompt(
   } else if (/(коричнев|шоколад|кофе|какао|brown|chocolate|espresso|camel)/i.test(q)) {
     colorFamily = 'brown';
     notes.push('Палитра: коричневый и шоколадный');
-  } else if (/(т[её]мно-?син|н[еэ]йви|navy|midnight)/i.test(q)) {
+  } else if (/(т[её]м[нр]о[\s-]*син|т[её]мно[\s-]*голуб|н[еэ]йви|navy|dark[\s-]*blue|midnight)/i.test(q)) {
     colorFamily = 'navy';
     notes.push('Палитра: глубокий тёмно-синий (navy)');
   } else if (/(голуб|небесн|бирюз|sky|cyan|azure)/i.test(q)) {
@@ -129,7 +129,7 @@ export function interpretDesignPrompt(
   } else if (/(изумруд|зел[её]н|олив|хаки|emerald|green|olive)/i.test(q)) {
     colorFamily = 'emerald';
     notes.push('Палитра: изумрудный и оливковый');
-  } else if (/(борд|винн|вишн|burgundy|wine)/i.test(q)) {
+  } else if (/(б[оа]рд[оа]?в|б[оа]рдо|винн|вишн|марсал|burgundy|wine|maroon)/i.test(q)) {
     colorFamily = 'burgundy';
     notes.push('Палитра: бордовый');
   }
@@ -157,6 +157,18 @@ export function interpretDesignPrompt(
       colorFamily = 'blue';
       notes.push('Оттенок денима: глубокий индиго');
     }
+  }
+
+  // Waist rise (low-rise / mid-rise / high-rise for jeans, trousers, skirts)
+  if (/(низк[а-яё]*[\s-]*посад|занижен|на[\s-]*б[её]др|low[\s-]*rise|low[\s-]*waist)/i.test(q)) {
+    patch.waistRise = 'low';
+    notes.push('Посадка пояса: низкая (на бёдрах)');
+  } else if (/(высок[а-яё]*[\s-]*посад|завышен|high[\s-]*rise|high[\s-]*waist)/i.test(q)) {
+    patch.waistRise = 'high';
+    notes.push('Посадка пояса: высокая (завышенная талия)');
+  } else if (/(средн[а-яё]*[\s-]*посад|mid[\s-]*rise)/i.test(q)) {
+    patch.waistRise = 'mid';
+    notes.push('Посадка пояса: средняя');
   }
 
   // Fit

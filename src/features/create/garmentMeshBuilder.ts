@@ -2033,7 +2033,13 @@ export function buildShrinkwrappedGarment(
   // 1. BOTTOMS: TROUSERS, JEANS, SKIRT
   // =========================================================================
   if (isBottom) {
-    const waistTopY = env.waistY + 0.005;
+    const waistRiseOffset =
+      details.waistRise === 'low'
+        ? -0.078 // Низкая / заниженная посадка на бёдрах (low-rise)
+        : details.waistRise === 'high'
+          ? 0.042 // Высокая посадка выше талии (high-rise)
+          : 0;
+    const waistTopY = env.waistY + 0.005 + waistRiseOffset;
 
     if (garmentType === 'skirt') {
       const baseSkirtLen =

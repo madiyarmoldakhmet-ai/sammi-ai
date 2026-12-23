@@ -16,6 +16,7 @@ const COLLARS = ['crew', 'classic', 'stand', 'lapel', 'v_neck', 'hood'] as const
 const SLEEVES = ['short', 'long', 'dropped', 'sleeveless', 'raglan'] as const;
 const CUFFS = ['none', 'ribbed', 'buttoned', 'raw'] as const;
 const LENGTHS = ['cropped', 'regular', 'elongated', 'midi', 'maxi'] as const;
+const WAIST_RISES = ['low', 'mid', 'high'] as const;
 const FITS = ['slim', 'regular', 'relaxed', 'oversized'] as const;
 const PATTERNS = [
   'solid',
@@ -51,6 +52,7 @@ export const DetailsPatchSchema = z
     lengthAdjustCm: z.unknown().transform((v) =>
       typeof v === 'number' && Number.isFinite(v) ? Math.max(-20, Math.min(20, Math.round(v))) : undefined,
     ),
+    waistRise: safeEnum(WAIST_RISES),
     fit: safeEnum(FITS),
     printText: z.unknown().transform((v) => (typeof v === 'string' ? v.slice(0, 24) : undefined)),
     pattern: safeEnum(PATTERNS),
@@ -77,6 +79,7 @@ export const DetailsPatchSchema = z
       hood?: boolean;
       length?: (typeof LENGTHS)[number];
       lengthAdjustCm?: number;
+      waistRise?: (typeof WAIST_RISES)[number];
       fit?: (typeof FITS)[number];
       printText?: string;
       pattern?: (typeof PATTERNS)[number];
@@ -175,7 +178,9 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - hood: boolean
   - length: "cropped" | "regular" | "elongated" | "midi" | "maxi" ("cropped" = мини / укороченная, "regular" = выше колена / стандартная, "elongated" = по колено / удлинённая, "midi" = миди, "maxi" = макси в пол)
   - lengthAdjustCm: число от -20 до +20 (точная корректировка длины в см; отрицательное значение делает изделие заметно короче — если пользователь пишет «короче», «ещё короче», «мини», «короткая юбка/платье/топ», обязательно ставь length: "cropped" и при запросе «ещё короче / очень короткая / ультра-мини» добавляй отрицательный lengthAdjustCm от -6 до -14)
+  - waistRise: "low" | "mid" | "high" (высота посадки пояса для джинсов, брюк и юбок: если пользователь пишет «низкая посадка / низкой посадке / заниженная талия / на бёдрах / low rise» — обязательно ставь waistRise: "low"; если «высокая посадка / завышенная талия» — "high"; если «средняя посадка» — "mid")
   - fit: "slim" | "regular" | "relaxed" | "oversized"
+  - ВАЖНО ПО ЦВЕТАМ И ОПЕЧАТКАМ: всегда понимай разговорную речь и опечатки (например, «темро сини / темно синий / тёмно-синий / dark blue» -> colorFamily: "navy"; «бардовый / бордовый / бардо / винный» -> colorFamily: "burgundy").
   - printText: string (до 24 символов, только если пользователь явно просит надпись)
   - pattern: "solid" | "rhinestones" | "floral" | "plaid" | "polka_dot" | "leopard" | "minimal_stripe" | "geometric" | "monogram"
     (ВАЖНО: если просят вещь со стразами / кристаллами / блестками / пайетками — обязательно ставь pattern: "rhinestones"; если просят ткань в цветы / цветочный принт / с цветами / ткань цветов — обязательно ставь pattern: "floral"; клетку — "plaid"; горошек — "polka_dot"; леопард — "leopard". Если просят джинсы и не указали другой цвет/материал — ставь garmentType: "jeans", materialType: "Деним", colorFamily: "blue" или "sky" для светлых/голубых джинсов.)

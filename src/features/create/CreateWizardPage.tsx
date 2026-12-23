@@ -1354,6 +1354,24 @@ export function CreateWizardPage() {
                       <option value="oversized">Oversized</option>
                     </select>
                   </label>
+                  {garmentType === 'jeans' || garmentType === 'trousers' || garmentType === 'skirt' ? (
+                    <label className="space-y-0.5">
+                      <span className="font-semibold">Высота талии (пояс)</span>
+                      <select
+                        value={details.waistRise ?? 'mid'}
+                        onChange={(e) =>
+                          handleUpdateDetails({
+                            waistRise: e.target.value as NonNullable<CreateGarmentDetails['waistRise']>,
+                          })
+                        }
+                        className="w-full border border-gray-200 bg-milk px-2 py-1.5"
+                      >
+                        <option value="low">Низкая посадка (на бёдрах)</option>
+                        <option value="mid">Средняя посадка</option>
+                        <option value="high">Высокая посадка</option>
+                      </select>
+                    </label>
+                  ) : null}
                   <label className="space-y-0.5">
                     <span className="font-semibold">Карманы</span>
                     <select value={details.pockets} onChange={(e) => handleUpdateDetails({ pockets: e.target.value as CreateGarmentDetails['pockets'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">

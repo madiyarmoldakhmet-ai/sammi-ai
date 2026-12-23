@@ -70,4 +70,16 @@ describe('interpretDesignPrompt', () => {
     expect(laceDress.colorFamily).toBe('burgundy');
     expect(laceDress.detailsPatch.laceZones).toEqual(['hem', 'sleeves', 'neckline']);
   });
+
+  it('handles Russian color typos (темро сини, бардовый) and low/high waist rise', () => {
+    const navyJeans = interpretDesignPrompt('темро сини джинсы на низкой посадке', 'coat');
+    expect(navyJeans.garmentType).toBe('jeans');
+    expect(navyJeans.colorFamily).toBe('navy');
+    expect(navyJeans.detailsPatch.waistRise).toBe('low');
+
+    const burgundySkirt = interpretDesignPrompt('бардовый юбка с высокой посадкой', 'coat');
+    expect(burgundySkirt.garmentType).toBe('skirt');
+    expect(burgundySkirt.colorFamily).toBe('burgundy');
+    expect(burgundySkirt.detailsPatch.waistRise).toBe('high');
+  });
 });

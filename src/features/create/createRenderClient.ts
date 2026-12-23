@@ -65,6 +65,8 @@ function buildClientPrompt(input: {
 
   const extras: string[] = [];
   if (input.details.fit && input.details.fit !== 'regular') extras.push(`${input.details.fit} fit`);
+  if (isBottom && input.details.waistRise === 'low') extras.push('low-rise waist sitting low on the hips');
+  else if (isBottom && input.details.waistRise === 'high') extras.push('high-waisted rise above natural waist');
   if (input.details.length === 'cropped') {
     extras.push(input.garmentType === 'skirt' || input.garmentType === 'dress' ? 'mini mid-thigh length' : 'cropped length');
   } else if (input.details.length && input.details.length !== 'regular') {

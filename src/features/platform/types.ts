@@ -196,6 +196,7 @@ export interface CreateGarmentDetails {
   hood: boolean;
   length: 'cropped' | 'regular' | 'elongated' | 'midi' | 'maxi';
   lengthAdjustCm?: number; // Fine continuous adjustment in cm (-20 .. +20)
+  waistRise?: 'low' | 'mid' | 'high'; // Посадка пояса для джинсов, брюк, юбок
   fit: 'slim' | 'regular' | 'relaxed' | 'oversized';
   printText: string;
   pattern:
