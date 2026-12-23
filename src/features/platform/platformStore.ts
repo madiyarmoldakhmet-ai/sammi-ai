@@ -419,7 +419,16 @@ export const usePlatformStore = create<PlatformStoreState>()(
 
       signOutCreateUser: () => {
         setSessionToken(null);
-        set({ registeredUser: null, savedDesigns: [] });
+        set({
+          registeredUser: null,
+          buyerProfile: EMPTY_BUYER_PROFILE,
+          savedDesigns: [],
+          orders: [],
+          payments: [],
+          addresses: [],
+          favorites: [],
+          users: SEED_USERS,
+        });
         void get().syncFromCloud();
       },
 
@@ -1009,7 +1018,7 @@ export const usePlatformStore = create<PlatformStoreState>()(
         }),
     }),
     {
-      name: 'sammi-platform-store-v2',
+      name: 'sammi-platform-store-v3',
       merge: (persistedState, currentState) => {
         const persisted = (persistedState ?? {}) as Partial<PlatformStoreState>;
         const existingFabrics = Array.isArray(persisted.fabrics) ? persisted.fabrics : [];
