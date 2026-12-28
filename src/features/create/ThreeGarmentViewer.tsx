@@ -72,6 +72,8 @@ interface Props {
   onOpenDetails?: () => void;
   /** True inside the Full-Screen Detail Placement Studio */
   fullScreen?: boolean;
+  /** True on initial CREATE entry before the user creates/selects a garment (shows fitted black basewear only) */
+  basewearOnly?: boolean;
 }
 
 function computeBodyScale(bodyType: BodyType, heightCm: number, weightKg: number): THREE.Vector3 {
@@ -132,6 +134,7 @@ export function ThreeGarmentViewer({
   onMoveDraftDetail,
   onOpenDetails,
   fullScreen = false,
+  basewearOnly = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -497,6 +500,7 @@ export function ThreeGarmentViewer({
       details,
       bodyEnvelope,
       bodyType,
+      basewearOnly,
     );
     holder.add(group);
     clothSimsRef.current = clothSims;
@@ -509,7 +513,7 @@ export function ThreeGarmentViewer({
       disposeGroup(group);
       textures.forEach((t) => t.dispose());
     };
-  }, [garmentType, fabric, details, bodyEnvelope, viewMode, renderEngine, fullScreen]);
+  }, [garmentType, fabric, details, bodyEnvelope, bodyType, basewearOnly, viewMode, renderEngine, fullScreen]);
 
   // Render all placed 3D details + active draggable draft detail directly onto the garment!
   useEffect(() => {
@@ -684,13 +688,15 @@ export function ThreeGarmentViewer({
             <span className="border border-gray-200 bg-milk px-2.5 py-1 text-xs font-semibold text-ink">
               {t(`create_dir_${directionIndex}`)}
             </span>
-            <span className="inline-flex items-center gap-1.5 border border-gray-200 bg-milk px-2.5 py-1 text-xs text-gray-800">
-              <span
-                className="h-2.5 w-2.5 rounded-full border border-gray-300"
-                style={{ backgroundColor: fabric.hex }}
-              />
-              {fabric.name}
-            </span>
+            {!basewearOnly ? (
+              <span className="inline-flex items-center gap-1.5 border border-gray-200 bg-milk px-2.5 py-1 text-xs text-gray-800">
+                <span
+                  className="h-2.5 w-2.5 rounded-full border border-gray-300"
+                  style={{ backgroundColor: fabric.hex }}
+                />
+                {fabric.name}
+              </span>
+            ) : null}
             {details.pattern !== 'solid' ? (
               <span className="border border-brand-500/40 bg-brand-50 px-2 py-1 text-[11px] font-semibold text-brand-700">
                 {details.pattern === 'rhinestones'

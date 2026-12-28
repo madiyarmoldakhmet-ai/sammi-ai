@@ -1396,6 +1396,7 @@ export function buildShrinkwrappedGarment(
   details: CreateGarmentDetails,
   env: BodyEnvelope,
   bodyType: 'female' | 'male' | 'neutral' = 'female',
+  basewearOnly = false,
 ): {
   group: THREE.Group;
   textures: THREE.Texture[];
@@ -2029,6 +2030,96 @@ export function buildShrinkwrappedGarment(
       group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.0032, 8, false), accentMat));
     }
   };
+
+  // =========================================================================
+  // 0. INITIAL MANNEQUIN BASEWEAR ONLY (before user creates any garment in CREATE)
+  // Female: fitted black tank top WITH shoulder straps + fitted short black shorts
+  // Male: fitted short black shorts ONLY (bare torso)
+  // =========================================================================
+  if (basewearOnly) {
+    const baseBlackMat = new THREE.MeshStandardMaterial({
+      color: 0x151417,
+      roughness: 0.74,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+
+    // Fitted short black shorts: snug waist-to-crotch pelvis + short fitted upper-thigh legs
+    const shortsTopY = env.waistY - 0.012;
+    const shortsCrotchY = env.hipsY - 0.085;
+    const { mesh: shortsPelvis } = buildContouredTorsoMesh({
+      yBottom: shortsCrotchY,
+      yTopBack: shortsTopY,
+      neckDropFront: 0,
+      baseEase: 0.0035,
+      drapeFromChest: 0.01,
+      hemFlare: 0,
+      pleatAmp: 0,
+      foldAmp: 0.0002,
+      rings: 18,
+      segs: 48,
+    });
+    shortsPelvis.material = baseBlackMat;
+    group.add(shortsPelvis);
+
+    for (const leg of [env.leftLeg, env.rightLeg]) {
+      group.add(
+        buildShrinkwrappedLimbMesh(
+          leg,
+          0.0,
+          0.22,
+          0.0035,
+          0.0035,
+          0.0,
+          0.0002,
+          12,
+          28,
+          baseBlackMat,
+          null,
+          0,
+        ),
+      );
+    }
+
+    // Female / neutral mannequin: fitted full black tank top WITH shoulder straps
+    // Male mannequin: bare torso (short black shorts only!)
+    if (bodyType !== 'male') {
+      const { mesh: baseTank, sampleR: tankSampleR } = buildContouredTorsoMesh({
+        yBottom: env.waistY - 0.015,
+        yTopBack: env.shoulderY + 0.010,
+        neckDropFront: 0.072,
+        baseEase: 0.0038,
+        drapeFromChest: 0.01,
+        hemFlare: 0,
+        pleatAmp: 0,
+        foldAmp: 0.0002,
+        rings: 28,
+        segs: 48,
+      });
+      baseTank.material = baseBlackMat;
+      group.add(baseTank);
+
+      for (const side of [-1, 1] as const) {
+        const xStrap = side * 0.088;
+        const yFront = env.shoulderY - 0.048;
+        const yTop = env.shoulderY + 0.028;
+        const yBack = env.shoulderY - 0.042;
+        const zFront = Math.max(0.055, tankSampleR(yFront, side * 0.42) * Math.cos(0.42) + 0.005);
+        const zBack = -Math.max(0.052, tankSampleR(yBack, Math.PI - side * 0.42) * Math.cos(0.42) + 0.005);
+        const strapCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(xStrap, yFront, zFront),
+          new THREE.Vector3(xStrap * 0.96, yTop, zFront * 0.35),
+          new THREE.Vector3(xStrap * 0.96, yTop, zBack * 0.35),
+          new THREE.Vector3(xStrap, yBack, zBack),
+        ]);
+        const strapGeom = new THREE.TubeGeometry(strapCurve, 18, 0.013, 8, false);
+        strapGeom.scale(1.25, 1, 0.45);
+        group.add(new THREE.Mesh(strapGeom, baseBlackMat));
+      }
+    }
+
+    return { group, textures: allTextures, clothSims, physicsProfile };
+  }
 
   // =========================================================================
   // 1. BOTTOMS: TROUSERS, JEANS, SKIRT

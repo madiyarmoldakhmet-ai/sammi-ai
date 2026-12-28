@@ -232,6 +232,7 @@ export function CreateWizardPage() {
   useEffect(() => {
     if (!activeDesignToEdit) return;
     setGarmentType(activeDesignToEdit.garmentType);
+    setHasCreatedGarment(true);
     setProjectTitle(activeDesignToEdit.title);
     setFabricId(activeDesignToEdit.fabricId);
     setDetails(activeDesignToEdit.details);
@@ -239,10 +240,11 @@ export function CreateWizardPage() {
     if (activeDesignToEdit.referenceImageUrl) setReferenceImageUrl(activeDesignToEdit.referenceImageUrl);
     setActiveDesignToEdit(null);
   }, [activeDesignToEdit, setActiveDesignToEdit]);
-  const [garmentType, setGarmentType] = useState<CreateGarmentType>('coat');
+  const [hasCreatedGarment, setHasCreatedGarment] = useState(false);
+  const [garmentType, setGarmentType] = useState<CreateGarmentType>('tshirt');
   const [projectTitle, setProjectTitle] = useState('Мой дизайн SAMMI');
   const [fabricId, setFabricId] = useState<string>(fabrics[0]?.id ?? 'fab-violet-cotton');
-  const [details, setDetails] = useState<CreateGarmentDetails>(DEFAULT_GARMENT_DETAILS.coat);
+  const [details, setDetails] = useState<CreateGarmentDetails>(DEFAULT_GARMENT_DETAILS.tshirt);
   const [detailsLocked, setDetailsLocked] = useState(false);
   const [placedDetails, setPlacedDetails] = useState<PlacedGarmentDetail[]>([]);
   const [draftDetail, setDraftDetail] = useState<PlacedGarmentDetail | null>(null);
@@ -676,6 +678,7 @@ export function CreateWizardPage() {
 
   function handleSelectGarment(next: CreateGarmentType) {
     const nextDetails = { ...DEFAULT_GARMENT_DETAILS[next] };
+    setHasCreatedGarment(true);
     setGarmentType(next);
     setDetails(nextDetails);
     setDraftDetail(null);
@@ -695,6 +698,7 @@ export function CreateWizardPage() {
 
   function handleUpdateDetails(patch: Partial<CreateGarmentDetails>) {
     const nextDetails = { ...details, ...patch };
+    setHasCreatedGarment(true);
     setDetails(nextDetails);
     pushHistory(garmentType, nextDetails, placedDetails);
   }
@@ -844,6 +848,7 @@ export function CreateWizardPage() {
         } else {
           setDetails((prev) => ({ ...prev, ...patchWithLength }));
         }
+        setHasCreatedGarment(true);
         const effectiveColor = res.colorFamily ?? (nextGarment === 'jeans' && selectedFabric.materialType !== 'Деним' ? 'blue' : undefined);
         const effectiveMaterial = res.materialType ?? (nextGarment === 'jeans' && selectedFabric.materialType !== 'Деним' ? 'Деним' : undefined);
         if (effectiveColor) setSelectedColorFamily(effectiveColor);
@@ -870,6 +875,7 @@ export function CreateWizardPage() {
           } else {
             setDetails((prev) => ({ ...prev, ...parsed.detailsPatch }));
           }
+          setHasCreatedGarment(true);
           if (parsed.colorFamily) setSelectedColorFamily(parsed.colorFamily);
           const matchedFabric = pickMatchingFabric(fabrics, parsed.colorFamily, parsed.materialType);
           if (matchedFabric) setFabricId(matchedFabric.id);
@@ -917,6 +923,7 @@ export function CreateWizardPage() {
       } else {
         setDetails((prev) => ({ ...prev, ...parsed.detailsPatch }));
       }
+      setHasCreatedGarment(true);
       if (parsed.colorFamily) {
         setSelectedColorFamily(parsed.colorFamily);
       }
@@ -1170,6 +1177,7 @@ export function CreateWizardPage() {
               draftDetail={draftDetail}
               onMoveDraftDetail={handleMoveDraftDetail}
               fullScreen
+              basewearOnly={!hasCreatedGarment}
             />
 
             {/* Floating "Поставить" bar when dragging a detail onto the garment */}
@@ -1740,6 +1748,7 @@ export function CreateWizardPage() {
               userPrompt={messages.filter((m) => m.sender === 'user').slice(-1)[0]?.text}
               referenceImageUrl={referenceImageUrl}
               placedDetails={placedDetails}
+              basewearOnly={!hasCreatedGarment}
               onOpenDetails={() => {
                 setActivePanel('none');
                 setDetailsFullScreen(true);
@@ -1836,7 +1845,7 @@ export function CreateWizardPage() {
                       <button
                         key={fab.id}
                         type="button"
-                        onClick={() => setFabricId(fab.id)}
+                        onClick={() => { setFabricId(fab.id); setHasCreatedGarment(true); }}
                         className={`flex items-stretch border text-left transition-colors ${
                           active ? 'border-brand-500 bg-brand-50/40 ring-1 ring-brand-500' : 'border-gray-200 bg-milk hover:border-ink'
                         }`}
