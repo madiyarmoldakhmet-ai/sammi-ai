@@ -19,8 +19,11 @@ import {
 import {
   SAMMI_OWNER_EMAIL,
   type AtelierOrganization,
+  type AuditLogEntry,
+  type BrandStoreProfile,
   type BuyCategory,
   type BuyCategorySlug,
+  type CommissionRecord,
   type CustomDesignProject,
   type CustomMeasurements,
   type DeliveryAddress,
@@ -31,9 +34,13 @@ import {
   type PaymentMethod,
   type PaymentStatus,
   type PaymentTransaction,
+  type PlacementFeeRecord,
+  type PlatformAnalyticsSummary,
   type PlatformUserSummary,
   type ReadyProduct,
   type RegisteredCreateUser,
+  type StaffMemberRecord,
+  type StaffPermissions,
   type StandardSize,
   type TailoringRequestRecord,
 } from './types';
@@ -58,9 +65,15 @@ export interface PlatformStoreState {
   products: ReadyProduct[];
   fabrics: FabricItem[];
   ateliers: AtelierOrganization[];
+  brands: BrandStoreProfile[];
   orders: OrderRecord[];
   payments: PaymentTransaction[];
   users: PlatformUserSummary[];
+  commissions: CommissionRecord[];
+  placementFees: PlacementFeeRecord[];
+  staff: StaffMemberRecord[];
+  auditLogs: AuditLogEntry[];
+  analytics: PlatformAnalyticsSummary | null;
   cart: GuestCartItem[];
   favorites: string[];
   savedDesigns: CustomDesignProject[];
@@ -113,6 +126,32 @@ export interface PlatformStoreState {
     requestId: string;
     atelierIds: string[];
   }) => Promise<TailoringRequestRecord>;
+
+  // Brands, Staff, Commissions, Placement Fees, Privacy
+  deletePersonalFaceRemote: () => Promise<void>;
+  upsertBrandRemote: (brand: Partial<BrandStoreProfile> & { name: string }) => Promise<BrandStoreProfile>;
+  adminSetBrandStatusRemote: (args: {
+    brandId: string;
+    status: 'active' | 'paused' | 'blocked';
+    placementPlan?: 'free' | 'paid' | 'subscription';
+  }) => Promise<void>;
+  adminUpsertStaffRemote: (args: {
+    contact: string;
+    name: string;
+    roleTitle: string;
+    permissions: StaffPermissions;
+  }) => Promise<void>;
+  adminToggleStaffRemote: (staffId: string, status: 'active' | 'disabled') => Promise<void>;
+  adminDeleteStaffRemote: (staffId: string) => Promise<void>;
+  adminMarkCommissionPaidRemote: (commissionId: string) => Promise<void>;
+  adminAddPlacementFeeRemote: (args: {
+    partnerId: string;
+    partnerName: string;
+    plan: 'free' | 'paid' | 'subscription' | 'promo';
+    amountKzt: number;
+    status: 'pending' | 'paid';
+    periodLabel: string;
+  }) => Promise<void>;
 
   // Registration & first-entry sizing for CREATE (local fallback + cloud sync)
   registerCreateUser: (args: { contact: string; nickname: string }) => void;
@@ -301,9 +340,15 @@ export const usePlatformStore = create<PlatformStoreState>()(
       products: SEED_PRODUCTS,
       fabrics: SEED_FABRICS,
       ateliers: SEED_ATELIERS,
+      brands: [],
       orders: SEED_ORDERS,
       payments: SEED_PAYMENTS,
       users: SEED_USERS,
+      commissions: [],
+      placementFees: [],
+      staff: [],
+      auditLogs: [],
+      analytics: null,
       cart: [],
       favorites: [],
       savedDesigns: [],
@@ -340,11 +385,17 @@ export const usePlatformStore = create<PlatformStoreState>()(
             cloudHydrated: true,
             products: snap.products,
             ateliers: snap.ateliers,
+            brands: Array.isArray(snap.brands) ? snap.brands : s.brands,
             fabrics: mergedFabrics,
             orders: mergedOrders,
             payments: mergedPayments,
             users: nextUsers,
             tailoringRequests: Array.isArray(snap.tailoringRequests) ? snap.tailoringRequests : s.tailoringRequests,
+            commissions: Array.isArray(snap.commissions) ? snap.commissions : s.commissions,
+            placementFees: Array.isArray(snap.placementFees) ? snap.placementFees : s.placementFees,
+            staff: Array.isArray(snap.staff) ? snap.staff : s.staff,
+            auditLogs: Array.isArray(snap.auditLogs) ? snap.auditLogs : s.auditLogs,
+            analytics: snap.analytics !== undefined ? snap.analytics : s.analytics,
             activeAtelierId:
               s.activeAtelierId && snap.ateliers.some((a) => a.id === s.activeAtelierId)
                 ? s.activeAtelierId
@@ -454,6 +505,47 @@ export const usePlatformStore = create<PlatformStoreState>()(
         });
         await get().syncFromCloud();
         return res.request;
+      },
+
+      deletePersonalFaceRemote: async () => {
+        await callPlatformAction('delete_personal_face', {});
+        set((s) => ({ buyerProfile: { ...s.buyerProfile, facePhotoUrl: undefined } }));
+      },
+
+      upsertBrandRemote: async (brand) => {
+        const res = await callPlatformAction<{ brand: BrandStoreProfile }>('upsert_brand', { brand });
+        await get().syncFromCloud();
+        return res.brand;
+      },
+
+      adminSetBrandStatusRemote: async (args) => {
+        await callPlatformAction('admin_set_brand_status', { ...args });
+        await get().syncFromCloud();
+      },
+
+      adminUpsertStaffRemote: async (args) => {
+        await callPlatformAction('admin_upsert_staff', { ...args });
+        await get().syncFromCloud();
+      },
+
+      adminToggleStaffRemote: async (staffId, status) => {
+        await callPlatformAction('admin_toggle_staff', { staffId, status });
+        await get().syncFromCloud();
+      },
+
+      adminDeleteStaffRemote: async (staffId) => {
+        await callPlatformAction('admin_delete_staff', { staffId });
+        await get().syncFromCloud();
+      },
+
+      adminMarkCommissionPaidRemote: async (commissionId) => {
+        await callPlatformAction('admin_mark_commission_paid', { commissionId });
+        await get().syncFromCloud();
+      },
+
+      adminAddPlacementFeeRemote: async (args) => {
+        await callPlatformAction('admin_add_placement_fee', { ...args });
+        await get().syncFromCloud();
       },
 
       registerCreateUser: ({ contact, nickname }) => {

@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from 'react';
+import { OwnerFinancePanel } from '@/features/admin/OwnerFinancePanel';
+import { OwnerStaffAndAuditPanel } from '@/features/admin/OwnerStaffAndAuditPanel';
 import { orderStatusLabel, paymentMethodLabel, paymentStatusLabel } from '@/features/orders/OrderTimeline';
 import { formatMeasurementsList } from '@/features/platform/measurementsHelper';
 import { COLOR_FAMILIES } from '@/features/platform/platformData';
@@ -19,7 +21,7 @@ import {
 } from '@/features/platform/types';
 import { Notice, StatusBadge } from '@/shared/ui/ui';
 
-type AdminTab = 'stats' | 'ateliers' | 'catalog' | 'fabrics' | 'orders' | 'payments' | 'users';
+type AdminTab = 'stats' | 'finance' | 'brands' | 'ateliers' | 'catalog' | 'fabrics' | 'orders' | 'payments' | 'users' | 'staff';
 
 function buildPartnerInviteText(contact: string, role: 'seller' | 'atelier'): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://sammi-fashion-tech.web.app';
@@ -44,6 +46,9 @@ export function SammiAdminPage() {
   const products = usePlatformStore((s) => s.products);
   const fabrics = usePlatformStore((s) => s.fabrics);
   const ateliers = usePlatformStore((s) => s.ateliers);
+  const brands = usePlatformStore((s) => s.brands);
+  const analytics = usePlatformStore((s) => s.analytics);
+  const staff = usePlatformStore((s) => s.staff);
   const orders = usePlatformStore((s) => s.orders);
   const payments = usePlatformStore((s) => s.payments);
   const users = usePlatformStore((s) => s.users);
@@ -52,6 +57,7 @@ export function SammiAdminPage() {
   const syncFromCloud = usePlatformStore((s) => s.syncFromCloud);
   const authLoginRemote = usePlatformStore((s) => s.authLoginRemote);
   const signOutCreateUser = usePlatformStore((s) => s.signOutCreateUser);
+  const adminSetBrandStatusRemote = usePlatformStore((s) => s.adminSetBrandStatusRemote);
 
   const adminVerifyAtelier = usePlatformStore((s) => s.adminVerifyAtelier);
   const adminDeleteProduct = usePlatformStore((s) => s.adminDeleteProduct);
@@ -297,13 +303,16 @@ export function SammiAdminPage() {
 
       <nav aria-label="Разделы администрирования" className="mt-6 flex flex-wrap gap-2 border-b border-gray-200 pb-4">
         {[
-          { id: 'users', label: `Права и партнёры (${users.length})` },
+          { id: 'users', label: `Партнёры и роли (${users.length})` },
+          { id: 'brands', label: `Магазины (${brands.length})` },
           { id: 'ateliers', label: `Ателье (${ateliers.length}${pendingAteliers ? ` · ${pendingAteliers} новых` : ''})` },
           { id: 'catalog', label: `Товары BUY (${products.length})` },
           { id: 'orders', label: `Заказы (${orders.length})` },
-          { id: 'payments', label: `Платежи Kaspi (${payments.length})` },
-          { id: 'fabrics', label: `База тканей (${fabrics.length})` },
-          { id: 'stats', label: 'Статистика' },
+          { id: 'payments', label: `Платежи (${payments.length})` },
+          { id: 'finance', label: 'Финансы и комиссии (10%)' },
+          { id: 'stats', label: 'Общая статистика' },
+          { id: 'staff', label: `Сотрудники и журнал (${staff.length})` },
+          { id: 'fabrics', label: `Ткани (${fabrics.length})` },
         ].map((t) => (
           <button
             key={t.id}
@@ -320,14 +329,14 @@ export function SammiAdminPage() {
 
       {notice ? <div className="mt-5"><Notice kind="success">{notice}</Notice></div> : null}
 
-      {/* STATS */}
+      {/* GENERAL STATS (Separated from Financial Analytics) */}
       {tab === 'stats' ? (
         <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { label: 'Оборот заказов', value: formatKzt(totalGmv), sub: `Подтверждено: ${formatKzt(paidRevenue)}` },
-            { label: 'Заказы', value: String(orders.length), sub: `CREATE: ${orders.filter((o) => o.orderType === 'custom_design').length} · BUY: ${orders.filter((o) => o.orderType === 'ready_made').length}` },
-            { label: 'Ателье и производители', value: String(ateliers.length), sub: `На проверке: ${pendingAteliers}` },
-            { label: 'Товары / Ткани', value: `${products.length} / ${fabrics.length}`, sub: 'В каталоге BUY / В библиотеке' },
+            { label: 'Посетители / Онлайн', value: `${analytics?.totalVisitors ?? 0} / ${analytics?.onlineUsers ?? 0}`, sub: 'Реальные сессии (онлайн за 5 мин)' },
+            { label: 'Зарегистрировано пользователей', value: String(analytics?.registeredUsers ?? users.length), sub: `Активных брендов: ${brands.filter((b) => b.status === 'active').length}` },
+            { label: 'Сохранённые товары / Дизайны', value: `${analytics?.savedProductsCount ?? 0} / ${analytics?.savedDesignsCount ?? 0}`, sub: 'Отдельный учёт BUY и CREATE' },
+            { label: 'Заказы (всего / оплачено / завершено)', value: `${analytics?.totalOrders ?? orders.length} / ${analytics?.paidOrders ?? 0} / ${analytics?.completedOrders ?? 0}`, sub: `Оборот: ${formatKzt(totalGmv)} · Оплачено: ${formatKzt(paidRevenue)}` },
           ].map((kpi) => (
             <div key={kpi.label} className="border border-gray-200 bg-paper p-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">{kpi.label}</p>
@@ -335,6 +344,48 @@ export function SammiAdminPage() {
               <p className="mt-1 text-xs text-brand-600">{kpi.sub}</p>
             </div>
           ))}
+        </section>
+      ) : null}
+
+      {/* SEPARATE FINANCIAL ANALYTICS & 10% SAMMI COMMISSIONS */}
+      {tab === 'finance' ? <OwnerFinancePanel /> : null}
+
+      {/* STAFF / CO-AUTHORS & AUDIT LOG */}
+      {tab === 'staff' ? <OwnerStaffAndAuditPanel /> : null}
+
+      {/* BRANDS / STORES MANAGEMENT */}
+      {tab === 'brands' ? (
+        <section className="mt-6 space-y-4">
+          {brands.length === 0 ? (
+            <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
+              Подключённых магазинов и брендов пока нет. Выдайте права «Продавец BUY» во вкладке «Партнёры и роли» —
+              после этого партнёр заполнит страницу своего бренда в /brand-studio.
+            </div>
+          ) : (
+            brands.map((b) => (
+              <article key={b.id} className="flex flex-wrap items-start justify-between gap-4 border border-gray-200 bg-paper p-5">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-brand-500">[{b.partnerCode}]</span>
+                    <h2 className="text-base font-bold">{b.name}</h2>
+                    <span className="border border-gray-200 bg-milk px-2 py-0.5 text-[11px]">{b.status}</span>
+                  </div>
+                  <p className="text-xs text-gray-600">{b.city} · {b.ownerContact} · Тариф: {b.placementPlan}</p>
+                </div>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  {b.status !== 'active' ? (
+                    <button type="button" onClick={() => void adminSetBrandStatusRemote({ brandId: b.id, status: 'active' })} className="bg-brand-500 px-3 py-1.5 font-semibold text-paper">Активировать</button>
+                  ) : null}
+                  {b.status !== 'paused' ? (
+                    <button type="button" onClick={() => void adminSetBrandStatusRemote({ brandId: b.id, status: 'paused' })} className="border border-gray-300 px-3 py-1.5">Приостановить</button>
+                  ) : null}
+                  {b.status !== 'blocked' ? (
+                    <button type="button" onClick={() => void adminSetBrandStatusRemote({ brandId: b.id, status: 'blocked' })} className="border border-danger px-3 py-1.5 text-danger">Заблокировать</button>
+                  ) : null}
+                </div>
+              </article>
+            ))
+          )}
         </section>
       ) : null}
 

@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { getEffectiveUserRole, usePlatformStore } from '@/features/platform/platformStore';
+import { canPublishToBuy, getEffectiveUserRole, usePlatformStore } from '@/features/platform/platformStore';
 import { SAMMI_OWNER_EMAIL } from '@/features/platform/types';
+import { useI18nStore, useT, type SammiLang } from '@/shared/i18n/i18n';
 
 const MENU_ITEMS = [
   { to: '/', label: 'Главная страница', end: true },
@@ -17,6 +18,10 @@ export function Layout() {
   const users = usePlatformStore((s) => s.users);
   const currentRole = getEffectiveUserRole(registeredUser, users);
   const isOwner = currentRole === 'admin';
+  const isBrandPartner = canPublishToBuy(currentRole);
+  const lang = useI18nStore((s) => s.lang);
+  const setLang = useI18nStore((s) => s.setLang);
+  const t = useT();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
   const location = useLocation();
@@ -47,8 +52,22 @@ export function Layout() {
             </span>
           </Link>
 
-          {/* Right corner: clean three-line menu button (☰) on all screen sizes */}
-          <div className="flex items-center gap-3">
+          {/* Right corner: RU/KZ/EN switcher + clean three-line menu button (☰) */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center border border-gray-200 bg-paper text-[11px] font-semibold">
+              {(['ru', 'kz', 'en'] as SammiLang[]).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLang(code)}
+                  className={`px-2 py-1.5 uppercase transition-colors ${
+                    lang === code ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'
+                  }`}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
             {registeredUser ? (
               <Link
                 to="/account"
@@ -102,22 +121,46 @@ export function Layout() {
           >
             <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
               <ul className="divide-y divide-gray-100 text-base">
-                {MENU_ITEMS.map((item) => (
-                  <li key={item.to}>
+                {MENU_ITEMS.map((item) => {
+                  const keyMap: Record<string, string> = {
+                    '/': 'menu_home',
+                    '/create': 'menu_create',
+                    '/buy': 'menu_buy',
+                    '/account': 'menu_account',
+                    '/support': 'menu_support',
+                  };
+                  return (
+                    <li key={item.to}>
+                      <NavLink
+                        to={item.to}
+                        end={item.end}
+                        className={({ isActive }) =>
+                          `flex items-center justify-between py-3 font-medium transition-colors ${
+                            isActive ? 'text-brand-500 font-semibold' : 'text-ink hover:text-brand-500'
+                          }`
+                        }
+                      >
+                        <span>{t(keyMap[item.to] ?? item.label)}</span>
+                        <span className="text-xs text-gray-400">→</span>
+                      </NavLink>
+                    </li>
+                  );
+                })}
+                {isBrandPartner ? (
+                  <li>
                     <NavLink
-                      to={item.to}
-                      end={item.end}
+                      to="/brand-studio"
                       className={({ isActive }) =>
-                        `flex items-center justify-between py-3 font-medium transition-colors ${
+                        `flex items-center justify-between py-3 font-medium ${
                           isActive ? 'text-brand-500 font-semibold' : 'text-ink hover:text-brand-500'
                         }`
                       }
                     >
-                      <span>{item.label}</span>
+                      <span>{t('menu_brand')}</span>
                       <span className="text-xs text-gray-400">→</span>
                     </NavLink>
                   </li>
-                ))}
+                ) : null}
                 {isOwner ? (
                   <li>
                     <NavLink
@@ -128,7 +171,7 @@ export function Layout() {
                         }`
                       }
                     >
-                      <span>Управление SAMMI (Админ)</span>
+                      <span>{t('menu_admin')}</span>
                       <span className="text-xs">→</span>
                     </NavLink>
                   </li>
@@ -166,11 +209,10 @@ export function Layout() {
           </div>
 
           <div className="space-y-3 text-sm">
-            <h2 className="font-semibold uppercase tracking-[0.12em] text-ink">Поддержка и сотрудничество</h2>
+            <h2 className="font-semibold uppercase tracking-[0.12em] text-ink">{t('partner_cta_title')}</h2>
             <ul className="space-y-2 text-gray-600">
-              <li>Алматы, Казахстан · Доставка и самовывоз</li>
+              <li className="text-xs leading-relaxed">{t('partner_cta_desc')}</li>
               <li>
-                <span className="block text-xs text-gray-500">По вопросам сотрудничества и поддержки:</span>
                 <a
                   href={`mailto:${SAMMI_OWNER_EMAIL}`}
                   className="font-semibold text-brand-500 underline underline-offset-4 hover:text-brand-600"
@@ -178,6 +220,7 @@ export function Layout() {
                   {SAMMI_OWNER_EMAIL}
                 </a>
               </li>
+              <li className="text-xs text-gray-500">Алматы, Казахстан · Магазины, бренды и ателье</li>
             </ul>
           </div>
         </div>

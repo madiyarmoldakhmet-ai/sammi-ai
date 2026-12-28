@@ -30,7 +30,10 @@ export function PersonalModelPanel({
 }) {
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
   const updateBuyerProfile = usePlatformStore((s) => s.updateBuyerProfile);
+  const deletePersonalFaceRemote = usePlatformStore((s) => s.deletePersonalFaceRemote);
 
+  const [faceConsent, setFaceConsent] = useState<boolean>(Boolean(buyerProfile.facePhotoUrl));
+  const [deletingFace, setDeletingFace] = useState(false);
   const [uploadingFace, setUploadingFace] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
@@ -44,6 +47,11 @@ export function PersonalModelPanel({
   async function handleFaceUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) return;
+    if (!faceConsent) {
+      setError('Подтвердите согласие на обработку фотографии лица перед загрузкой.');
+      e.target.value = '';
+      return;
+    }
     setUploadingFace(true);
     setError(null);
     try {
@@ -131,6 +139,20 @@ export function PersonalModelPanel({
         </div>
       </div>
 
+      {/* Explicit consent for face photo processing + delete option */}
+      <label className="flex cursor-pointer items-start gap-2 border border-gray-200 bg-milk p-3 text-[11px] text-gray-700">
+        <input
+          type="checkbox"
+          checked={faceConsent}
+          onChange={(e) => setFaceConsent(e.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-brand-500"
+        />
+        <span>
+          Даю согласие на безопасную обработку моей фотографии лица для генерации персональной модели SAMMI. Я могу
+          удалить фото в любой момент.
+        </span>
+      </label>
+
       {/* Face photo uploader */}
       <div className="flex items-center gap-3 border border-gray-200 bg-paper p-3">
         {faceUrl ? (
@@ -141,16 +163,40 @@ export function PersonalModelPanel({
           </div>
         )}
         <div className="flex-1 space-y-1.5">
-          <label className="inline-block cursor-pointer bg-ink px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-paper hover:bg-brand-500">
-            {uploadingFace ? 'Загрузка…' : faceUrl ? 'Заменить фото лица' : 'Загрузить фото лица'}
-            <input
-              type="file"
-              accept="image/*"
-              disabled={uploadingFace}
-              onChange={(e) => void handleFaceUpload(e)}
-              className="sr-only"
-            />
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              className={`inline-block cursor-pointer bg-ink px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-paper hover:bg-brand-500 ${
+                !faceConsent ? 'opacity-50' : ''
+              }`}
+            >
+              {uploadingFace ? 'Загрузка…' : faceUrl ? 'Заменить фото лица' : 'Загрузить фото лица'}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={uploadingFace || !faceConsent}
+                onChange={(e) => void handleFaceUpload(e)}
+                className="sr-only"
+              />
+            </label>
+            {faceUrl ? (
+              <button
+                type="button"
+                disabled={deletingFace}
+                onClick={async () => {
+                  setDeletingFace(true);
+                  try {
+                    await deletePersonalFaceRemote();
+                    setGeneratedUrl(null);
+                  } finally {
+                    setDeletingFace(false);
+                  }
+                }}
+                className="border border-danger px-2.5 py-2 text-[11px] font-medium text-danger hover:bg-red-50 disabled:opacity-50"
+              >
+                {deletingFace ? 'Удаление…' : 'Удалить фото'}
+              </button>
+            ) : null}
+          </div>
           <p className="text-[11px] text-gray-500">
             При изменении параметров тела в Личном кабинете модель обновится при следующей генерации.
           </p>

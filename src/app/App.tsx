@@ -14,9 +14,12 @@ import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage';
 import { SignUpPage } from '@/features/auth/SignUpPage';
 import { ApplyPage } from '@/features/business/ApplyPage';
 import { BusinessPage } from '@/features/business/BusinessPage';
+import { BrandCatalogPage } from '@/features/buy/BrandCatalogPage';
+import { BrandStudioPage } from '@/features/buy/BrandStudioPage';
 import { SammiBuyCatalogPage } from '@/features/buy/SammiBuyCatalogPage';
 import { SammiCartCheckoutPage } from '@/features/buy/SammiCartCheckoutPage';
 import { SammiProductPage } from '@/features/buy/SammiProductPage';
+import { ProtectedOrderPage } from '@/features/orders/ProtectedOrderPage';
 import { CreateWizardPage } from '@/features/create/CreateWizardPage';
 import { DesignsPage } from '@/features/editor/DesignsPage';
 import { EditorPage } from '@/features/editor/EditorPage';
@@ -49,8 +52,11 @@ export function App() {
                 <Route path="/" element={<HomePage />} />
                 <Route path="/create" element={<CreateWizardPage />} />
                 <Route path="/buy" element={<SammiBuyCatalogPage />} />
+                <Route path="/buy/brand/:brandId" element={<BrandCatalogPage />} />
                 <Route path="/buy/product/:productId" element={<SammiProductPage />} />
                 <Route path="/buy/shops/:slug" element={<ShopPage />} />
+                <Route path="/brand-studio" element={<BrandStudioPage />} />
+                <Route path="/order/:qrToken" element={<ProtectedOrderPage />} />
                 <Route path="/cart" element={<SammiCartCheckoutPage />} />
                 <Route path="/library" element={<LibraryPage />} />
                 <Route path="/atelier" element={<AtelierPortalPage />} />

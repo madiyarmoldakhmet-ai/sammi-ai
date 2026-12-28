@@ -1,13 +1,19 @@
 import type {
   AtelierOrganization,
+  AuditLogEntry,
+  BrandStoreProfile,
+  CommissionRecord,
   CustomDesignProject,
   CustomMeasurements,
   DeliveryAddress,
   FabricItem,
   OrderRecord,
   PaymentTransaction,
+  PlacementFeeRecord,
+  PlatformAnalyticsSummary,
   PlatformUserSummary,
   ReadyProduct,
+  StaffMemberRecord,
   StandardSize,
   TailoringRequestRecord,
 } from './types';
@@ -62,12 +68,18 @@ export interface PlatformCloudSnapshot {
   me: RemoteMePayload | null;
   products: ReadyProduct[];
   ateliers: AtelierOrganization[];
+  brands?: BrandStoreProfile[];
   customFabrics: FabricItem[];
   orders: OrderRecord[];
   payments: PaymentTransaction[];
   users: PlatformUserSummary[];
   savedDesigns: CustomDesignProject[];
   tailoringRequests?: TailoringRequestRecord[];
+  commissions?: CommissionRecord[];
+  placementFees?: PlacementFeeRecord[];
+  staff?: StaffMemberRecord[];
+  auditLogs?: AuditLogEntry[];
+  analytics?: PlatformAnalyticsSummary | null;
 }
 
 function authHeaders(): Record<string, string> {
@@ -105,4 +117,31 @@ export async function callPlatformAction<T = Record<string, unknown>>(
     throw new Error(json?.error?.message || json?.message || `Ошибка сервера (HTTP ${res.status})`);
   }
   return json;
+}
+
+export interface ProtectedQrOrderView {
+  orderNumber: string;
+  publicOrderCode: string;
+  orderType: 'ready_made' | 'custom_design';
+  partnerName: string;
+  totalKzt: number;
+  paymentStatus: string;
+  fulfillmentStatus: string;
+  isPaid: boolean;
+  isCompleted: boolean;
+  createdAt: string;
+}
+
+export async function fetchProtectedOrderByQrToken(qrToken: string): Promise<ProtectedQrOrderView | null> {
+  try {
+    const res = await fetch(`${API_BASE}/platform?qrToken=${encodeURIComponent(qrToken)}`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { order?: ProtectedQrOrderView };
+    return json.order ?? null;
+  } catch {
+    return null;
+  }
 }

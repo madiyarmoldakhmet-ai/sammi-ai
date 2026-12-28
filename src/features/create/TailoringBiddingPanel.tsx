@@ -56,10 +56,26 @@ export function TailoringBiddingPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const cityAteliers = useMemo(
-    () => approvedAteliers.filter((a) => a.city.trim().toLowerCase() === selectedCity.trim().toLowerCase()),
-    [approvedAteliers, selectedCity],
-  );
+  const cityAteliers = useMemo(() => {
+    const inCity = approvedAteliers.filter(
+      (a) => a.city.trim().toLowerCase() === selectedCity.trim().toLowerCase(),
+    );
+    const needsLace = Boolean(project.details.laceZones && project.details.laceZones.length > 0);
+    // Filter & rank ateliers by real material catalog availability (fabric color + lace) and garment specialization
+    return inCity
+      .map((at) => {
+        const mats = (at.materials ?? []).filter((m) => m.inStock);
+        const hasCatalog = mats.length > 0;
+        const hasMatchingFabric = !hasCatalog || mats.some((m) => m.category === 'fabric' && (!m.colorFamily || m.colorFamily === fabric.colorFamily));
+        const hasMatchingLace = !needsLace || !hasCatalog || mats.some((m) => m.category === 'lace');
+        const hasGarmentSpec = at.specializations.includes(project.garmentType);
+        const fullMatch = hasMatchingFabric && hasMatchingLace && hasGarmentSpec;
+        return { at, hasCatalog, hasMatchingFabric, hasMatchingLace, fullMatch };
+      })
+      .filter((x) => !x.hasCatalog || (x.hasMatchingFabric && x.hasMatchingLace))
+      .sort((a, b) => Number(b.fullMatch) - Number(a.fullMatch))
+      .map((x) => x.at);
+  }, [approvedAteliers, selectedCity, project.garmentType, project.details.laceZones, fabric.colorFamily]);
 
   const activeRequest = activeRequestId
     ? tailoringRequests.find((r) => r.id === activeRequestId) ?? null

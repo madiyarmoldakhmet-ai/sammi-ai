@@ -1,10 +1,12 @@
 import { Link } from 'react-router-dom';
 import { usePlatformStore } from '@/features/platform/platformStore';
 import { averageRating, formatKzt } from '@/features/platform/types';
+import { useT } from '@/shared/i18n/i18n';
 
 export function HomePage() {
   const categories = usePlatformStore((s) => s.categories);
   const products = usePlatformStore((s) => s.products);
+  const t = useT();
   const liveProducts = products.slice(0, 4);
 
   return (
@@ -15,17 +17,15 @@ export function HomePage() {
           <div className="animate-fade-up space-y-7 lg:col-span-6">
             <p className="inline-flex items-center gap-2 border border-brand-500/30 bg-brand-50 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-brand-500">
               <span className="h-1.5 w-1.5 rounded-full bg-brand-500" />
-              Добро пожаловать в SAMMI
+              {t('welcome')}
             </p>
 
             <h1 className="font-display text-5xl font-bold leading-[0.98] tracking-tight text-ink sm:text-6xl lg:text-7xl">
-              Ты придумываешь —{' '}
-              <span className="italic text-brand-500">SAMMI</span> воплощает.
+              {t('slogan')}
             </h1>
 
             <p className="max-w-xl text-base leading-relaxed text-gray-600 sm:text-lg">
-              Два простых направления в одном месте: создайте собственную одежду с AI по вашим точным параметрам и
-              закажите пошив — или купите готовые изделия без регистрации.
+              {t('hero_desc')}
             </p>
 
             {/* Two Primary Directions: CREATE & BUY */}
@@ -36,15 +36,15 @@ export function HomePage() {
               >
                 <div>
                   <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-paper/80">
-                    Направление 01
+                    {t('concept')}
                   </span>
-                  <h2 className="mt-2 font-display text-3xl font-bold tracking-wide">CREATE</h2>
+                  <h2 className="mt-2 font-display text-3xl font-bold tracking-wide">{t('create_title')}</h2>
                   <p className="mt-2 text-xs leading-relaxed text-paper/90">
-                    Создать собственную одежду с AI, примерить на 3D-манекене и заказать пошив в ателье.
+                    {t('create_desc')}
                   </p>
                 </div>
                 <span className="mt-5 inline-flex items-center text-xs font-semibold uppercase tracking-[0.16em]">
-                  Начать создание →
+                  {t('create_cta')}
                 </span>
               </Link>
 
@@ -54,15 +54,15 @@ export function HomePage() {
               >
                 <div>
                   <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-600 group-hover:text-paper/70">
-                    Направление 02
+                    READY-MADE
                   </span>
-                  <h2 className="mt-2 font-display text-3xl font-bold tracking-wide">BUY</h2>
+                  <h2 className="mt-2 font-display text-3xl font-bold tracking-wide">{t('buy_title')}</h2>
                   <p className="mt-2 text-xs leading-relaxed text-gray-600 group-hover:text-paper/85">
-                    Купить готовую одежду от реальных брендов и мастеров. Без обязательной регистрации.
+                    {t('buy_desc')}
                   </p>
                 </div>
                 <span className="mt-5 inline-flex items-center text-xs font-semibold uppercase tracking-[0.16em]">
-                  Открыть каталог →
+                  {t('buy_cta')}
                 </span>
               </Link>
             </div>

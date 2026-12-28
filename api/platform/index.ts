@@ -1,8 +1,15 @@
+import crypto from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { z } from 'zod';
 import { readJson } from '../_lib/body.js';
 import { ApiError } from '../_lib/errors.js';
 import { route } from '../_lib/handler.js';
+import {
+  SAMMI_COMMISSION_RATE,
+  calculateSammiCommission,
+  formatPublicOrderCode,
+  indexToPartnerCode,
+} from '../_lib/partnerCodes.js';
 import {
   SAMMI_OWNER_EMAIL,
   ensureSchema,
@@ -131,6 +138,58 @@ function requirePartner(user: DbUserRow | null): DbUserRow {
   return u;
 }
 
+async function logAudit(actorContact: string, action: string, summary: string, targetId?: string): Promise<void> {
+  try {
+    const sql = getSql();
+    await sql`
+      INSERT INTO sammi_audit_logs (id, actor_contact, action, target_id, summary)
+      VALUES (${generateId('aud')}, ${actorContact}, ${action}, ${targetId ?? null}, ${summary})
+    `;
+  } catch {
+    // Non-blocking audit write
+  }
+}
+
+async function syncOrderCommission(orderId: string, orderData: Record<string, unknown>, paymentStatus: string): Promise<void> {
+  const sql = getSql();
+  const now = new Date().toISOString();
+  if (paymentStatus === 'paid') {
+    const totalKzt = Number(orderData.totalKzt) || 0;
+    const { commissionKzt, partnerNetKzt } = calculateSammiCommission(totalKzt);
+    const partnerId = String(orderData.atelierId || 'partner');
+    const partnerName = String(orderData.atelierName || 'Партнёр SAMMI');
+    const rec = {
+      id: generateId('com'),
+      orderId,
+      orderNumber: String(orderData.orderNumber || ''),
+      publicOrderCode: typeof orderData.publicOrderCode === 'string' ? orderData.publicOrderCode : undefined,
+      partnerId,
+      partnerName,
+      orderTotalKzt: totalKzt,
+      commissionRate: SAMMI_COMMISSION_RATE,
+      commissionKzt,
+      partnerNetKzt,
+      status: 'accrued',
+      createdAt: now,
+      updatedAt: now,
+    };
+    // UNIQUE (order_id) guarantees zero duplicate commission accrual!
+    await sql`
+      INSERT INTO sammi_commissions (id, order_id, partner_id, data, status)
+      VALUES (${rec.id}, ${orderId}, ${partnerId}, ${JSON.stringify(rec)}::jsonb, 'accrued')
+      ON CONFLICT (order_id) DO NOTHING
+    `;
+  } else if (paymentStatus === 'refunded') {
+    await sql`
+      UPDATE sammi_commissions
+      SET status = 'reversed',
+          data = jsonb_set(jsonb_set(data, '{status}', '"reversed"'::jsonb), '{updatedAt}', ${JSON.stringify(now)}::jsonb),
+          updated_at = NOW()
+      WHERE order_id = ${orderId}
+    `;
+  }
+}
+
 async function buildSnapshot(user: DbUserRow | null, guestOrderNumber?: string) {
   const sql = getSql();
   const isAdmin = user?.role === 'admin';
@@ -237,17 +296,133 @@ async function buildSnapshot(user: DbUserRow | null, guestOrderNumber?: string) 
     }
   }
 
+  // Brands (public active brands for everyone; OWNER sees all including paused/blocked)
+  const brandRows = isAdmin
+    ? ((await sql`SELECT data FROM sammi_brands ORDER BY created_at DESC LIMIT 200`) as Array<{
+        data: Record<string, unknown>;
+      }>)
+    : user
+      ? ((await sql`
+          SELECT data FROM sammi_brands
+          WHERE status = 'active' OR owner_contact_norm = ${user.contact_norm}
+          ORDER BY created_at DESC LIMIT 200
+        `) as Array<{ data: Record<string, unknown> }>)
+      : ((await sql`
+          SELECT data FROM sammi_brands
+          WHERE status = 'active'
+          ORDER BY created_at DESC LIMIT 200
+        `) as Array<{ data: Record<string, unknown> }>);
+
+  const ownedBrandIds: string[] = [];
+  if (user && !isAdmin) {
+    const ownedB = (await sql`
+      SELECT id FROM sammi_brands WHERE owner_contact_norm = ${user.contact_norm}
+    `) as Array<{ id: string }>;
+    for (const r of ownedB) ownedBrandIds.push(r.id);
+  }
+  const ownedPartnerIds = Array.from(new Set([...ownedAtelierIds, ...ownedBrandIds, ...(user ? [user.contact_norm] : [])]));
+
+  let commissionRows: Array<{ data: Record<string, unknown> }> = [];
+  if (isAdmin) {
+    commissionRows = (await sql`
+      SELECT data FROM sammi_commissions ORDER BY created_at DESC LIMIT 300
+    `) as Array<{ data: Record<string, unknown> }>;
+  } else if (user && ownedPartnerIds.length > 0) {
+    commissionRows = (await sql`
+      SELECT data FROM sammi_commissions WHERE partner_id = ANY(${ownedPartnerIds}) ORDER BY created_at DESC LIMIT 200
+    `) as Array<{ data: Record<string, unknown> }>;
+  }
+
+  const placementFeeRows = isAdmin
+    ? ((await sql`SELECT data FROM sammi_placement_fees ORDER BY created_at DESC LIMIT 200`) as Array<{
+        data: Record<string, unknown>;
+      }>)
+    : [];
+
+  const staffRows = isAdmin
+    ? ((await sql`SELECT * FROM sammi_staff ORDER BY created_at DESC LIMIT 100`) as Array<{
+        id: string;
+        contact_norm: string;
+        name: string;
+        role_title: string;
+        permissions: Record<string, unknown>;
+        status: string;
+        created_at: string;
+      }>)
+    : [];
+
+  const auditRows = isAdmin
+    ? ((await sql`
+        SELECT id, actor_contact, action, target_id, summary, created_at
+        FROM sammi_audit_logs ORDER BY created_at DESC LIMIT 100
+      `) as Array<{
+        id: string;
+        actor_contact: string;
+        action: string;
+        target_id: string | null;
+        summary: string;
+        created_at: string;
+      }>)
+    : [];
+
+  let analytics: Record<string, number> | null = null;
+  if (isAdmin) {
+    const statsRows = (await sql`
+      SELECT
+        (SELECT count(*)::int FROM sammi_analytics_events) AS total_visitors,
+        (SELECT count(*)::int FROM sammi_analytics_events WHERE last_seen_at > NOW() - INTERVAL '5 minutes') AS online_users,
+        (SELECT count(*)::int FROM sammi_users) AS registered_users,
+        (SELECT COALESCE(SUM(jsonb_array_length(favorites)), 0)::int FROM sammi_users) AS saved_products_count,
+        (SELECT count(*)::int FROM sammi_designs) AS saved_designs_count,
+        (SELECT count(*)::int FROM sammi_orders) AS total_orders,
+        (SELECT count(*)::int FROM sammi_orders WHERE data->>'paymentStatus' = 'paid') AS paid_orders,
+        (SELECT count(*)::int FROM sammi_orders WHERE data->>'fulfillmentStatus' = 'delivered') AS completed_orders
+    `) as Array<Record<string, number>>;
+    const st = statsRows[0] ?? {};
+    analytics = {
+      totalVisitors: Number(st.total_visitors) || 0,
+      onlineUsers: Number(st.online_users) || 0,
+      registeredUsers: Number(st.registered_users) || 0,
+      savedProductsCount: Number(st.saved_products_count) || 0,
+      savedDesignsCount: Number(st.saved_designs_count) || 0,
+      totalOrders: Number(st.total_orders) || 0,
+      paidOrders: Number(st.paid_orders) || 0,
+      completedOrders: Number(st.completed_orders) || 0,
+    };
+  }
+
   return {
     dbConnected: true,
     me: user ? toMePayload(user) : null,
     products: productRows.map((r) => r.data),
     ateliers: atelierRows.map((r) => r.data),
+    brands: brandRows.map((r) => r.data),
     customFabrics: fabricRows.map((r) => r.data),
     orders: orderRows.map((r) => r.data),
     payments: paymentRows.map((r) => r.data),
     users: isAdmin ? userRows.map(toPublicUserSummary) : user ? [toPublicUserSummary(user)] : [],
     savedDesigns: designRows.map((r) => r.data),
     tailoringRequests,
+    commissions: commissionRows.map((r) => r.data),
+    placementFees: placementFeeRows.map((r) => r.data),
+    staff: staffRows.map((s) => ({
+      id: s.id,
+      contact: s.contact_norm,
+      name: s.name,
+      roleTitle: s.role_title,
+      permissions: s.permissions || {},
+      status: s.status,
+      createdAt: new Date(s.created_at).toISOString(),
+    })),
+    auditLogs: auditRows.map((a) => ({
+      id: a.id,
+      actorContact: a.actor_contact,
+      action: a.action,
+      targetId: a.target_id ?? undefined,
+      summary: a.summary,
+      createdAt: new Date(a.created_at).toISOString(),
+    })),
+    analytics,
   };
 }
 
@@ -273,6 +448,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const authUser = await resolveAuthUser(innerReq);
 
     if (innerReq.method === 'GET') {
+      const qrToken = typeof innerReq.query?.qrToken === 'string' ? innerReq.query.qrToken.trim() : '';
+      if (qrToken) {
+        // Protected QR lookup: NEVER exposes buyer PII (name, phone, address)!
+        const rows = (await sql`
+          SELECT data FROM sammi_orders
+          WHERE data->>'qrToken' = ${qrToken} OR order_number = ${qrToken}
+          LIMIT 1
+        `) as Array<{ data: Record<string, unknown> }>;
+        const ord = rows[0]?.data;
+        if (!ord) {
+          throw new ApiError(404, 'order_not_found', 'Заказ по данному QR-коду не найден.');
+        }
+        innerRes.status(200).json({
+          ok: true,
+          order: {
+            orderNumber: ord.orderNumber,
+            publicOrderCode: ord.publicOrderCode ?? ord.orderNumber,
+            orderType: ord.orderType,
+            partnerName: ord.atelierName,
+            totalKzt: ord.totalKzt,
+            paymentStatus: ord.paymentStatus,
+            fulfillmentStatus: ord.fulfillmentStatus,
+            isPaid: ord.paymentStatus === 'paid',
+            isCompleted: ord.fulfillmentStatus === 'delivered',
+            createdAt: ord.createdAt,
+          },
+        });
+        return;
+      }
+
       const orderNum = typeof innerReq.query?.orderNumber === 'string' ? innerReq.query.orderNumber.trim() : undefined;
       const snapshot = await buildSnapshot(authUser, orderNum);
       innerRes.status(200).json(snapshot);
@@ -588,6 +793,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const now = new Date().toISOString();
       const orderId = generateId('ord');
       const orderNumber = generateOrderNumber();
+      const qrToken = crypto.randomBytes(16).toString('hex');
+      const atelierId = String(rawOrder.atelierId || 'buy-seller');
+
+      // Generate scalable partner public order code (e.g. A-1, B-12, AA-864)
+      let publicOrderCode = orderNumber;
+      const brandSeqRows = (await sql`
+        UPDATE sammi_brands SET order_seq = order_seq + 1, updated_at = NOW()
+        WHERE id = ${atelierId} OR owner_contact_norm = ${normalizeContact(atelierId)}
+        RETURNING partner_code, order_seq
+      `) as Array<{ partner_code: string; order_seq: number }>;
+      if (brandSeqRows[0]) {
+        publicOrderCode = formatPublicOrderCode(brandSeqRows[0].partner_code, brandSeqRows[0].order_seq);
+      } else {
+        const ordCountRows = (await sql`
+          SELECT count(*)::int AS cnt FROM sammi_orders WHERE atelier_id = ${atelierId}
+        `) as Array<{ cnt: number }>;
+        const nextSeq = (Number(ordCountRows[0]?.cnt) || 0) + 1;
+        publicOrderCode = formatPublicOrderCode('A', nextSeq);
+      }
+
       const buyerContactNorm = authUser
         ? authUser.contact_norm
         : normalizeContact(String(rawOrder.buyerPhone || rawOrder.buyerEmail || 'guest'));
@@ -596,6 +821,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         ...rawOrder,
         id: orderId,
         orderNumber,
+        publicOrderCode,
+        qrToken,
         paymentStatus: 'pending',
         fulfillmentStatus: 'pending_confirmation',
         atelierDecision: 'pending',
@@ -615,10 +842,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         createdAt: now,
       };
 
-      const atelierId = String(rawOrder.atelierId || 'buy-seller');
+      const atelierIdForInsert = String(rawOrder.atelierId || 'buy-seller');
       await sql`
         INSERT INTO sammi_orders (id, order_number, buyer_user_id, buyer_contact_norm, atelier_id, data)
-        VALUES (${orderId}, ${orderNumber}, ${authUser?.id ?? null}, ${buyerContactNorm}, ${atelierId}, ${JSON.stringify(orderRecord)}::jsonb)
+        VALUES (${orderId}, ${orderNumber}, ${authUser?.id ?? null}, ${buyerContactNorm}, ${atelierIdForInsert}, ${JSON.stringify(orderRecord)}::jsonb)
       `;
       await sql`
         INSERT INTO sammi_payments (id, order_id, data)
@@ -728,6 +955,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         UPDATE sammi_orders SET data = ${JSON.stringify(updatedOrder)}::jsonb, updated_at = NOW()
         WHERE id = ${orderId}
       `;
+      if (action === 'verify_payment') {
+        await syncOrderCommission(orderId, updatedOrder, 'paid');
+        await logAudit(u.contact_norm, 'verify_payment', `Подтверждена оплата заказа ${String(updatedOrder.orderNumber || orderId)}`, orderId);
+      }
       innerRes.status(200).json({ ok: true, order: updatedOrder });
       return;
     }
@@ -995,6 +1226,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         SET data = jsonb_set(data, '{paymentStatus}', ${JSON.stringify(status)}::jsonb), updated_at = NOW()
         WHERE id = ${existing.order_id}
       `;
+      const ordRows = (await sql`SELECT data FROM sammi_orders WHERE id = ${existing.order_id} LIMIT 1`) as Array<{
+        data: Record<string, unknown>;
+      }>;
+      if (ordRows[0]?.data) {
+        await syncOrderCommission(existing.order_id, ordRows[0].data, status);
+      }
+      await logAudit(SAMMI_OWNER_EMAIL, 'admin_update_payment', `Статус платежа ${paymentId} → ${status}`, paymentId);
       innerRes.status(200).json({ ok: true });
       return;
     }
@@ -1299,6 +1537,231 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       `;
 
       innerRes.status(200).json({ ok: true, order: orderRecord, payment: paymentRecord, request: updatedReq });
+      return;
+    }
+
+    // =========================================================================
+    // 10. VISIT ANALYTICS, FACE DATA DELETION, BRANDS, STAFF & FINANCE
+    // =========================================================================
+    if (action === 'ping_visit') {
+      const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId.slice(0, 64) : '';
+      const path = typeof payload.path === 'string' ? payload.path.slice(0, 120) : '/';
+      if (sessionId.length >= 4) {
+        await sql`
+          INSERT INTO sammi_analytics_events (session_id, last_path, last_seen_at)
+          VALUES (${sessionId}, ${path}, NOW())
+          ON CONFLICT (session_id) DO UPDATE SET last_path = ${path}, last_seen_at = NOW()
+        `;
+      }
+      innerRes.status(200).json({ ok: true });
+      return;
+    }
+
+    if (action === 'delete_personal_face') {
+      const u = requireUser(authUser);
+      const prevExtra = (u.profile_extra && typeof u.profile_extra === 'object' ? u.profile_extra : {}) as Record<
+        string,
+        unknown
+      >;
+      const nextExtra = { ...prevExtra };
+      delete nextExtra.facePhotoUrl;
+      delete nextExtra.faceConsentGiven;
+      await sql`
+        UPDATE sammi_users SET profile_extra = ${JSON.stringify(nextExtra)}::jsonb, updated_at = NOW()
+        WHERE id = ${u.id}
+      `;
+      innerRes.status(200).json({ ok: true });
+      return;
+    }
+
+    if (action === 'upsert_brand') {
+      const u = requirePartner(authUser);
+      const b = (payload.brand ?? {}) as Record<string, unknown>;
+      const name = String(b.name || '').trim();
+      if (name.length < 2) throw new ApiError(400, 'invalid_brand', 'Укажите название магазина / бренда.');
+      const existingId = typeof b.id === 'string' && b.id ? b.id : null;
+      const ownerNorm =
+        u.role === 'admin' && typeof b.ownerContact === 'string' && b.ownerContact.trim()
+          ? normalizeContact(b.ownerContact)
+          : u.contact_norm;
+
+      if (existingId) {
+        const rows = (await sql`SELECT owner_contact_norm, partner_code, status, data FROM sammi_brands WHERE id = ${existingId} LIMIT 1`) as Array<{
+          owner_contact_norm: string;
+          partner_code: string;
+          status: string;
+          data: Record<string, unknown>;
+        }>;
+        const ex = rows[0];
+        if (!ex) throw new ApiError(404, 'not_found', 'Бренд не найден.');
+        if (u.role !== 'admin' && ex.owner_contact_norm !== u.contact_norm) {
+          throw new ApiError(403, 'forbidden', 'Редактировать магазин может только его владелец или OWNER.');
+        }
+        const merged = {
+          ...ex.data,
+          ...b,
+          id: existingId,
+          partnerCode: ex.partner_code,
+          ownerContact: ex.owner_contact_norm,
+          status: u.role === 'admin' && typeof b.status === 'string' ? b.status : ex.status,
+        };
+        await sql`
+          UPDATE sammi_brands SET data = ${JSON.stringify(merged)}::jsonb, updated_at = NOW() WHERE id = ${existingId}
+        `;
+        await logAudit(u.contact_norm, 'update_brand', `Обновлён бренд «${name}»`, existingId);
+        innerRes.status(200).json({ ok: true, brand: merged });
+        return;
+      }
+
+      const cntRows = (await sql`SELECT count(*)::int AS cnt FROM sammi_brands`) as Array<{ cnt: number }>;
+      const partnerCode = indexToPartnerCode(Number(cntRows[0]?.cnt) || 0);
+      const id = generateId('brd');
+      const now = new Date().toISOString();
+      const record = {
+        id,
+        partnerCode,
+        ownerContact: ownerNorm,
+        name,
+        logoUrl: typeof b.logoUrl === 'string' ? b.logoUrl : undefined,
+        coverUrl: typeof b.coverUrl === 'string' ? b.coverUrl : undefined,
+        description: String(b.description || ''),
+        city: String(b.city || 'Алматы'),
+        address: typeof b.address === 'string' ? b.address : undefined,
+        contactPhone: String(b.contactPhone || ''),
+        contactEmail: String(b.contactEmail || ownerNorm),
+        kaspiPhone: typeof b.kaspiPhone === 'string' ? b.kaspiPhone : undefined,
+        kaspiQrDataUrl: typeof b.kaspiQrDataUrl === 'string' ? b.kaspiQrDataUrl : undefined,
+        instagramUrl: typeof b.instagramUrl === 'string' ? b.instagramUrl : undefined,
+        tiktokUrl: typeof b.tiktokUrl === 'string' ? b.tiktokUrl : undefined,
+        twoGisUrl: typeof b.twoGisUrl === 'string' ? b.twoGisUrl : undefined,
+        videoUrl: typeof b.videoUrl === 'string' ? b.videoUrl : undefined,
+        photos: Array.isArray(b.photos) ? b.photos : [],
+        placementPlan: b.placementPlan === 'paid' || b.placementPlan === 'subscription' ? b.placementPlan : 'free',
+        status: 'active',
+        createdAt: now,
+      };
+      await sql`
+        INSERT INTO sammi_brands (id, partner_code, owner_contact_norm, status, data)
+        VALUES (${id}, ${partnerCode}, ${ownerNorm}, 'active', ${JSON.stringify(record)}::jsonb)
+      `;
+      await logAudit(u.contact_norm, 'create_brand', `Создан магазин «${name}» (код ${partnerCode})`, id);
+      innerRes.status(200).json({ ok: true, brand: record });
+      return;
+    }
+
+    if (action === 'admin_set_brand_status') {
+      const u = requireAdmin(authUser);
+      const brandId = String(payload.brandId || '');
+      const status = payload.status === 'paused' || payload.status === 'blocked' ? payload.status : 'active';
+      const placementPlan =
+        payload.placementPlan === 'paid' || payload.placementPlan === 'subscription' ? payload.placementPlan : undefined;
+      const rows = (await sql`SELECT data FROM sammi_brands WHERE id = ${brandId} LIMIT 1`) as Array<{
+        data: Record<string, unknown>;
+      }>;
+      if (!rows[0]) throw new ApiError(404, 'not_found', 'Бренд не найден.');
+      const nextData = {
+        ...rows[0].data,
+        status,
+        ...(placementPlan ? { placementPlan } : {}),
+      };
+      await sql`
+        UPDATE sammi_brands SET status = ${status}, data = ${JSON.stringify(nextData)}::jsonb, updated_at = NOW()
+        WHERE id = ${brandId}
+      `;
+      await logAudit(u.contact_norm, 'admin_set_brand_status', `Бренд ${brandId} → ${status}`, brandId);
+      innerRes.status(200).json({ ok: true });
+      return;
+    }
+
+    if (action === 'admin_upsert_staff') {
+      const u = requireAdmin(authUser);
+      const schema = z.object({
+        contact: z.string().trim().min(4).max(160),
+        name: z.string().trim().min(2).max(120),
+        roleTitle: z.string().trim().min(2).max(100),
+        permissions: z.object({
+          canViewUsers: z.boolean().default(false),
+          canManagePartners: z.boolean().default(false),
+          canViewOrders: z.boolean().default(false),
+          canViewTech: z.boolean().default(false),
+          canViewGeneralStats: z.boolean().default(false),
+        }),
+      });
+      const p = schema.parse(payload);
+      const norm = normalizeContact(p.contact);
+      if (norm === SAMMI_OWNER_EMAIL) {
+        throw new ApiError(400, 'owner_protected', 'Нельзя изменить главный аккаунт OWNER.');
+      }
+      const id = generateId('stf');
+      await sql`
+        INSERT INTO sammi_staff (id, contact_norm, name, role_title, permissions, status, updated_at)
+        VALUES (${id}, ${norm}, ${p.name}, ${p.roleTitle}, ${JSON.stringify(p.permissions)}::jsonb, 'active', NOW())
+        ON CONFLICT (contact_norm) DO UPDATE SET
+          name = ${p.name},
+          role_title = ${p.roleTitle},
+          permissions = ${JSON.stringify(p.permissions)}::jsonb,
+          status = 'active',
+          updated_at = NOW()
+      `;
+      await logAudit(u.contact_norm, 'admin_upsert_staff', `Сотрудник ${p.name} (${p.roleTitle}) — ${norm}`, norm);
+      innerRes.status(200).json({ ok: true });
+      return;
+    }
+
+    if (action === 'admin_toggle_staff') {
+      const u = requireAdmin(authUser);
+      const staffId = String(payload.staffId || '');
+      const nextStatus = payload.status === 'disabled' ? 'disabled' : 'active';
+      await sql`UPDATE sammi_staff SET status = ${nextStatus}, updated_at = NOW() WHERE id = ${staffId}`;
+      await logAudit(u.contact_norm, 'admin_toggle_staff', `Сотрудник ${staffId} → ${nextStatus}`, staffId);
+      innerRes.status(200).json({ ok: true });
+      return;
+    }
+
+    if (action === 'admin_delete_staff') {
+      const u = requireAdmin(authUser);
+      const staffId = String(payload.staffId || '');
+      await sql`DELETE FROM sammi_staff WHERE id = ${staffId}`;
+      await logAudit(u.contact_norm, 'admin_delete_staff', `Отозван доступ сотрудника ${staffId}`, staffId);
+      innerRes.status(200).json({ ok: true });
+      return;
+    }
+
+    if (action === 'admin_mark_commission_paid') {
+      const u = requireAdmin(authUser);
+      const commissionId = String(payload.commissionId || '');
+      const now = new Date().toISOString();
+      await sql`
+        UPDATE sammi_commissions
+        SET status = 'paid',
+            data = jsonb_set(jsonb_set(data, '{status}', '"paid"'::jsonb), '{updatedAt}', ${JSON.stringify(now)}::jsonb),
+            updated_at = NOW()
+        WHERE id = ${commissionId} AND status = 'accrued'
+      `;
+      await logAudit(u.contact_norm, 'admin_mark_commission_paid', `Комиссия ${commissionId} отмечена оплаченной`, commissionId);
+      innerRes.status(200).json({ ok: true });
+      return;
+    }
+
+    if (action === 'admin_add_placement_fee') {
+      const u = requireAdmin(authUser);
+      const schema = z.object({
+        partnerId: z.string().min(1),
+        partnerName: z.string().min(1).max(160),
+        plan: z.enum(['free', 'paid', 'subscription', 'promo']),
+        amountKzt: z.number().min(0).max(50_000_000),
+        status: z.enum(['pending', 'paid']).default('paid'),
+        periodLabel: z.string().min(1).max(80),
+      });
+      const p = schema.parse(payload);
+      const id = generateId('fee');
+      const record = { ...p, id, createdAt: new Date().toISOString() };
+      await sql`
+        INSERT INTO sammi_placement_fees (id, partner_id, data)
+        VALUES (${id}, ${p.partnerId}, ${JSON.stringify(record)}::jsonb)
+      `;
+      await logAudit(u.contact_norm, 'admin_add_placement_fee', `Размещение ${p.partnerName}: ${p.amountKzt} ₸ (${p.plan})`, id);
+      innerRes.status(200).json({ ok: true, fee: record });
       return;
     }
 

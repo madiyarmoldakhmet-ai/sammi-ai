@@ -22,6 +22,7 @@ export function SammiBuyCatalogPage() {
   const [params, setParams] = useSearchParams();
   const categories = usePlatformStore((s) => s.categories);
   const products = usePlatformStore((s) => s.products);
+  const brands = usePlatformStore((s) => s.brands);
   const cart = usePlatformStore((s) => s.cart);
   const addToCart = usePlatformStore((s) => s.addToCart);
   const updateCartQty = usePlatformStore((s) => s.updateCartQty);
@@ -427,6 +428,45 @@ export function SammiBuyCatalogPage() {
             {uploadBusy ? 'Загрузка фотографий в облако…' : 'Опубликовать товар в BUY'}
           </button>
         </form>
+      ) : null}
+
+      {/* Partner Stores & Brands Showcase (only active real partner brands!) */}
+      {brands.filter((b) => b.status === 'active').length > 0 ? (
+        <section className="mt-6 space-y-3">
+          <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-gray-600">
+            Магазины и бренды SAMMI
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {brands
+              .filter((b) => b.status === 'active')
+              .map((b) => (
+                <article key={b.id} className="flex flex-col justify-between border border-gray-200 bg-paper p-4">
+                  <div className="flex items-center gap-3">
+                    {b.logoUrl ? (
+                      <img src={b.logoUrl} alt={b.name} className="h-12 w-12 rounded-full border object-cover" />
+                    ) : (
+                      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-ink font-display text-lg font-bold text-paper">
+                        {b.name.slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <h3 className="truncate font-semibold text-ink">{b.name}</h3>
+                      <p className="text-xs text-gray-600">{b.city}</p>
+                    </div>
+                  </div>
+                  {b.coverUrl ? (
+                    <img src={b.coverUrl} alt={b.name} className="mt-3 aspect-[16/9] w-full border border-gray-100 object-cover" />
+                  ) : null}
+                  <Link
+                    to={`/buy/brand/${b.id}`}
+                    className="mt-3 block w-full border border-ink py-2 text-center text-xs font-semibold uppercase tracking-wider text-ink transition-colors hover:bg-ink hover:text-paper"
+                  >
+                    Посмотреть каталог
+                  </Link>
+                </article>
+              ))}
+          </div>
+        </section>
       ) : null}
 
       {/* Search & Sort */}

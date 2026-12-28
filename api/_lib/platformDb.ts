@@ -213,11 +213,79 @@ export async function ensureSchema(): Promise<void> {
       )
     `;
 
+    await sql`
+      CREATE TABLE IF NOT EXISTS sammi_brands (
+        id TEXT PRIMARY KEY,
+        partner_code TEXT UNIQUE NOT NULL,
+        owner_contact_norm TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        order_seq INTEGER NOT NULL DEFAULT 0,
+        data JSONB NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+
+    await sql`
+      CREATE TABLE IF NOT EXISTS sammi_staff (
+        id TEXT PRIMARY KEY,
+        contact_norm TEXT UNIQUE NOT NULL,
+        name TEXT NOT NULL,
+        role_title TEXT NOT NULL,
+        permissions JSONB NOT NULL DEFAULT '{}'::jsonb,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+
+    await sql`
+      CREATE TABLE IF NOT EXISTS sammi_commissions (
+        id TEXT PRIMARY KEY,
+        order_id TEXT UNIQUE NOT NULL,
+        partner_id TEXT NOT NULL,
+        data JSONB NOT NULL,
+        status TEXT NOT NULL DEFAULT 'accrued',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+
+    await sql`
+      CREATE TABLE IF NOT EXISTS sammi_placement_fees (
+        id TEXT PRIMARY KEY,
+        partner_id TEXT NOT NULL,
+        data JSONB NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+
+    await sql`
+      CREATE TABLE IF NOT EXISTS sammi_audit_logs (
+        id TEXT PRIMARY KEY,
+        actor_contact TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target_id TEXT,
+        summary TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+
+    await sql`
+      CREATE TABLE IF NOT EXISTS sammi_analytics_events (
+        session_id TEXT PRIMARY KEY,
+        last_path TEXT NOT NULL DEFAULT '/',
+        last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_ateliers_status ON sammi_ateliers (verification_status)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_orders_atelier ON sammi_orders (atelier_id)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_orders_buyer ON sammi_orders (buyer_user_id)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_designs_user ON sammi_designs (user_id)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_tailoring_buyer ON sammi_tailoring_requests (buyer_user_id)`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_sammi_brands_owner ON sammi_brands (owner_contact_norm)`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_sammi_commissions_partner ON sammi_commissions (partner_id)`;
 
     // Ensure Chief Owner account symbat11.05@icloud.com always exists with role = 'admin'
     await sql`

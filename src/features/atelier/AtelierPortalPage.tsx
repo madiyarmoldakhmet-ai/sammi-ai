@@ -97,7 +97,12 @@ export function AtelierPortalPage() {
   const [editKaspiQr, setEditKaspiQr] = useState('');
   const [editIg, setEditIg] = useState('');
   const [editTt, setEditTt] = useState('');
+  const [editTwoGis, setEditTwoGis] = useState('');
+  const [editAddress, setEditAddress] = useState('');
   const [editSpecs, setEditSpecs] = useState<CreateGarmentType[]>([]);
+  const [matName, setMatName] = useState('');
+  const [matCategory, setMatCategory] = useState<'fabric' | 'button' | 'zipper' | 'lace' | 'collar' | 'decor' | 'other'>('fabric');
+  const [matPhoto, setMatPhoto] = useState('');
   const [newPortfolioTitle, setNewPortfolioTitle] = useState('');
   const [uploadBusy, setUploadBusy] = useState(false);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
@@ -113,6 +118,8 @@ export function AtelierPortalPage() {
     setEditKaspiQr(activeAtelier.kaspiQrDataUrl ?? '');
     setEditIg(activeAtelier.instagramUrl ?? '');
     setEditTt(activeAtelier.tiktokUrl ?? '');
+    setEditTwoGis(activeAtelier.twoGisUrl ?? '');
+    setEditAddress(activeAtelier.address ?? '');
     setEditSpecs(activeAtelier.specializations);
   }, [activeAtelier?.id]);
 
@@ -222,6 +229,8 @@ export function AtelierPortalPage() {
       kaspiQrDataUrl: editKaspiQr || undefined,
       instagramUrl: editIg.trim() || undefined,
       tiktokUrl: editTt.trim() || undefined,
+      twoGisUrl: editTwoGis.trim() || undefined,
+      address: editAddress.trim() || undefined,
       specializations: editSpecs.length > 0 ? editSpecs : activeAtelier.specializations,
     });
     setProfileNotice('Профиль ателье и реквизиты Kaspi сохранены в облачной базе!');
@@ -783,6 +792,16 @@ export function AtelierPortalPage() {
                         <input id="ed-tt" type="url" value={editTt} onChange={(e) => setEditTt(e.target.value)} placeholder="https://tiktok.com/@..." className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
                       </div>
                     </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label htmlFor="ed-addr" className="block font-semibold">Адрес мастерской</label>
+                        <input id="ed-addr" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} placeholder="Улица, дом" className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
+                      </div>
+                      <div>
+                        <label htmlFor="ed-2gis" className="block font-semibold">Ссылка на 2GIS</label>
+                        <input id="ed-2gis" type="url" value={editTwoGis} onChange={(e) => setEditTwoGis(e.target.value)} placeholder="https://2gis.kz/..." className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
+                      </div>
+                    </div>
                     <div>
                       <p className="font-semibold">Специализация</p>
                       <div className="mt-1 flex flex-wrap gap-1">
@@ -879,6 +898,83 @@ export function AtelierPortalPage() {
                     ))}
                   </div>
                 )}
+
+                {/* Atelier Materials & Details Catalog (linked directly to CREATE matching!) */}
+                <div className="mt-6 space-y-3 border-t border-gray-200 pt-5">
+                  <h3 className="font-display text-xl font-bold">
+                    Каталог материалов и деталей ({(activeAtelier.materials ?? []).length})
+                  </h3>
+                  <p className="text-xs text-gray-600">
+                    Материалы в наличии напрямую участвуют в подборе вашего ателье в CREATE.
+                  </p>
+                  {canEditActiveAtelier ? (
+                    <div className="grid gap-2 border border-dashed border-brand-500/40 bg-milk p-3 text-xs sm:grid-cols-4">
+                      <input
+                        placeholder="Название (напр. Бордовый шёлк)"
+                        value={matName}
+                        onChange={(e) => setMatName(e.target.value)}
+                        className="border border-gray-200 bg-paper px-2.5 py-1.5 sm:col-span-2"
+                      />
+                      <select
+                        value={matCategory}
+                        onChange={(e) => setMatCategory(e.target.value as typeof matCategory)}
+                        className="border border-gray-200 bg-paper px-2 py-1.5"
+                      >
+                        <option value="fabric">Ткань</option>
+                        <option value="lace">Кружево</option>
+                        <option value="button">Пуговицы</option>
+                        <option value="zipper">Молнии</option>
+                        <option value="collar">Воротники</option>
+                        <option value="decor">Декор</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!matName.trim()) return;
+                          const next = [
+                            ...(activeAtelier.materials ?? []),
+                            {
+                              id: `mat-${Date.now().toString(36)}`,
+                              name: matName.trim(),
+                              category: matCategory,
+                              photoUrl: matPhoto || undefined,
+                              inStock: true,
+                            },
+                          ];
+                          updateAtelierProfile(activeAtelier.id, { materials: next });
+                          setMatName('');
+                          setMatPhoto('');
+                          setProfileNotice('Материал добавлен в каталог ателье и связан с CREATE.');
+                        }}
+                        className="bg-brand-500 px-3 py-1.5 font-semibold text-paper hover:bg-brand-600"
+                      >
+                        + Добавить
+                      </button>
+                    </div>
+                  ) : null}
+                  {(activeAtelier.materials ?? []).length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {(activeAtelier.materials ?? []).map((m) => (
+                        <span key={m.id} className="inline-flex items-center gap-2 border border-gray-200 bg-milk px-2.5 py-1 text-xs">
+                          <span className="font-medium text-ink">{m.name}</span>
+                          {canEditActiveAtelier ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateAtelierProfile(activeAtelier.id, {
+                                  materials: (activeAtelier.materials ?? []).filter((x) => x.id !== m.id),
+                                })
+                              }
+                              className="text-danger"
+                            >
+                              ×
+                            </button>
+                          ) : null}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </div>
           )}

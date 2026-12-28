@@ -241,6 +241,7 @@ export function CreateWizardPage() {
   const [projectTitle, setProjectTitle] = useState('Мой дизайн SAMMI');
   const [fabricId, setFabricId] = useState<string>(fabrics[0]?.id ?? 'fab-violet-cotton');
   const [details, setDetails] = useState<CreateGarmentDetails>(DEFAULT_GARMENT_DETAILS.coat);
+  const [detailsLocked, setDetailsLocked] = useState(false);
   const [placedDetails, setPlacedDetails] = useState<PlacedGarmentDetail[]>([]);
   const [draftDetail, setDraftDetail] = useState<PlacedGarmentDetail | null>(null);
   const [history, setHistory] = useState<DesignHistoryEntry[]>([
@@ -1120,6 +1121,17 @@ export function CreateWizardPage() {
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDetailsLocked((v) => !v)}
+                className={`border px-3 py-2 text-xs font-semibold transition-colors ${
+                  detailsLocked
+                    ? 'border-brand-500 bg-brand-50 text-brand-600'
+                    : 'border-gray-300 bg-milk text-ink hover:border-ink'
+                }`}
+              >
+                {detailsLocked ? '🔒 Зафиксировано' : '🔓 Зафиксировать'}
+              </button>
               <button
                 type="button"
                 onClick={handleRotateClockwise}

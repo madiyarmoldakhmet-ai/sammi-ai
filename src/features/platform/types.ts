@@ -297,6 +297,8 @@ export interface DeliveryAddress {
 export interface OrderRecord {
   id: string;
   orderNumber: string;
+  publicOrderCode?: string; // e.g. A-864, AA-12
+  qrToken?: string; // cryptographic token for /order/:qrToken
   orderType: 'ready_made' | 'custom_design';
   isGuestOrder: boolean;
   buyerName: string;
@@ -350,12 +352,25 @@ export interface OrderRecord {
   updatedAt: string;
 }
 
-export interface AtelierOrganization {
+export interface AtelierMaterialItem {
   id: string;
   name: string;
+  category: 'fabric' | 'button' | 'zipper' | 'lace' | 'collar' | 'decor' | 'other';
+  colorFamily?: ColorFamilyId;
+  photoUrl?: string;
+  description?: string;
+  inStock: boolean;
+}
+
+export interface AtelierOrganization {
+  id: string;
+  partnerCode?: string;
+  name: string;
+  logoUrl?: string;
   type: 'atelier' | 'manufacturer' | 'designer';
   city: string;
   country: string;
+  address?: string;
   description: string;
   specializations: CreateGarmentType[];
   turnaroundDays: string;
@@ -363,14 +378,107 @@ export interface AtelierOrganization {
   reviews: ReviewItem[];
   completedOrders: number;
   portfolio: { title: string; image: string; category: string }[];
+  videoUrl?: string;
+  materials?: AtelierMaterialItem[];
   contactEmail: string;
   contactPhone: string;
   kaspiPhone?: string;
   kaspiQrDataUrl?: string;
   instagramUrl?: string;
   tiktokUrl?: string;
+  twoGisUrl?: string;
+  placementPlan?: 'free' | 'paid' | 'subscription';
   verificationStatus: 'pending' | 'approved' | 'rejected';
   rejectionNote?: string;
+}
+
+export interface BrandStoreProfile {
+  id: string;
+  partnerCode: string;
+  ownerContact: string;
+  name: string;
+  logoUrl?: string;
+  coverUrl?: string;
+  description: string;
+  city: string;
+  address?: string;
+  contactPhone: string;
+  contactEmail: string;
+  kaspiPhone?: string;
+  kaspiQrDataUrl?: string;
+  instagramUrl?: string;
+  tiktokUrl?: string;
+  twoGisUrl?: string;
+  videoUrl?: string;
+  photos: string[];
+  placementPlan: 'free' | 'paid' | 'subscription';
+  status: 'active' | 'paused' | 'blocked';
+  createdAt: string;
+}
+
+export interface StaffPermissions {
+  canViewUsers: boolean;
+  canManagePartners: boolean;
+  canViewOrders: boolean;
+  canViewTech: boolean;
+  canViewGeneralStats: boolean;
+}
+
+export interface StaffMemberRecord {
+  id: string;
+  contact: string;
+  name: string;
+  roleTitle: string;
+  permissions: StaffPermissions;
+  status: 'active' | 'disabled';
+  createdAt: string;
+}
+
+export interface CommissionRecord {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  publicOrderCode?: string;
+  partnerId: string;
+  partnerName: string;
+  orderTotalKzt: number;
+  commissionRate: number;
+  commissionKzt: number;
+  partnerNetKzt: number;
+  status: 'accrued' | 'paid' | 'reversed';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PlacementFeeRecord {
+  id: string;
+  partnerId: string;
+  partnerName: string;
+  plan: 'free' | 'paid' | 'subscription' | 'promo';
+  amountKzt: number;
+  status: 'pending' | 'paid';
+  periodLabel: string;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorContact: string;
+  action: string;
+  targetId?: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface PlatformAnalyticsSummary {
+  totalVisitors: number;
+  onlineUsers: number;
+  registeredUsers: number;
+  savedProductsCount: number;
+  savedDesignsCount: number;
+  totalOrders: number;
+  paidOrders: number;
+  completedOrders: number;
 }
 
 export const SAMMI_OWNER_EMAIL = 'symbat11.05@icloud.com';

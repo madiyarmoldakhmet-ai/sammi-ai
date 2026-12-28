@@ -124,6 +124,8 @@ export function SammiCartCheckoutPage() {
               </p>
               <OrderQrBadge
                 orderNumber={completedOrder.orderNumber}
+                publicOrderCode={completedOrder.publicOrderCode}
+                qrToken={completedOrder.qrToken}
                 subtitle={
                   completedOrder.deliveryMode === 'pickup'
                     ? 'Покажите этот QR-код при самовывозе'

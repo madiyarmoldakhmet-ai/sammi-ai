@@ -22,7 +22,7 @@ import { uploadSammiImage } from '@/shared/lib/imageUpload';
 import { isSupabaseConfigured } from '@/shared/lib/supabase';
 import { Notice } from '@/shared/ui/ui';
 
-type AccountTab = 'orders' | 'designs' | 'sizes' | 'profile';
+type AccountTab = 'orders' | 'favorites' | 'designs' | 'sizes' | 'profile';
 
 export function SammiAccountPage() {
   const [params, setParams] = useSearchParams();
@@ -39,6 +39,9 @@ export function SammiAccountPage() {
   const updateBuyerProfile = usePlatformStore((s) => s.updateBuyerProfile);
   const saveMeasurements = usePlatformStore((s) => s.saveMeasurements);
   const setActiveDesignToEdit = usePlatformStore((s) => s.setActiveDesignToEdit);
+  const products = usePlatformStore((s) => s.products);
+  const favorites = usePlatformStore((s) => s.favorites);
+  const toggleFavorite = usePlatformStore((s) => s.toggleFavorite);
   const savedDesigns = usePlatformStore((s) => s.savedDesigns);
   const deleteDesignProject = usePlatformStore((s) => s.deleteDesignProject);
   const fabrics = usePlatformStore((s) => s.fabrics);
@@ -332,6 +335,7 @@ export function SammiAccountPage() {
       <nav aria-label="Разделы личного кабинета" className="mt-6 flex flex-wrap gap-2 border-b border-gray-200 pb-4">
         {[
           { id: 'orders', label: `Заказы и заявки (${orders.length + tailoringRequests.length})` },
+          { id: 'favorites', label: `Сохранённые товары (${products.filter((p) => favorites.includes(p.id)).length})` },
           { id: 'designs', label: `Сохранённые дизайны (${savedDesigns.length})` },
           { id: 'sizes', label: 'Параметры тела и мерки' },
           { id: 'profile', label: 'Профиль, фото и пароль' },
@@ -506,6 +510,8 @@ export function SammiAccountPage() {
                       <div className="pt-2">
                         <OrderQrBadge
                           orderNumber={order.orderNumber}
+                          publicOrderCode={order.publicOrderCode}
+                          qrToken={order.qrToken}
                           subtitle="Оплата подтверждена · Уникальный QR-код заказа"
                         />
                       </div>
@@ -528,6 +534,41 @@ export function SammiAccountPage() {
               })
             )}
           </div>
+        </section>
+      ) : null}
+
+      {/* TAB 1b: SAVED PRODUCTS (STRICTLY SEPARATE FROM SAVED DESIGNS!) */}
+      {activeTab === 'favorites' ? (
+        <section className="mt-6">
+          {products.filter((p) => favorites.includes(p.id)).length === 0 ? (
+            <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
+              Сохранённых готовых товаров из BUY пока нет.
+            </div>
+          ) : (
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {products
+                .filter((p) => favorites.includes(p.id))
+                .map((p) => (
+                  <article key={p.id} className="border border-gray-200 bg-paper">
+                    <Link to={`/buy/product/${p.id}`} className="block aspect-[3/4] overflow-hidden bg-gray-50">
+                      <img src={p.photos[0]?.url} alt={p.title} className="h-full w-full object-cover" />
+                    </Link>
+                    <div className="space-y-2 p-4">
+                      <h2 className="text-sm font-medium">{p.title}</h2>
+                      <p className="text-sm font-semibold">{formatKzt(p.priceKzt)}</p>
+                      <div className="flex gap-2">
+                        <Link to={`/buy/product/${p.id}`} className="flex-1 bg-ink py-2 text-center text-xs text-paper">
+                          Купить
+                        </Link>
+                        <button type="button" onClick={() => toggleFavorite(p.id)} className="border border-gray-200 px-3 py-2 text-xs">
+                          Убрать
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+            </div>
+          )}
         </section>
       ) : null}
 

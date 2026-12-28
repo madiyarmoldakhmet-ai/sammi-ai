@@ -46,7 +46,7 @@ async function compressImageFile(file: File, maxDim = 1100, quality = 0.82): Pro
  */
 export async function uploadSammiImage(
   file: File,
-  folder: 'products' | 'portfolio' | 'kaspi-qr' | 'references' | 'avatars' | 'faces',
+  folder: 'products' | 'portfolio' | 'kaspi-qr' | 'references' | 'avatars' | 'faces' | 'logos' | 'materials',
 ): Promise<string> {
   const compressed = await compressImageFile(
     file,
