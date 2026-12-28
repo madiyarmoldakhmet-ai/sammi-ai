@@ -33,6 +33,8 @@ function buildClientPrompt(input: {
   bodyType: BodyType;
   heightCm: number;
   weightKg: number;
+  measurementsText?: string;
+  faceReferenceNote?: boolean;
   directionIndex: ViewDirectionIndex;
   userPrompt?: string;
 }): string {
@@ -60,8 +62,8 @@ function buildClientPrompt(input: {
   };
   const isBottom = input.garmentType === 'trousers' || input.garmentType === 'jeans' || input.garmentType === 'skirt';
   const companion = isBottom
-    ? 'paired with a simple neutral off-white fitted knit top and minimalist black leather shoes'
-    : 'paired with minimalist dark tailored trousers and clean black studio boots';
+    ? 'paired with a fitted black ribbed tank top and minimalist black studio shoes'
+    : 'paired with fitted black basic shorts and clean black studio shoes';
 
   const extras: string[] = [];
   if (input.details.fit && input.details.fit !== 'regular') extras.push(`${input.details.fit} fit`);
@@ -94,7 +96,10 @@ function buildClientPrompt(input: {
 
   return [
     `High-fashion luxury lookbook studio photograph, ${angleMap[input.directionIndex]}.`,
-    `A real ${bodyMap[input.bodyType]} (${Math.round(input.heightCm)} cm tall, ${Math.round(input.weightKg)} kg build) standing naturally on a seamless warm off-white studio cyclorama.`,
+    `A real ${bodyMap[input.bodyType]} (${Math.round(input.heightCm)} cm tall, ${Math.round(input.weightKg)} kg build${input.measurementsText ? `, exact body proportions: ${input.measurementsText}` : ''}) standing naturally on a seamless warm off-white studio cyclorama.`,
+    input.faceReferenceNote
+      ? 'Preserve the exact facial identity, expression, and natural features matching the user uploaded face reference while strictly keeping the specified height, weight, and body proportions.'
+      : '',
     `Wearing a bespoke ${garmentMap[input.garmentType]} crafted from ${input.fabric.shadeName} (${input.fabric.hex}) ${input.fabric.materialType} (${input.fabric.name}), ${companion}.`,
     extras.length > 0 ? `Details: ${extras.join(', ')}.` : '',
     `Photorealistic real-world fabric physics, natural gravity folds, crisp stitching, soft diffused studio softbox lighting, 85mm lens, Zara Studio / Massimo Dutti campaign quality, no text watermarks.`,
@@ -159,6 +164,8 @@ export async function generatePhotorealisticLookbook(input: {
   bodyType: BodyType;
   heightCm: number;
   weightKg: number;
+  measurementsText?: string;
+  faceReferenceNote?: boolean;
   directionIndex: ViewDirectionIndex;
   userPrompt?: string;
   referenceImageDataUrl?: string | null;

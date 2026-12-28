@@ -6,10 +6,8 @@ import {
   countFilledMeasurements,
   getMissingCoreMeasurements,
 } from '@/features/platform/measurementsHelper';
-import { calculateAtelierOrderPriceKzt, usePlatformStore } from '@/features/platform/platformStore';
+import { usePlatformStore } from '@/features/platform/platformStore';
 import {
-  averageRating,
-  formatKzt,
   type ColorFamilyId,
   type CreateGarmentDetails,
   type CreateGarmentType,
@@ -43,6 +41,8 @@ import {
   type ViewDirectionIndex,
 } from './ThreeGarmentViewer';
 import { DEFAULT_GARMENT_DETAILS, interpretDesignPrompt, pickMatchingFabric } from './promptParser';
+import { PersonalModelPanel } from './PersonalModelPanel';
+import { TailoringBiddingPanel } from './TailoringBiddingPanel';
 
 type SidePanel = 'none' | 'fabrics' | 'body' | 'done';
 
@@ -145,31 +145,40 @@ async function extractColorFamilyFromImage(dataUrl: string): Promise<{ hex: stri
 
 export function CreateWizardPage() {
   const allFabrics = usePlatformStore((s) => s.fabrics);
-  const allAteliers = usePlatformStore((s) => s.ateliers);
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
   const registeredUser = usePlatformStore((s) => s.registeredUser);
   const authRegisterRemote = usePlatformStore((s) => s.authRegisterRemote);
   const authLoginRemote = usePlatformStore((s) => s.authLoginRemote);
   const registerCreateUser = usePlatformStore((s) => s.registerCreateUser);
+  const updateBuyerProfile = usePlatformStore((s) => s.updateBuyerProfile);
   const markSizePromptSeen = usePlatformStore((s) => s.markSizePromptSeen);
   const saveDesignProject = usePlatformStore((s) => s.saveDesignProject);
   const saveMeasurements = usePlatformStore((s) => s.saveMeasurements);
-  const createCustomDesignOrder = usePlatformStore((s) => s.createCustomDesignOrder);
-  const markKaspiTransferSent = usePlatformStore((s) => s.markKaspiTransferSent);
-  const orders = usePlatformStore((s) => s.orders);
+  const activeDesignToEdit = usePlatformStore((s) => s.activeDesignToEdit);
+  const setActiveDesignToEdit = usePlatformStore((s) => s.setActiveDesignToEdit);
 
   const fabrics = useMemo(() => allFabrics.filter((f) => f.active), [allFabrics]);
-  const approvedAteliers = useMemo(
-    () => allAteliers.filter((a) => a.verificationStatus === 'approved'),
-    [allAteliers],
-  );
 
-  // Registration / Login form state (real PostgreSQL auth before entering CREATE)
+  // Registration / Login form state (MANDATORY gender, height, weight & body params before CREATE!)
   const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
   const [authBusy, setAuthBusy] = useState(false);
   const [regContact, setRegContact] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regNickname, setRegNickname] = useState('');
+  const [regGender, setRegGender] = useState<'female' | 'male'>(buyerProfile.gender ?? 'female');
+  const [regHeight, setRegHeight] = useState<string>(
+    buyerProfile.savedMeasurements.heightCm ? String(buyerProfile.savedMeasurements.heightCm) : '',
+  );
+  const [regWeight, setRegWeight] = useState<string>(buyerProfile.weightKg ? String(buyerProfile.weightKg) : '');
+  const [regChest, setRegChest] = useState<string>(
+    buyerProfile.savedMeasurements.chestCm ? String(buyerProfile.savedMeasurements.chestCm) : '',
+  );
+  const [regWaist, setRegWaist] = useState<string>(
+    buyerProfile.savedMeasurements.waistCm ? String(buyerProfile.savedMeasurements.waistCm) : '',
+  );
+  const [regHips, setRegHips] = useState<string>(
+    buyerProfile.savedMeasurements.hipsCm ? String(buyerProfile.savedMeasurements.hipsCm) : '',
+  );
   const [regError, setRegError] = useState<string | null>(null);
 
   // Exact individual body measurements for CREATE tailoring (per businessman advisor!)
@@ -206,9 +215,28 @@ export function CreateWizardPage() {
   const [detailCategory, setDetailCategory] = useState<DetailCategoryId>('all');
   const [selectedDetailColor, setSelectedDetailColor] = useState<string>('auto');
   const [directionIndex, setDirectionIndex] = useState<ViewDirectionIndex>(0);
-  const [bodyType, setBodyType] = useState<BodyType>('female');
+  const [bodyType, setBodyType] = useState<BodyType>(buyerProfile.gender ?? 'female');
   const [heightCm, setHeightCm] = useState<number>(buyerProfile.savedMeasurements.heightCm ?? 168);
-  const [weightKg, setWeightKg] = useState<number>(56);
+  const [weightKg, setWeightKg] = useState<number>(buyerProfile.weightKg ?? 56);
+
+  // Keep 3D mannequin gender/height/weight strictly in sync with saved profile
+  useEffect(() => {
+    if (buyerProfile.gender) setBodyType(buyerProfile.gender);
+    if (buyerProfile.savedMeasurements.heightCm) setHeightCm(buyerProfile.savedMeasurements.heightCm);
+    if (buyerProfile.weightKg) setWeightKg(buyerProfile.weightKg);
+  }, [buyerProfile.gender, buyerProfile.savedMeasurements.heightCm, buyerProfile.weightKg]);
+
+  // Load saved design when user clicks "Редактировать / Заказать" from Account
+  useEffect(() => {
+    if (!activeDesignToEdit) return;
+    setGarmentType(activeDesignToEdit.garmentType);
+    setProjectTitle(activeDesignToEdit.title);
+    setFabricId(activeDesignToEdit.fabricId);
+    setDetails(activeDesignToEdit.details);
+    setPlacedDetails(activeDesignToEdit.placedDetails ?? []);
+    if (activeDesignToEdit.referenceImageUrl) setReferenceImageUrl(activeDesignToEdit.referenceImageUrl);
+    setActiveDesignToEdit(null);
+  }, [activeDesignToEdit, setActiveDesignToEdit]);
   const [garmentType, setGarmentType] = useState<CreateGarmentType>('coat');
   const [projectTitle, setProjectTitle] = useState('Мой дизайн SAMMI');
   const [fabricId, setFabricId] = useState<string>(fabrics[0]?.id ?? 'fab-violet-cotton');
@@ -260,18 +288,8 @@ export function CreateWizardPage() {
     }
   }, [activePanel]);
 
-  // "Готово" (Save vs Buy + Author Age & Parent Phone for < 14 + Atelier & Kaspi) state
-  const [doneStep, setDoneStep] = useState<'choice' | 'saved' | 'buy'>('choice');
-  const [authorAgeInput, setAuthorAgeInput] = useState<string>('');
-  const [parentName, setParentName] = useState<string>('');
-  const [parentPhone, setParentPhone] = useState<string>('');
-  const [parentConsent, setParentConsent] = useState<boolean>(false);
-  const [selectedAtelierId, setSelectedAtelierId] = useState<string>('');
-  const [orderPhone, setOrderPhone] = useState(buyerProfile.phone || '');
-  const [orderCity, setOrderCity] = useState(buyerProfile.city || 'Алматы');
-  const [orderAddress, setOrderAddress] = useState('');
-  const [orderError, setOrderError] = useState<string | null>(null);
-  const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
+  // "Готово" -> 3 actions: Сохранить, Приобрести (multi-atelier bidding), Посмотреть через генерацию (personal model)
+  const [doneStep, setDoneStep] = useState<'choice' | 'saved' | 'buy' | 'personal_model'>('choice');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const selectedFabric = useMemo(
@@ -292,14 +310,7 @@ export function CreateWizardPage() {
     });
   }, [fabrics, selectedColorFamily, selectedMaterialType, fabricSearch]);
 
-  const selectedAtelier = useMemo(
-    () => approvedAteliers.find((a) => a.id === selectedAtelierId) ?? null,
-    [approvedAteliers, selectedAtelierId],
-  );
-
-  const createdOrder = createdOrderId ? orders.find((o) => o.id === createdOrderId) ?? null : null;
-
-  // 1. Real Cloud Registration / Sign-In Gate before first entry into CREATE
+  // 1. MANDATORY Cloud Registration / Sign-In Gate with required body parameters before CREATE
   if (!registeredUser) {
     async function handleRegister(e: FormEvent) {
       e.preventDefault();
@@ -312,10 +323,36 @@ export function CreateWizardPage() {
         setRegError('Пароль должен содержать минимум 6 символов.');
         return;
       }
-      if (authMode === 'register' && regNickname.trim().length < 2) {
-        setRegError('Укажите никнейм (от 2 символов).');
-        return;
+
+      let initialMeasures: CustomMeasurements | undefined;
+      let parsedWeight: number | undefined;
+
+      if (authMode === 'register') {
+        if (regNickname.trim().length < 2) {
+          setRegError('Укажите никнейм (от 2 символов).');
+          return;
+        }
+        const h = Number(regHeight);
+        const w = Number(regWeight);
+        const ch = Number(regChest);
+        const wa = Number(regWaist);
+        const hi = Number(regHips);
+        if (!Number.isFinite(h) || h < 120 || h > 230) {
+          setRegError('Укажите ваш рост в см (обязательно для 3D-манекена CREATE).');
+          return;
+        }
+        if (!Number.isFinite(w) || w < 30 || w > 220) {
+          setRegError('Укажите ваш вес в кг (обязательно для 3D-манекена CREATE).');
+          return;
+        }
+        if (!Number.isFinite(ch) || ch < 50 || !Number.isFinite(wa) || wa < 40 || !Number.isFinite(hi) || hi < 55) {
+          setRegError('Заполните параметры тела (грудь, талия, бёдра в см) — без них переход к CREATE невозможен.');
+          return;
+        }
+        parsedWeight = w;
+        initialMeasures = { heightCm: h, chestCm: ch, waistCm: wa, hipsCm: hi };
       }
+
       setAuthBusy(true);
       try {
         if (authMode === 'login') {
@@ -325,14 +362,23 @@ export function CreateWizardPage() {
             contact: regContact.trim(),
             password: regPassword,
             nickname: regNickname.trim(),
+            gender: regGender,
+            weightKg: parsedWeight,
+            savedMeasurements: initialMeasures,
           });
-          setShowSizeModal(true);
+          setBodyType(regGender);
+          if (initialMeasures?.heightCm) setHeightCm(initialMeasures.heightCm);
+          if (parsedWeight) setWeightKg(parsedWeight);
+          if (initialMeasures) setCustomMeasurements(initialMeasures);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Ошибка входа.';
         if (/failed to fetch|network/i.test(msg)) {
           registerCreateUser({ contact: regContact.trim(), nickname: regNickname.trim() || regContact.trim() });
-          setShowSizeModal(true);
+          if (initialMeasures && parsedWeight) {
+            updateBuyerProfile({ gender: regGender, weightKg: parsedWeight });
+            saveMeasurements(buyerProfile.savedStandardSize, initialMeasures);
+          }
         } else {
           setRegError(msg);
         }
@@ -342,17 +388,19 @@ export function CreateWizardPage() {
     }
 
     return (
-      <main className="mx-auto max-w-md px-4 py-14 sm:px-6">
-        <div className="space-y-6 border border-gray-200 bg-paper p-8">
+      <main className="mx-auto max-w-lg px-4 py-12 sm:px-6">
+        <div className="space-y-6 border border-gray-200 bg-paper p-7 sm:p-8">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
-              SAMMI CREATE · Вход в мастерскую
+              SAMMI CREATE · Персональная мастерская
             </p>
             <h1 className="mt-2 font-display text-4xl font-bold">
-              {authMode === 'register' ? 'Регистрация' : 'Вход в аккаунт'}
+              {authMode === 'register' ? 'Регистрация для CREATE' : 'Вход в аккаунт'}
             </h1>
             <p className="mt-2 text-sm text-gray-600">
-              Создайте профиль или войдите — ваши дизайны, точные мерки, заказы и права партнёра сохраняются в облаке на всех устройствах.
+              {authMode === 'register'
+                ? 'Укажите пол, рост, вес и параметры тела — 3D-манекен и персональная модель строятся точно по вашим данным. Без заполнения параметров переход к CREATE невозможен.'
+                : 'Войдите, чтобы вернуться к 3D-манекену с вашими сохранёнными параметрами и дизайнами.'}
             </p>
           </div>
 
@@ -376,9 +424,73 @@ export function CreateWizardPage() {
           {regError ? <Notice kind="error">{regError}</Notice> : null}
 
           <form onSubmit={(e) => void handleRegister(e)} className="space-y-4 text-sm">
+            {authMode === 'register' ? (
+              <>
+                <div className="space-y-2 border border-brand-500/30 bg-milk p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-brand-500">
+                    Параметры тела (обязательно)
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setRegGender('female')}
+                      className={`border py-2 text-xs font-semibold ${regGender === 'female' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-paper'}`}
+                    >
+                      Женская модель
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRegGender('male')}
+                      className={`border py-2 text-xs font-semibold ${regGender === 'male' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-paper'}`}
+                    >
+                      Мужская модель
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 pt-1 text-xs">
+                    <label className="space-y-1">
+                      <span className="font-semibold">Рост (см) *</span>
+                      <input type="number" required min={120} max={230} placeholder="168" value={regHeight} onChange={(e) => setRegHeight(e.target.value)} className="w-full border border-gray-200 bg-paper px-3 py-2 text-sm" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-semibold">Вес (кг) *</span>
+                      <input type="number" required min={30} max={220} placeholder="56" value={regWeight} onChange={(e) => setRegWeight(e.target.value)} className="w-full border border-gray-200 bg-paper px-3 py-2 text-sm" />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <label className="space-y-1">
+                      <span className="font-semibold">Грудь (см) *</span>
+                      <input type="number" required min={50} max={180} placeholder="88" value={regChest} onChange={(e) => setRegChest(e.target.value)} className="w-full border border-gray-200 bg-paper px-3 py-2 text-sm" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-semibold">Талия (см) *</span>
+                      <input type="number" required min={40} max={160} placeholder="64" value={regWaist} onChange={(e) => setRegWaist(e.target.value)} className="w-full border border-gray-200 bg-paper px-3 py-2 text-sm" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-semibold">Бёдра (см) *</span>
+                      <input type="number" required min={55} max={190} placeholder="94" value={regHips} onChange={(e) => setRegHips(e.target.value)} className="w-full border border-gray-200 bg-paper px-3 py-2 text-sm" />
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="reg-nick" className="block font-medium">Никнейм *</label>
+                  <input
+                    id="reg-nick"
+                    required
+                    minLength={2}
+                    autoComplete="nickname"
+                    placeholder="Как к вам обращаться"
+                    value={regNickname}
+                    onChange={(e) => setRegNickname(e.target.value)}
+                    className="mt-1.5 w-full border border-gray-200 bg-milk px-4 py-3 outline-none focus:border-ink"
+                  />
+                </div>
+              </>
+            ) : null}
+
             <div>
               <label htmlFor="reg-contact" className="block font-medium">
-                Номер телефона или электронная почта
+                Электронная почта или номер телефона *
               </label>
               <input
                 id="reg-contact"
@@ -393,7 +505,7 @@ export function CreateWizardPage() {
 
             <div>
               <label htmlFor="reg-pass" className="block font-medium">
-                Пароль
+                Пароль *
               </label>
               <input
                 id="reg-pass"
@@ -408,24 +520,6 @@ export function CreateWizardPage() {
               />
             </div>
 
-            {authMode === 'register' ? (
-              <div>
-                <label htmlFor="reg-nick" className="block font-medium">
-                  Никнейм
-                </label>
-                <input
-                  id="reg-nick"
-                  required
-                  minLength={2}
-                  autoComplete="nickname"
-                  placeholder="Как к вам обращаться"
-                  value={regNickname}
-                  onChange={(e) => setRegNickname(e.target.value)}
-                  className="mt-1.5 w-full border border-gray-200 bg-milk px-4 py-3 outline-none focus:border-ink"
-                />
-              </div>
-            ) : null}
-
             <button
               type="submit"
               disabled={authBusy}
@@ -439,6 +533,104 @@ export function CreateWizardPage() {
             </button>
           </form>
         </div>
+      </main>
+    );
+  }
+
+  // 1b. Mandatory body parameters gate if logged-in user hasn't filled gender/height/weight/chest/waist/hips yet
+  const missingCoreOnEntry = getMissingCoreMeasurements(buyerProfile.savedMeasurements);
+  const needsBodyParamsGate = !buyerProfile.gender || !buyerProfile.weightKg || missingCoreOnEntry.length > 0;
+  if (needsBodyParamsGate) {
+    function handleSaveRequiredBody(e: FormEvent) {
+      e.preventDefault();
+      setRegError(null);
+      const h = Number(regHeight);
+      const w = Number(regWeight);
+      const ch = Number(regChest);
+      const wa = Number(regWaist);
+      const hi = Number(regHips);
+      if (!Number.isFinite(h) || h < 120 || h > 230 || !Number.isFinite(w) || w < 30 || w > 220) {
+        setRegError('Укажите корректные рост (см) и вес (кг).');
+        return;
+      }
+      if (!Number.isFinite(ch) || ch < 50 || !Number.isFinite(wa) || wa < 40 || !Number.isFinite(hi) || hi < 55) {
+        setRegError('Заполните обхваты груди, талии и бёдер (см) — без них переход к CREATE невозможен.');
+        return;
+      }
+      const nextMeasures: CustomMeasurements = {
+        ...buyerProfile.savedMeasurements,
+        heightCm: h,
+        chestCm: ch,
+        waistCm: wa,
+        hipsCm: hi,
+      };
+      updateBuyerProfile({ gender: regGender, weightKg: w });
+      saveMeasurements(buyerProfile.savedStandardSize, nextMeasures);
+      setBodyType(regGender);
+      setHeightCm(h);
+      setWeightKg(w);
+      setCustomMeasurements(nextMeasures);
+      markSizePromptSeen();
+    }
+
+    return (
+      <main className="mx-auto max-w-lg px-4 py-12 sm:px-6">
+        <form onSubmit={handleSaveRequiredBody} className="space-y-5 border border-gray-200 bg-paper p-7 sm:p-8 text-sm">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
+              Шаг перед входом в CREATE
+            </p>
+            <h1 className="mt-2 font-display text-3xl font-bold">Заполните параметры тела</h1>
+            <p className="mt-2 text-xs leading-relaxed text-gray-600">
+              Без указания пола, роста, веса и параметров тела переход к CREATE невозможен — 3D-манекен и персональная
+              модель строятся точно по вашим данным.
+            </p>
+          </div>
+          {regError ? <Notice kind="error">{regError}</Notice> : null}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setRegGender('female')}
+              className={`border py-2.5 text-xs font-semibold ${regGender === 'female' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
+            >
+              Женская модель
+            </button>
+            <button
+              type="button"
+              onClick={() => setRegGender('male')}
+              className={`border py-2.5 text-xs font-semibold ${regGender === 'male' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
+            >
+              Мужская модель
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <label className="space-y-1">
+              <span className="font-semibold">Рост (см) *</span>
+              <input type="number" required min={120} max={230} placeholder="168" value={regHeight} onChange={(e) => setRegHeight(e.target.value)} className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold">Вес (кг) *</span>
+              <input type="number" required min={30} max={220} placeholder="56" value={regWeight} onChange={(e) => setRegWeight(e.target.value)} className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm" />
+            </label>
+          </div>
+          <div className="grid grid-cols-3 gap-2.5 text-xs">
+            <label className="space-y-1">
+              <span className="font-semibold">Грудь (см) *</span>
+              <input type="number" required min={50} max={180} placeholder="88" value={regChest} onChange={(e) => setRegChest(e.target.value)} className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold">Талия (см) *</span>
+              <input type="number" required min={40} max={160} placeholder="64" value={regWaist} onChange={(e) => setRegWaist(e.target.value)} className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold">Бёдра (см) *</span>
+              <input type="number" required min={55} max={190} placeholder="94" value={regHips} onChange={(e) => setRegHips(e.target.value)} className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm" />
+            </label>
+          </div>
+          <button type="submit" className="w-full bg-brand-500 py-3.5 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600">
+            Сохранить и открыть CREATE →
+          </button>
+        </form>
       </main>
     );
   }
@@ -745,14 +937,6 @@ export function CreateWizardPage() {
     ]);
   }
 
-  const parsedAuthorAge = (() => {
-    const clean = authorAgeInput.trim();
-    if (!clean) return null;
-    const n = Number(clean);
-    return Number.isFinite(n) && n >= 4 && n <= 110 ? Math.floor(n) : null;
-  })();
-  const isMinorAuthor = parsedAuthorAge !== null && parsedAuthorAge < 14;
-
   const filledMeasurementsCount = countFilledMeasurements(customMeasurements);
 
   function buildProject(): CustomDesignProject {
@@ -777,7 +961,6 @@ export function CreateWizardPage() {
       details,
       placedDetails,
       sizing,
-      authorAge: parsedAuthorAge ?? undefined,
       referenceImageUrl,
       createdAt: now,
       updatedAt: now,
@@ -785,8 +968,6 @@ export function CreateWizardPage() {
   }
 
   function handleOpenDonePanel() {
-    setCreatedOrderId(null);
-    setOrderError(null);
     setDoneStep('choice');
     setActivePanel('done');
   }
@@ -796,70 +977,6 @@ export function CreateWizardPage() {
     saveDesignProject(proj);
     setSavedNotice(`Дизайн «${proj.title}» сохранён в Личном кабинете.`);
     setDoneStep('saved');
-  }
-
-  function handleCreateAtelierOrder(e: FormEvent) {
-    e.preventDefault();
-    setOrderError(null);
-    const mergedCustom: CustomMeasurements = {
-      ...customMeasurements,
-      heightCm: customMeasurements.heightCm ?? Math.round(heightCm),
-    };
-    const missingMeasures = getMissingCoreMeasurements(mergedCustom);
-    if (missingMeasures.length > 0) {
-      setOrderError(
-        `Для точного индивидуального пошива укажите мерки в см: ${missingMeasures.join(', ')}. (В магазине BUY достаточно стандартного размера S/M/L.)`,
-      );
-      return;
-    }
-    setSizeMode('custom');
-    saveMeasurements(buyerProfile.savedStandardSize, mergedCustom);
-
-    if (parsedAuthorAge === null) {
-      setOrderError('Укажите возраст автора дизайна (полных лет).');
-      return;
-    }
-    if (isMinorAuthor) {
-      if (parentName.trim().length < 2) {
-        setOrderError('Автору меньше 14 лет — укажите имя родителя или законного представителя.');
-        return;
-      }
-      if (parentPhone.trim().length < 6) {
-        setOrderError('Автору меньше 14 лет — укажите номер телефона родителя для подтверждения заказа.');
-        return;
-      }
-      if (!parentConsent) {
-        setOrderError('Подтвердите согласие родителя / законного представителя на оформление заказа.');
-        return;
-      }
-    }
-    if (!selectedAtelier) {
-      setOrderError('Выберите ателье-партнёра.');
-      return;
-    }
-    const effectivePhone = isMinorAuthor ? parentPhone.trim() : orderPhone.trim();
-    if (effectivePhone.length < 6) {
-      setOrderError('Введите номер телефона для связи и оплаты через Kaspi.');
-      return;
-    }
-    const proj = buildProject();
-    const created = createCustomDesignOrder({
-      project: proj,
-      fabric: selectedFabric,
-      atelier: selectedAtelier,
-      buyerName: registeredUser?.nickname || buyerProfile.name || 'Покупатель SAMMI',
-      buyerEmail: buyerProfile.email || (registeredUser?.contact.includes('@') ? registeredUser.contact : '—'),
-      buyerPhone: effectivePhone,
-      authorAge: parsedAuthorAge,
-      parentName: isMinorAuthor ? parentName.trim() : undefined,
-      parentPhone: isMinorAuthor ? parentPhone.trim() : undefined,
-      parentConsentConfirmed: isMinorAuthor ? parentConsent : undefined,
-      deliveryCity: orderCity.trim() || 'Алматы',
-      deliveryAddress: orderAddress.trim() || 'Уточнить с ателье',
-      paymentMethod: 'kaspi_qr',
-      isGuestOrder: false,
-    });
-    setCreatedOrderId(created.id);
   }
 
   function updateMeasure(key: keyof CustomMeasurements, raw: string) {
@@ -1854,355 +1971,118 @@ export function CreateWizardPage() {
               </div>
             ) : null}
 
-            {/* PANEL: DONE -> CHOICE "СОХРАНИТЬ" vs "КУПИТЬ" + AUTHOR AGE (<14 PARENT PHONE LIKE IVL) + ATELIER & KASPI */}
+            {/* PANEL: DONE -> 3 ACTIONS: 1. СОХРАНИТЬ, 2. ПРИОБРЕСТИ (MULTI-ATELIER BIDDING), 3. ПОСМОТРЕТЬ ЧЕРЕЗ ГЕНЕРАЦИЮ */}
             {activePanel === 'done' ? (
               <div className="space-y-5">
-                <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                  <h2 className="font-display text-2xl font-bold">
-                    {doneStep === 'choice'
-                      ? 'Что сделать с дизайном?'
-                      : doneStep === 'saved'
-                        ? 'Дизайн сохранён'
-                        : 'Купить / Заказать пошив'}
-                  </h2>
-                  <button type="button" onClick={() => setActivePanel('none')} className="text-xs text-gray-600 hover:text-ink">
-                    Назад к дизайну ✕
-                  </button>
-                </div>
-
                 {doneStep === 'choice' ? (
-                  <div className="space-y-3">
+                  <>
+                    <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                      <h2 className="font-display text-2xl font-bold">Готово — выберите действие</h2>
+                      <button type="button" onClick={() => setActivePanel('none')} className="text-xs text-gray-600 hover:text-ink">
+                        Назад ✕
+                      </button>
+                    </div>
                     <p className="text-xs leading-relaxed text-gray-600">
                       Ваш дизайн <strong>«{projectTitle}»</strong> ({selectedFabric.name}
-                      {placedDetails.length > 0 ? `, деталей на модели: ${placedDetails.length}` : ''}) готов. Выберите дальнейшее действие:
+                      {placedDetails.length > 0 ? `, деталей: ${placedDetails.length}` : ''}) готов.
                     </p>
 
-                    <button
-                      type="button"
-                      onClick={handleSaveOnlyDesign}
-                      className="flex w-full items-center justify-between border border-gray-300 bg-milk p-4 text-left transition-colors hover:border-ink"
-                    >
-                      <div>
-                        <p className="text-sm font-bold text-ink">💾 Сохранить в Личный кабинет</p>
-                        <p className="mt-0.5 text-xs text-gray-600">
-                          Сохранить эскиз, ткань, детали и мерки, чтобы вернуться к ним позже
-                        </p>
-                      </div>
-                      <span className="text-sm font-semibold text-gray-500">→</span>
-                    </button>
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={handleSaveOnlyDesign}
+                        className="flex w-full items-center justify-between border border-gray-300 bg-milk p-4 text-left transition-colors hover:border-ink"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-ink">1. Сохранить</p>
+                          <p className="mt-0.5 text-xs text-gray-600">
+                            Сохранить дизайн в личном кабинете (доступен только вам — можно редактировать и заказать позже)
+                          </p>
+                        </div>
+                        <span className="text-sm font-semibold text-gray-500">→</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrderError(null);
-                        setDoneStep('buy');
-                      }}
-                      className="flex w-full items-center justify-between bg-pink-600 p-4 text-left text-white transition-colors hover:bg-pink-700"
-                    >
-                      <div>
-                        <p className="text-sm font-bold">🛍️ Купить / Заказать пошив</p>
-                        <p className="mt-0.5 text-xs text-pink-100">
-                          Указать возраст автора, выбрать ателье-партнёра и оплатить через Kaspi
-                        </p>
-                      </div>
-                      <span className="text-sm font-semibold">→</span>
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => setDoneStep('buy')}
+                        className="flex w-full items-center justify-between bg-brand-500 p-4 text-left text-paper transition-colors hover:bg-brand-600"
+                      >
+                        <div>
+                          <p className="text-sm font-bold">2. Приобрести</p>
+                          <p className="mt-0.5 text-xs text-paper/85">
+                            Выбрать город и до 3 ателье, получить предложения по цене и срокам и оформить пошив
+                          </p>
+                        </div>
+                        <span className="text-sm font-semibold">→</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDoneStep('personal_model')}
+                        className="flex w-full items-center justify-between border border-ink bg-paper p-4 text-left transition-colors hover:bg-ink hover:text-paper"
+                      >
+                        <div>
+                          <p className="text-sm font-bold">3. Посмотреть через генерацию</p>
+                          <p className="mt-0.5 text-xs opacity-80">
+                            Загрузить фото лица и увидеть одежду на персональной модели по вашим параметрам тела
+                          </p>
+                        </div>
+                        <span className="text-sm font-semibold">→</span>
+                      </button>
+                    </div>
+                  </>
                 ) : doneStep === 'saved' ? (
                   <div className="space-y-4 text-sm">
+                    <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                      <h2 className="font-display text-2xl font-bold">Дизайн сохранён</h2>
+                      <button type="button" onClick={() => setDoneStep('choice')} className="text-xs text-gray-600 hover:text-ink">
+                        ← Назад
+                      </button>
+                    </div>
                     <Notice kind="success">
-                      Дизайн <strong>«{projectTitle}»</strong> сохранён в вашем Личном кабинете вместе с тканью, деталями и размерами.
+                      Дизайн <strong>«{projectTitle}»</strong> сохранён в вашем Личном кабинете и доступен только вам.
                     </Notice>
                     <div className="flex flex-col gap-2">
                       <button
                         type="button"
                         onClick={() => setDoneStep('buy')}
-                        className="w-full bg-pink-600 py-3 text-xs font-semibold uppercase tracking-wider text-white hover:bg-pink-700"
+                        className="w-full bg-brand-500 py-3 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600"
                       >
-                        Перейти к покупке и выбору ателье
+                        Приобрести (индивидуальный пошив)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDoneStep('personal_model')}
+                        className="w-full border border-ink py-2.5 text-xs font-semibold"
+                      >
+                        Посмотреть через генерацию
                       </button>
                       <Link
                         to="/account?tab=designs"
-                        className="block w-full border border-ink py-2.5 text-center text-xs font-semibold"
+                        className="block w-full border border-gray-300 py-2.5 text-center text-xs font-medium text-gray-700"
                       >
-                        Открыть мои сохранённые дизайны
+                        Открыть сохранённые дизайны
                       </Link>
                     </div>
                   </div>
-                ) : createdOrder ? (
-                  <div className="space-y-4 text-sm">
-                    <Notice kind="success">
-                      Заказ <strong>{createdOrder.orderNumber}</strong> создан и привязан к ателье <strong>{createdOrder.atelierName}</strong>.
-                    </Notice>
-                    <div className="space-y-2 border border-gray-200 bg-milk p-4">
-                      <p className="font-semibold">Оплата через Kaspi</p>
-                      <p className="text-lg font-bold text-brand-600">{formatKzt(createdOrder.totalKzt)}</p>
-                      {createdOrder.authorAge ? (
-                        <p className="text-xs text-gray-700">
-                          Возраст автора: <strong>{createdOrder.authorAge} лет</strong>
-                          {createdOrder.parentPhone
-                            ? ` · Родитель: ${createdOrder.parentName || 'представитель'} (${createdOrder.parentPhone})`
-                            : ''}
-                        </p>
-                      ) : null}
-                      {createdOrder.kaspiQrDataUrl ? (
-                        <img src={createdOrder.kaspiQrDataUrl} alt="Kaspi QR ателье" className="mx-auto max-h-48 border border-gray-200 bg-paper p-2" />
-                      ) : null}
-                      {createdOrder.kaspiPhone ? (
-                        <p className="text-xs">
-                          Номер получателя Kaspi: <strong className="text-ink">{createdOrder.kaspiPhone}</strong>
-                        </p>
-                      ) : (
-                        <p className="text-xs text-gray-600">
-                          Ателье не указало Kaspi QR/номер — уточните реквизиты напрямую по контактам ателье.
-                        </p>
-                      )}
-                      <p className="text-[11px] text-gray-600">
-                        В комментарии к переводу укажите номер заказа: <strong>{createdOrder.orderNumber}</strong>.
-                      </p>
-                    </div>
-
-                    {createdOrder.paymentStatus === 'pending' ? (
-                      <button
-                        type="button"
-                        onClick={() => markKaspiTransferSent(createdOrder.id)}
-                        className="w-full bg-brand-500 py-3 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600"
-                      >
-                        Я оплатил(а) через Kaspi — отправить на проверку
-                      </button>
-                    ) : (
-                      <Notice kind="info">
-                        Статус оплаты: <strong>{createdOrder.paymentStatus === 'paid' ? 'Подтверждена ателье' : 'Ожидает проверки перевода ателье'}</strong>.
-                      </Notice>
-                    )}
-
-                    <Link to="/account?tab=orders" className="block w-full border border-ink py-2.5 text-center text-xs font-semibold">
-                      Отслеживать заказ в Личном кабинете
-                    </Link>
-                  </div>
+                ) : doneStep === 'personal_model' ? (
+                  <PersonalModelPanel
+                    garmentType={garmentType}
+                    fabric={selectedFabric}
+                    details={details}
+                    bodyType={bodyType}
+                    heightCm={heightCm}
+                    weightKg={weightKg}
+                    directionIndex={directionIndex}
+                    userPrompt={messages.filter((m) => m.sender === 'user').map((m) => m.text).join('. ')}
+                    onBack={() => setDoneStep('choice')}
+                  />
                 ) : (
-                  <form onSubmit={handleCreateAtelierOrder} className="space-y-4 text-sm">
-                    <button
-                      type="button"
-                      onClick={() => setDoneStep('choice')}
-                      className="text-xs font-medium text-gray-600 hover:text-ink"
-                    >
-                      ← Назад к выбору (Сохранить / Купить)
-                    </button>
-
-                    {orderError ? <Notice kind="error">{orderError}</Notice> : null}
-
-                    {/* Exact Individual Tailoring Measurements (cm) required before custom sewing order */}
-                    <div className="space-y-2.5 border border-brand-500/30 bg-brand-50/30 p-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold text-ink">
-                          Точные мерки для пошива (см) *
-                        </p>
-                        <span className="text-[11px] font-semibold text-brand-600">
-                          {filledMeasurementsCount}/8
-                        </span>
-                      </div>
-                      <p className="text-[11px] leading-relaxed text-gray-600">
-                        Укажите ваши реальные обхваты (грудь, талия, бёдра, рост и доп. параметры) — ателье раскроит изделие точно по фигуре, а не примерно.
-                      </p>
-                      <div className="grid grid-cols-2 gap-2">
-                        {TAILORING_MEASUREMENT_FIELDS.map((f) => (
-                          <label key={f.key} className="space-y-0.5 text-[11px]">
-                            <span className="font-semibold text-ink">
-                              {f.shortLabel} (см){f.requiredForTailoring ? ' *' : ''}
-                            </span>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              min={30}
-                              max={250}
-                              required={Boolean(f.requiredForTailoring)}
-                              placeholder={`Напр. ${f.placeholder}`}
-                              value={
-                                f.key === 'heightCm'
-                                  ? (customMeasurements.heightCm ?? Math.round(heightCm))
-                                  : (customMeasurements[f.key] ?? '')
-                              }
-                              onChange={(e) => {
-                                updateMeasure(f.key, e.target.value);
-                                setSizeMode('custom');
-                              }}
-                              className="w-full border border-gray-200 bg-paper px-2.5 py-1.5 text-xs outline-none focus:border-ink"
-                            />
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Author Age & Mandatory Parental Contact for < 14 (IVL-style verification) */}
-                    <div className="space-y-3 border border-gray-200 bg-milk p-3.5">
-                      <div>
-                        <label htmlFor="cr-author-age" className="block text-xs font-semibold text-ink">
-                          Возраст автора дизайна (полных лет) *
-                        </label>
-                        <input
-                          id="cr-author-age"
-                          type="number"
-                          inputMode="numeric"
-                          min={4}
-                          max={110}
-                          required
-                          placeholder="Например: 13 или 18"
-                          value={authorAgeInput}
-                          onChange={(e) => setAuthorAgeInput(e.target.value)}
-                          className="mt-1 w-full border border-gray-200 bg-paper px-3 py-2 text-sm outline-none focus:border-ink"
-                        />
-                      </div>
-
-                      {isMinorAuthor ? (
-                        <div className="space-y-2.5 border border-amber-300 bg-amber-50/90 p-3 text-xs">
-                          <p className="font-semibold text-amber-900">
-                            Автору меньше 14 лет — укажите контакты родителя / законного представителя
-                          </p>
-                          <p className="text-[11px] leading-relaxed text-amber-800">
-                            Как при оформлении билетов и заказов для несовершеннолетних, подтверждение и оплата через Kaspi проходят через родителя.
-                          </p>
-                          <div>
-                            <label htmlFor="cr-parent-name" className="block font-semibold text-ink">
-                              Имя родителя / представителя *
-                            </label>
-                            <input
-                              id="cr-parent-name"
-                              required
-                              placeholder="Например: Айгуль (мама)"
-                              value={parentName}
-                              onChange={(e) => setParentName(e.target.value)}
-                              className="mt-1 w-full border border-amber-300 bg-paper px-3 py-2 text-xs outline-none focus:border-ink"
-                            />
-                          </div>
-                          <div>
-                            <label htmlFor="cr-parent-phone" className="block font-semibold text-ink">
-                              Номер телефона родителя (для Kaspi и связи) *
-                            </label>
-                            <input
-                              id="cr-parent-phone"
-                              type="tel"
-                              required
-                              autoComplete="tel"
-                              placeholder="+7 (701) 000-00-00"
-                              value={parentPhone}
-                              onChange={(e) => setParentPhone(e.target.value)}
-                              className="mt-1 w-full border border-amber-300 bg-paper px-3 py-2 text-xs outline-none focus:border-ink"
-                            />
-                          </div>
-                          <label className="flex cursor-pointer items-start gap-2 pt-1 text-[11px] text-amber-950">
-                            <input
-                              type="checkbox"
-                              checked={parentConsent}
-                              onChange={(e) => setParentConsent(e.target.checked)}
-                              className="mt-0.5 h-4 w-4 accent-brand-500"
-                            />
-                            <span>Подтверждаю согласие родителя / законного представителя на заказ и оплату</span>
-                          </label>
-                        </div>
-                      ) : null}
-                    </div>
-
-                    {approvedAteliers.length === 0 ? (
-                      <div className="space-y-3 border border-gray-200 bg-milk p-4 text-sm">
-                        <p className="font-semibold text-ink">Подключённых ателье-партнёров пока нет</p>
-                        <p className="text-xs leading-relaxed text-gray-600">
-                          SAMMI не показывает выдуманных исполнителей. Вы можете сохранить дизайн сейчас — как только реальное ателье пройдёт проверку администратора, оно появится здесь с реальными ценами и Kaspi-реквизитами.
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={handleSaveOnlyDesign}
-                            className="bg-ink px-4 py-2 text-xs font-semibold text-paper"
-                          >
-                            💾 Сохранить дизайн
-                          </button>
-                          <Link to="/atelier" className="border border-gray-300 px-4 py-2 text-xs font-medium">
-                            Подключить ателье
-                          </Link>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <p className="text-xs text-gray-600">
-                          Выберите действующее ателье-партнёра SAMMI. Стоимость изготовления рассчитывается после выбора ателье.
-                        </p>
-
-                        <div className="space-y-2.5">
-                          {approvedAteliers.map((at) => {
-                            const active = selectedAtelierId === at.id;
-                            const avg = averageRating(at.reviews);
-                            return (
-                              <button
-                                key={at.id}
-                                type="button"
-                                onClick={() => setSelectedAtelierId(at.id)}
-                                className={`w-full border p-3.5 text-left transition-colors ${
-                                  active ? 'border-brand-500 bg-brand-50/50' : 'border-gray-200 bg-milk hover:border-ink'
-                                }`}
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  <p className="font-semibold text-ink">{at.name}</p>
-                                  <span className="text-xs text-gray-600">
-                                    {avg ? `★ ${avg} (${at.reviews.length})` : 'Нет отзывов'}
-                                  </span>
-                                </div>
-                                <p className="mt-1 text-xs text-gray-600">{at.city} · {at.turnaroundDays}</p>
-                                <p className="mt-1 text-xs text-gray-800">{at.description}</p>
-                                <p className="mt-1.5 text-[11px] text-gray-600">Контакты: {at.contactPhone} · {at.contactEmail}</p>
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {selectedAtelier ? (
-                          <div className="space-y-3 border-t border-gray-200 pt-4">
-                            <div className="flex items-baseline justify-between bg-milk p-3">
-                              <span className="text-xs text-gray-600">Стоимость изготовления в «{selectedAtelier.name}»</span>
-                              <span className="font-display text-2xl font-bold text-brand-600">
-                                {formatKzt(
-                                  calculateAtelierOrderPriceKzt(
-                                    garmentType,
-                                    selectedFabric,
-                                    details.printText.trim().length > 0,
-                                    selectedAtelier,
-                                  ),
-                                )}
-                              </span>
-                            </div>
-                            {!isMinorAuthor ? (
-                              <div>
-                                <label htmlFor="cr-phone" className="block text-xs font-semibold">Ваш номер телефона (для Kaspi)</label>
-                                <input
-                                  id="cr-phone"
-                                  type="tel"
-                                  required
-                                  autoComplete="tel"
-                                  placeholder="+7 (701) 000-00-00"
-                                  value={orderPhone}
-                                  onChange={(e) => setOrderPhone(e.target.value)}
-                                  className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2.5 text-sm"
-                                />
-                              </div>
-                            ) : null}
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
-                                <label htmlFor="cr-city" className="block text-xs font-semibold">Город</label>
-                                <input id="cr-city" value={orderCity} onChange={(e) => setOrderCity(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-xs" />
-                              </div>
-                              <div>
-                                <label htmlFor="cr-addr" className="block text-xs font-semibold">Адрес</label>
-                                <input id="cr-addr" value={orderAddress} onChange={(e) => setOrderAddress(e.target.value)} placeholder="Улица, дом" className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2 text-xs" />
-                              </div>
-                            </div>
-                            <button type="submit" className="w-full bg-pink-600 py-3 text-xs font-semibold uppercase tracking-wider text-white hover:bg-pink-700">
-                              Перейти к оплате через Kaspi
-                            </button>
-                          </div>
-                        ) : null}
-                      </>
-                    )}
-                  </form>
+                  <TailoringBiddingPanel
+                    project={buildProject()}
+                    fabric={selectedFabric}
+                    onBack={() => setDoneStep('choice')}
+                  />
                 )}
               </div>
             ) : null}

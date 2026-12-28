@@ -14,7 +14,7 @@ function applyCors(res: VercelResponse) {
 
 const UploadSchema = z.object({
   dataUrl: z.string().min(20).max(5_000_000),
-  folder: z.enum(['products', 'portfolio', 'kaspi-qr', 'references']).default('products'),
+  folder: z.enum(['products', 'portfolio', 'kaspi-qr', 'references', 'avatars', 'faces']).default('products'),
 });
 
 const DATA_URL_RE = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/;

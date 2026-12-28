@@ -4,19 +4,19 @@
 
 @layer base {
   :root {
-    --color-ink: 12 12 15;
+    --color-ink: 20 17 15;
     --color-paper: 255 255 255;
-    --color-milk: 250 249 246;
-    --color-gray-50: 245 244 241;
-    --color-gray-100: 236 235 231;
-    --color-gray-200: 221 219 214;
-    --color-gray-400: 152 150 146;
-    --color-gray-600: 92 91 96;
-    --color-gray-800: 38 38 43;
-    --color-brand-50: 245 243 255;
-    --color-brand-100: 237 233 254;
-    --color-brand-500: 124 58 237;
-    --color-brand-600: 109 40 217;
+    --color-milk: 250 247 242;
+    --color-gray-50: 245 241 235;
+    --color-gray-100: 235 230 222;
+    --color-gray-200: 221 214 205;
+    --color-gray-400: 150 142 134;
+    --color-gray-600: 94 87 82;
+    --color-gray-800: 42 38 35;
+    --color-brand-50: 250 242 243;
+    --color-brand-100: 243 224 228;
+    --color-brand-500: 118 28 50;
+    --color-brand-600: 89 19 37;
     --color-danger: 180 35 24;
   }
 

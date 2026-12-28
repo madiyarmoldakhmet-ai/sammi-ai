@@ -159,8 +159,18 @@ export function interpretDesignPrompt(
     }
   }
 
-  // Waist rise (low-rise / mid-rise / high-rise for jeans, trousers, skirts)
-  if (/(низк[а-яё]*[\s-]*посад|занижен|на[\s-]*б[её]др|low[\s-]*rise|low[\s-]*waist)/i.test(q)) {
+  // Waist rise (low-rise / mid-rise / high-rise for jeans, trousers, skirts) & "закрыть живот"
+  if (/(закр[оы][йть]+[\s-]*живот|прикр[оы][йть]+[\s-]*живот|не[\s-]*оголя[\w]*[\s-]*живот|cover[\s-]*belly|cover[\s-]*stomach)/i.test(q)) {
+    const targetG = garmentType ?? currentGarment;
+    if (targetG === 'jeans' || targetG === 'trousers' || targetG === 'skirt') {
+      patch.waistRise = 'high';
+      notes.push('Посадка пояса: высокая (закрывает живот)');
+    } else {
+      patch.length = 'regular';
+      patch.lengthAdjustCm = 6;
+      notes.push('Длина: удлинённая (полностью закрывает живот)');
+    }
+  } else if (/(низк[а-яё]*[\s-]*посад|занижен|на[\s-]*б[её]др|low[\s-]*rise|low[\s-]*waist)/i.test(q)) {
     patch.waistRise = 'low';
     notes.push('Посадка пояса: низкая (на бёдрах)');
   } else if (/(высок[а-яё]*[\s-]*посад|завышен|high[\s-]*rise|high[\s-]*waist)/i.test(q)) {

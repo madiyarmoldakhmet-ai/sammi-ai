@@ -9,6 +9,7 @@ import type {
   PlatformUserSummary,
   ReadyProduct,
   StandardSize,
+  TailoringRequestRecord,
 } from './types';
 
 const API_BASE =
@@ -45,6 +46,10 @@ export interface RemoteMePayload {
   city: string;
   status: 'active' | 'blocked';
   hasSeenSizePrompt: boolean;
+  gender?: 'female' | 'male';
+  weightKg?: number;
+  avatarUrl?: string;
+  facePhotoUrl?: string;
   savedStandardSize: StandardSize;
   savedMeasurements: CustomMeasurements;
   addresses: DeliveryAddress[];
@@ -62,6 +67,7 @@ export interface PlatformCloudSnapshot {
   payments: PaymentTransaction[];
   users: PlatformUserSummary[];
   savedDesigns: CustomDesignProject[];
+  tailoringRequests?: TailoringRequestRecord[];
 }
 
 function authHeaders(): Record<string, string> {

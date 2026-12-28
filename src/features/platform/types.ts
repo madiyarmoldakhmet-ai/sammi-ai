@@ -306,6 +306,7 @@ export interface OrderRecord {
   parentName?: string;
   parentPhone?: string;
   parentConsentConfirmed?: boolean;
+  deliveryMode?: 'delivery' | 'pickup';
   deliveryCity: string;
   deliveryAddress: string;
   deliveryNotes?: string;
@@ -392,6 +393,96 @@ export interface RegisteredCreateUser {
   nickname: string;
   hasSeenSizePrompt: boolean;
   createdAt: string;
+}
+
+export type TailoringOfferStatus = 'pending' | 'offered' | 'rejected' | 'selected' | 'closed';
+
+export interface TailoringOfferRecord {
+  atelierId: string;
+  atelierName: string;
+  atelierCity: string;
+  status: TailoringOfferStatus;
+  proposedPriceKzt?: number;
+  proposedTurnaroundDays?: string;
+  note?: string;
+  rejectionReason?: string;
+  respondedAt?: string;
+}
+
+export type TailoringRequestStatus =
+  | 'sent'
+  | 'awaiting_responses'
+  | 'offers_received'
+  | 'all_rejected'
+  | 'confirmed'
+  | 'cancelled';
+
+export interface TailoringRequestRecord {
+  id: string;
+  requestNumber: string;
+  buyerUserId: string;
+  buyerName: string;
+  buyerPhone: string;
+  city: string;
+  design: CustomDesignProject;
+  fabricName: string;
+  fabricShade: string;
+  fabricHex: string;
+  fabricComposition: string;
+  fabricMaterialType: FabricMaterialType;
+  status: TailoringRequestStatus;
+  offers: TailoringOfferRecord[];
+  selectedAtelierId?: string;
+  confirmedOrderId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const TAILORING_9_STEPS = [
+  { key: 'sent', label: 'Заявка отправлена' },
+  { key: 'awaiting', label: 'Ожидается ответ' },
+  { key: 'offers', label: 'Получены предложения' },
+  { key: 'awaiting_confirm', label: 'Ожидается подтверждение' },
+  { key: 'confirmed', label: 'Заказ подтверждён' },
+  { key: 'in_production', label: 'В производстве' },
+  { key: 'ready', label: 'Готов' },
+  { key: 'delivery', label: 'Доставка / самовывоз' },
+  { key: 'completed', label: 'Завершён' },
+] as const;
+
+export function getTailoringProgressStep(
+  reqStatus: TailoringRequestStatus,
+  orderStatus?: OrderLifecycleStatus,
+): number {
+  if (orderStatus) {
+    switch (orderStatus) {
+      case 'pending_confirmation':
+        return 3;
+      case 'confirmed':
+      case 'sent_to_production':
+        return 4;
+      case 'in_production':
+        return 5;
+      case 'ready':
+        return 6;
+      case 'shipped':
+        return 7;
+      case 'delivered':
+        return 8;
+    }
+  }
+  switch (reqStatus) {
+    case 'sent':
+      return 0;
+    case 'awaiting_responses':
+      return 1;
+    case 'offers_received':
+      return 2;
+    case 'confirmed':
+      return 4;
+    default:
+      return 1;
+  }
 }
 
 export function formatKzt(amount: number): string {

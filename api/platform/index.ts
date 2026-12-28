@@ -41,6 +41,7 @@ interface DbUserRow {
   addresses: unknown[];
   favorites: string[];
   has_seen_size_prompt: boolean;
+  profile_extra?: Record<string, unknown> | null;
   created_at: string;
 }
 
@@ -60,6 +61,10 @@ function toPublicUserSummary(row: DbUserRow) {
 
 function toMePayload(row: DbUserRow) {
   const role = row.contact_norm === SAMMI_OWNER_EMAIL ? 'admin' : row.role;
+  const extra = (row.profile_extra && typeof row.profile_extra === 'object' ? row.profile_extra : {}) as Record<
+    string,
+    unknown
+  >;
   return {
     id: row.id,
     contact: row.email !== '—' ? row.email : row.phone,
@@ -71,6 +76,10 @@ function toMePayload(row: DbUserRow) {
     city: row.city,
     status: row.status,
     hasSeenSizePrompt: row.has_seen_size_prompt,
+    gender: extra.gender === 'female' || extra.gender === 'male' ? extra.gender : undefined,
+    weightKg: typeof extra.weightKg === 'number' && Number.isFinite(extra.weightKg) ? extra.weightKg : undefined,
+    avatarUrl: typeof extra.avatarUrl === 'string' && extra.avatarUrl ? extra.avatarUrl : undefined,
+    facePhotoUrl: typeof extra.facePhotoUrl === 'string' && extra.facePhotoUrl ? extra.facePhotoUrl : undefined,
     savedStandardSize: row.saved_standard_size || 'M',
     savedMeasurements: row.saved_measurements || {},
     addresses: Array.isArray(row.addresses) ? row.addresses : [],
@@ -200,6 +209,34 @@ async function buildSnapshot(user: DbUserRow | null, guestOrderNumber?: string) 
       `) as Array<{ data: Record<string, unknown> }>)
     : [];
 
+  // Multi-atelier tailoring requests with STRICT privacy: ateliers NEVER see competitors' offers!
+  let tailoringRequests: Record<string, unknown>[] = [];
+  if (isAdmin) {
+    const reqRows = (await sql`
+      SELECT data FROM sammi_tailoring_requests ORDER BY updated_at DESC LIMIT 200
+    `) as Array<{ data: Record<string, unknown> }>;
+    tailoringRequests = reqRows.map((r) => r.data);
+  } else if (user) {
+    const reqRows = (await sql`
+      SELECT data FROM sammi_tailoring_requests ORDER BY updated_at DESC LIMIT 200
+    `) as Array<{ data: Record<string, unknown> }>;
+    const ownedSet = new Set(ownedAtelierIds);
+    for (const r of reqRows) {
+      const reqData = r.data as Record<string, unknown>;
+      const isBuyerOwner = reqData.buyerUserId === user.id;
+      const allOffers = Array.isArray(reqData.offers) ? (reqData.offers as Array<Record<string, unknown>>) : [];
+      if (isBuyerOwner) {
+        tailoringRequests.push(reqData);
+      } else if (ownedSet.size > 0) {
+        const myOffers = allOffers.filter((o) => typeof o.atelierId === 'string' && ownedSet.has(o.atelierId));
+        if (myOffers.length > 0) {
+          // Strip ALL competitor offers before returning to the atelier!
+          tailoringRequests.push({ ...reqData, offers: myOffers });
+        }
+      }
+    }
+  }
+
   return {
     dbConnected: true,
     me: user ? toMePayload(user) : null,
@@ -210,6 +247,7 @@ async function buildSnapshot(user: DbUserRow | null, guestOrderNumber?: string) 
     payments: paymentRows.map((r) => r.data),
     users: isAdmin ? userRows.map(toPublicUserSummary) : user ? [toPublicUserSummary(user)] : [],
     savedDesigns: designRows.map((r) => r.data),
+    tailoringRequests,
   };
 }
 
@@ -251,6 +289,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         contact: z.string().trim().min(4).max(160),
         password: z.string().min(6, 'Пароль должен быть минимум 6 символов.').max(128),
         nickname: z.string().trim().max(80).optional(),
+        gender: z.enum(['female', 'male']).optional(),
+        weightKg: z.number().min(25).max(250).optional(),
+        savedMeasurements: z.record(z.unknown()).optional(),
       });
       const data = schema.parse(payload);
       const norm = normalizeContact(data.contact);
@@ -304,9 +345,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
               ? 'Symbat (Главный администратор)'
               : data.contact.split('@')[0] || 'Пользователь';
         const role = isOwner ? 'admin' : 'buyer';
+        const initialExtra: Record<string, unknown> = {};
+        if (data.gender) initialExtra.gender = data.gender;
+        if (typeof data.weightKg === 'number') initialExtra.weightKg = data.weightKg;
+        const initialMeasurements = data.savedMeasurements ?? {};
         const inserted = (await sql`
           INSERT INTO sammi_users (
-            id, contact_norm, email, phone, name, password_hash, role, city, status, has_seen_size_prompt
+            id, contact_norm, email, phone, name, password_hash, role, city, status,
+            has_seen_size_prompt, saved_measurements, profile_extra
           )
           VALUES (
             ${newId},
@@ -318,7 +364,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
             ${role},
             'Алматы',
             'active',
-            ${isOwner}
+            ${isOwner || Object.keys(initialMeasurements).length > 0},
+            ${JSON.stringify(initialMeasurements)}::jsonb,
+            ${JSON.stringify(initialExtra)}::jsonb
           )
           RETURNING *
         `) as DbUserRow[];
@@ -341,6 +389,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         email: z.string().trim().max(160).optional(),
         phone: z.string().trim().max(40).optional(),
         city: z.string().trim().max(80).optional(),
+        gender: z.enum(['female', 'male']).optional(),
+        weightKg: z.number().min(25).max(250).optional(),
+        avatarUrl: z.string().max(3_000_000).optional(),
+        facePhotoUrl: z.string().max(3_000_000).optional(),
         savedStandardSize: z.enum(['XS', 'S', 'M', 'L', 'XL', 'XXL']).optional(),
         savedMeasurements: z.record(z.unknown()).optional(),
         addresses: z.array(z.record(z.unknown())).max(20).optional(),
@@ -348,6 +400,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         hasSeenSizePrompt: z.boolean().optional(),
       });
       const p = schema.parse(payload);
+      const prevExtra = (u.profile_extra && typeof u.profile_extra === 'object' ? u.profile_extra : {}) as Record<
+        string,
+        unknown
+      >;
+      const nextExtra: Record<string, unknown> = { ...prevExtra };
+      if (p.gender !== undefined) nextExtra.gender = p.gender;
+      if (p.weightKg !== undefined) nextExtra.weightKg = p.weightKg;
+      if (p.avatarUrl !== undefined) nextExtra.avatarUrl = p.avatarUrl;
+      if (p.facePhotoUrl !== undefined) nextExtra.facePhotoUrl = p.facePhotoUrl;
+
       const updatedRows = (await sql`
         UPDATE sammi_users
         SET
@@ -360,12 +422,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           addresses = COALESCE(${p.addresses ? JSON.stringify(p.addresses) : null}::jsonb, addresses),
           favorites = COALESCE(${p.favorites ? JSON.stringify(p.favorites) : null}::jsonb, favorites),
           has_seen_size_prompt = COALESCE(${p.hasSeenSizePrompt ?? null}, has_seen_size_prompt),
+          profile_extra = ${JSON.stringify(nextExtra)}::jsonb,
           updated_at = NOW()
         WHERE id = ${u.id}
         RETURNING *
       `) as DbUserRow[];
       const fresh = updatedRows[0] ?? u;
       innerRes.status(200).json({ ok: true, me: toMePayload(fresh) });
+      return;
+    }
+
+    if (action === 'change_password') {
+      const u = requireUser(authUser);
+      const schema = z.object({
+        currentPassword: z.string().min(1).max(128),
+        newPassword: z.string().min(6, 'Новый пароль должен быть минимум 6 символов.').max(128),
+      });
+      const p = schema.parse(payload);
+      if (u.password_hash && !verifyPassword(p.currentPassword, u.password_hash)) {
+        throw new ApiError(401, 'invalid_password', 'Текущий пароль указан неверно.');
+      }
+      const nextHash = hashPassword(p.newPassword);
+      await sql`
+        UPDATE sammi_users SET password_hash = ${nextHash}, updated_at = NOW() WHERE id = ${u.id}
+      `;
+      innerRes.status(200).json({ ok: true });
       return;
     }
 
@@ -915,6 +996,309 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         WHERE id = ${existing.order_id}
       `;
       innerRes.status(200).json({ ok: true });
+      return;
+    }
+
+    // =========================================================================
+    // 9. MULTI-ATELIER TAILORING REQUESTS (UP TO 3 ATELIERS, BLIND OFFERS)
+    // =========================================================================
+    if (action === 'create_tailoring_request') {
+      const u = requireUser(authUser);
+      const schema = z.object({
+        city: z.string().trim().min(2).max(80),
+        buyerPhone: z.string().trim().min(6).max(40),
+        atelierIds: z.array(z.string().min(1)).min(1).max(3),
+        design: z.record(z.unknown()),
+        fabricName: z.string().min(1).max(160),
+        fabricShade: z.string().max(120).default(''),
+        fabricHex: z.string().max(30).default('#14110F'),
+        fabricComposition: z.string().max(200).default(''),
+        fabricMaterialType: z.string().max(60).default('Хлопок'),
+      });
+      const p = schema.parse(payload);
+      const atRows = (await sql`
+        SELECT id, data FROM sammi_ateliers
+        WHERE id = ANY(${p.atelierIds}) AND verification_status = 'approved'
+      `) as Array<{ id: string; data: Record<string, unknown> }>;
+      if (atRows.length === 0) {
+        throw new ApiError(400, 'no_ateliers', 'Выберите хотя бы одно одобренное ателье.');
+      }
+
+      const now = new Date().toISOString();
+      const id = generateId('treq');
+      const requestNumber = generateOrderNumber().replace('SAMMI-', 'REQ-');
+      const offers = atRows.map((a) => ({
+        atelierId: a.id,
+        atelierName: String(a.data.name || 'Ателье'),
+        atelierCity: String(a.data.city || p.city),
+        status: 'pending',
+      }));
+
+      const record = {
+        id,
+        requestNumber,
+        buyerUserId: u.id,
+        buyerName: u.name,
+        buyerPhone: p.buyerPhone,
+        city: p.city,
+        design: p.design,
+        fabricName: p.fabricName,
+        fabricShade: p.fabricShade,
+        fabricHex: p.fabricHex,
+        fabricComposition: p.fabricComposition,
+        fabricMaterialType: p.fabricMaterialType,
+        status: 'awaiting_responses',
+        offers,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      await sql`
+        INSERT INTO sammi_tailoring_requests (id, request_number, buyer_user_id, city, status, data, created_at, updated_at)
+        VALUES (${id}, ${requestNumber}, ${u.id}, ${p.city}, 'awaiting_responses', ${JSON.stringify(record)}::jsonb, NOW(), NOW())
+      `;
+      innerRes.status(200).json({ ok: true, request: record });
+      return;
+    }
+
+    if (action === 'atelier_respond_request') {
+      const u = requireUser(authUser);
+      const schema = z.object({
+        requestId: z.string().min(1),
+        atelierId: z.string().min(1),
+        decision: z.enum(['offer', 'reject']),
+        proposedPriceKzt: z.number().min(1000).max(5_000_000).optional(),
+        proposedTurnaroundDays: z.string().trim().max(60).optional(),
+        note: z.string().trim().max(400).optional(),
+        rejectionReason: z.string().trim().max(300).optional(),
+      });
+      const p = schema.parse(payload);
+
+      if (u.role !== 'admin') {
+        const owned = (await sql`
+          SELECT id FROM sammi_ateliers WHERE id = ${p.atelierId} AND owner_contact_norm = ${u.contact_norm} LIMIT 1
+        `) as Array<{ id: string }>;
+        if (owned.length === 0) {
+          throw new ApiError(403, 'forbidden', 'Отвечать может только владелец выбранного ателье.');
+        }
+      }
+
+      const rows = (await sql`
+        SELECT data FROM sammi_tailoring_requests WHERE id = ${p.requestId} LIMIT 1
+      `) as Array<{ data: Record<string, unknown> }>;
+      const existing = rows[0]?.data;
+      if (!existing) throw new ApiError(404, 'not_found', 'Заявка не найдена.');
+
+      const now = new Date().toISOString();
+      const offers = Array.isArray(existing.offers) ? (existing.offers as Array<Record<string, unknown>>) : [];
+      const nextOffers = offers.map((o) => {
+        if (o.atelierId !== p.atelierId) return o;
+        if (p.decision === 'offer') {
+          return {
+            ...o,
+            status: 'offered',
+            proposedPriceKzt: p.proposedPriceKzt ?? 25000,
+            proposedTurnaroundDays: p.proposedTurnaroundDays || '5–7 дней',
+            note: p.note || undefined,
+            respondedAt: now,
+          };
+        }
+        return {
+          ...o,
+          status: 'rejected',
+          rejectionReason: p.rejectionReason || 'Нет свободного окна',
+          respondedAt: now,
+        };
+      });
+
+      const anyOffered = nextOffers.some((o) => o.status === 'offered');
+      const allRejected = nextOffers.length > 0 && nextOffers.every((o) => o.status === 'rejected');
+      const nextStatus =
+        existing.status === 'confirmed'
+          ? 'confirmed'
+          : anyOffered
+            ? 'offers_received'
+            : allRejected
+              ? 'all_rejected'
+              : 'awaiting_responses';
+
+      const updated = { ...existing, status: nextStatus, offers: nextOffers, updatedAt: now };
+      await sql`
+        UPDATE sammi_tailoring_requests
+        SET status = ${nextStatus}, data = ${JSON.stringify(updated)}::jsonb, updated_at = NOW()
+        WHERE id = ${p.requestId}
+      `;
+      innerRes.status(200).json({ ok: true });
+      return;
+    }
+
+    if (action === 'retry_tailoring_request') {
+      const u = requireUser(authUser);
+      const schema = z.object({
+        requestId: z.string().min(1),
+        atelierIds: z.array(z.string().min(1)).min(1).max(3),
+      });
+      const p = schema.parse(payload);
+      const rows = (await sql`
+        SELECT data FROM sammi_tailoring_requests WHERE id = ${p.requestId} AND buyer_user_id = ${u.id} LIMIT 1
+      `) as Array<{ data: Record<string, unknown> }>;
+      const existing = rows[0]?.data;
+      if (!existing) throw new ApiError(404, 'not_found', 'Заявка не найдена.');
+
+      const atRows = (await sql`
+        SELECT id, data FROM sammi_ateliers
+        WHERE id = ANY(${p.atelierIds}) AND verification_status = 'approved'
+      `) as Array<{ id: string; data: Record<string, unknown> }>;
+      if (atRows.length === 0) throw new ApiError(400, 'no_ateliers', 'Нет доступных ателье.');
+
+      const prevOffers = Array.isArray(existing.offers) ? (existing.offers as Array<Record<string, unknown>>) : [];
+      const prevIds = new Set(prevOffers.map((o) => String(o.atelierId)));
+      const added = atRows
+        .filter((a) => !prevIds.has(a.id))
+        .map((a) => ({
+          atelierId: a.id,
+          atelierName: String(a.data.name || 'Ателье'),
+          atelierCity: String(a.data.city || existing.city || 'Алматы'),
+          status: 'pending',
+        }));
+
+      const now = new Date().toISOString();
+      const updated = {
+        ...existing,
+        status: 'awaiting_responses',
+        offers: [...prevOffers, ...added],
+        updatedAt: now,
+      };
+      await sql`
+        UPDATE sammi_tailoring_requests
+        SET status = 'awaiting_responses', data = ${JSON.stringify(updated)}::jsonb, updated_at = NOW()
+        WHERE id = ${p.requestId}
+      `;
+      innerRes.status(200).json({ ok: true, request: updated });
+      return;
+    }
+
+    if (action === 'buyer_select_atelier_offer') {
+      const u = requireUser(authUser);
+      const schema = z.object({
+        requestId: z.string().min(1),
+        atelierId: z.string().min(1),
+        deliveryMode: z.enum(['delivery', 'pickup']).default('delivery'),
+        deliveryAddress: z.string().trim().max(240).optional(),
+      });
+      const p = schema.parse(payload);
+      const rows = (await sql`
+        SELECT data FROM sammi_tailoring_requests WHERE id = ${p.requestId} AND buyer_user_id = ${u.id} LIMIT 1
+      `) as Array<{ data: Record<string, unknown> }>;
+      const existing = rows[0]?.data;
+      if (!existing) throw new ApiError(404, 'not_found', 'Заявка не найдена.');
+
+      const offers = Array.isArray(existing.offers) ? (existing.offers as Array<Record<string, unknown>>) : [];
+      const chosen = offers.find((o) => o.atelierId === p.atelierId && o.status === 'offered');
+      if (!chosen) {
+        throw new ApiError(400, 'offer_not_available', 'Предложение выбранного ателье недоступно.');
+      }
+
+      const atRows = (await sql`SELECT data FROM sammi_ateliers WHERE id = ${p.atelierId} LIMIT 1`) as Array<{
+        data: Record<string, unknown>;
+      }>;
+      const atelierData = atRows[0]?.data ?? {};
+
+      const now = new Date().toISOString();
+      const orderId = generateId('ord');
+      const orderNumber = generateOrderNumber();
+      const totalKzt = Number(chosen.proposedPriceKzt) || 25000;
+      const design = (existing.design ?? {}) as Record<string, unknown>;
+
+      const orderRecord = {
+        id: orderId,
+        orderNumber,
+        orderType: 'custom_design',
+        isGuestOrder: false,
+        buyerName: u.name,
+        buyerEmail: u.email,
+        buyerPhone: String(existing.buyerPhone || u.phone || '—'),
+        deliveryMode: p.deliveryMode,
+        deliveryCity: String(existing.city || u.city || 'Алматы'),
+        deliveryAddress:
+          p.deliveryMode === 'pickup'
+            ? `Самовывоз из ателье ${String(chosen.atelierName)}`
+            : p.deliveryAddress || 'Уточнить с ателье',
+        atelierId: p.atelierId,
+        atelierName: String(chosen.atelierName),
+        kaspiPhone: atelierData.kaspiPhone ?? atelierData.contactPhone ?? undefined,
+        kaspiQrDataUrl: atelierData.kaspiQrDataUrl ?? undefined,
+        customDesign: {
+          projectId: String(design.id || existing.id),
+          title: String(design.title || 'Индивидуальный пошив SAMMI'),
+          garmentType: design.garmentType || 'dress',
+          prompt: String(design.prompt || ''),
+          fabricName: String(existing.fabricName || ''),
+          fabricShade: String(existing.fabricShade || ''),
+          fabricHex: String(existing.fabricHex || '#14110F'),
+          fabricComposition: String(existing.fabricComposition || ''),
+          fabricMaterialType: existing.fabricMaterialType || 'Хлопок',
+          details: design.details || {},
+          placedDetails: design.placedDetails || [],
+          sizing: design.sizing || { mode: 'custom', custom: u.saved_measurements || {} },
+          referenceImageUrl: design.referenceImageUrl ?? null,
+        },
+        subtotalKzt: totalKzt,
+        deliveryKzt: 0,
+        totalKzt,
+        paymentMethod: 'kaspi_qr',
+        paymentStatus: 'pending',
+        fulfillmentStatus: 'confirmed',
+        atelierDecision: 'accepted',
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const paymentId = generateId('pay');
+      const paymentRecord = {
+        id: paymentId,
+        orderId,
+        orderNumber,
+        provider: 'kaspi_qr',
+        amountKzt: totalKzt,
+        status: 'pending',
+        reference: `KASPI-${orderNumber}`,
+        kaspiRecipient: orderRecord.kaspiPhone,
+        createdAt: now,
+      };
+
+      await sql`
+        INSERT INTO sammi_orders (id, order_number, buyer_user_id, buyer_contact_norm, atelier_id, data, created_at, updated_at)
+        VALUES (${orderId}, ${orderNumber}, ${u.id}, ${u.contact_norm}, ${p.atelierId}, ${JSON.stringify(orderRecord)}::jsonb, NOW(), NOW())
+      `;
+      await sql`
+        INSERT INTO sammi_payments (id, order_id, data, created_at, updated_at)
+        VALUES (${paymentId}, ${orderId}, ${JSON.stringify(paymentRecord)}::jsonb, NOW(), NOW())
+      `;
+
+      // Close all other ateliers' offers automatically!
+      const nextOffers = offers.map((o) =>
+        o.atelierId === p.atelierId
+          ? { ...o, status: 'selected' }
+          : o.status === 'rejected'
+            ? o
+            : { ...o, status: 'closed' },
+      );
+      const updatedReq = {
+        ...existing,
+        status: 'confirmed',
+        selectedAtelierId: p.atelierId,
+        confirmedOrderId: orderId,
+        offers: nextOffers,
+        updatedAt: now,
+      };
+      await sql`
+        UPDATE sammi_tailoring_requests
+        SET status = 'confirmed', data = ${JSON.stringify(updatedReq)}::jsonb, updated_at = NOW()
+        WHERE id = ${p.requestId}
+      `;
+
+      innerRes.status(200).json({ ok: true, order: orderRecord, payment: paymentRecord, request: updatedReq });
       return;
     }
 

@@ -2607,6 +2607,34 @@ export function buildShrinkwrappedGarment(
       }
     }
 
+    // Fitted black base tank top on upper body (reveals exact body proportions without hiding waist/hips)
+    {
+      const baseBlackMat = new THREE.MeshStandardMaterial({
+        color: 0x171619,
+        roughness: 0.78,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+      });
+      const tankBottomY =
+        details.waistRise === 'low'
+          ? env.waistY + 0.035 // Keeps midriff subtly visible with low-rise jeans/skirts
+          : Math.max(waistTopY - 0.01, env.waistY - 0.01);
+      const { mesh: baseTank } = buildContouredTorsoMesh({
+        yBottom: tankBottomY,
+        yTopBack: env.shoulderY - 0.015,
+        neckDropFront: 0.085,
+        baseEase: 0.007,
+        drapeFromChest: 0.02,
+        hemFlare: 0,
+        pleatAmp: 0,
+        foldAmp: 0.0005,
+        rings: 24,
+        segs: 44,
+      });
+      baseTank.material = baseBlackMat;
+      group.add(baseTank);
+    }
+
     return { group, textures: allTextures, clothSims, physicsProfile };
   }
 
@@ -2826,6 +2854,34 @@ export function buildShrinkwrappedGarment(
         pMesh.rotation.y = theta;
         group.add(pMesh);
       }
+    }
+  }
+
+  // Fitted black base shorts for non-dress tops (keeps lower body neatly dressed in black fitted basewear)
+  if (garmentType !== 'dress') {
+    const baseBlackMat = new THREE.MeshStandardMaterial({
+      color: 0x171619,
+      roughness: 0.78,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+    const shortsTopY = Math.min(env.waistY - 0.01, yBottom + 0.045);
+    const shortsBottomY = env.hipsY - 0.145;
+    if (shortsTopY > shortsBottomY + 0.06) {
+      const { mesh: baseShorts } = buildContouredTorsoMesh({
+        yBottom: shortsBottomY,
+        yTopBack: shortsTopY,
+        neckDropFront: 0,
+        baseEase: 0.006,
+        drapeFromChest: 0.02,
+        hemFlare: 0.02,
+        pleatAmp: 0,
+        foldAmp: 0.0004,
+        rings: 18,
+        segs: 44,
+      });
+      baseShorts.material = baseBlackMat;
+      group.add(baseShorts);
     }
   }
 

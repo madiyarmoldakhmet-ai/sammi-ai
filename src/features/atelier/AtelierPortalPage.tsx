@@ -26,6 +26,8 @@ export function AtelierPortalPage() {
   const activeAtelierId = usePlatformStore((s) => s.activeAtelierId);
   const setActiveAtelierId = usePlatformStore((s) => s.setActiveAtelierId);
   const orders = usePlatformStore((s) => s.orders);
+  const tailoringRequests = usePlatformStore((s) => s.tailoringRequests);
+  const atelierRespondRequestRemote = usePlatformStore((s) => s.atelierRespondRequestRemote);
   const users = usePlatformStore((s) => s.users);
   const registeredUser = usePlatformStore((s) => s.registeredUser);
   const cloudConnected = usePlatformStore((s) => s.cloudConnected);
@@ -76,6 +78,14 @@ export function AtelierPortalPage() {
     ateliers.length === 0 ? 'register' : 'orders',
   );
   const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
+  const [offerPriceByReq, setOfferPriceByReq] = useState<Record<string, string>>({});
+  const [offerDaysByReq, setOfferDaysByReq] = useState<Record<string, string>>({});
+  const [offerNoteByReq, setOfferNoteByReq] = useState<Record<string, string>>({});
+  const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
+
+  const incomingRequests = activeAtelier
+    ? tailoringRequests.filter((r) => r.offers.some((o) => o.atelierId === activeAtelier.id))
+    : [];
 
   // Live Profile / Kaspi QR / Portfolio editor state
   const [editDesc, setEditDesc] = useState('');
@@ -416,6 +426,124 @@ export function AtelierPortalPage() {
                 <Notice kind="info">
                   Организация ожидает проверки администратора ({SAMMI_OWNER_EMAIL}). После одобрения вы начнёте получать заказы из CREATE.
                 </Notice>
+              ) : null}
+
+              {incomingRequests.length > 0 ? (
+                <div className="space-y-4">
+                  <h2 className="font-display text-2xl font-bold">
+                    Входящие заявки из CREATE ({incomingRequests.length})
+                  </h2>
+                  {incomingRequests.map((req) => {
+                    const myOffer = req.offers.find((o) => o.atelierId === activeAtelier.id);
+                    const mList = req.design?.sizing?.custom ? formatMeasurementsList(req.design.sizing.custom) : [];
+                    return (
+                      <article key={req.id} className="space-y-3 border border-brand-500/40 bg-paper p-5 text-xs">
+                        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 pb-3">
+                          <div>
+                            <p className="font-semibold uppercase tracking-wider text-brand-500">
+                              Заявка {req.requestNumber} · {req.city}
+                            </p>
+                            <h3 className="mt-0.5 font-display text-xl font-bold text-ink">{req.design.title}</h3>
+                            <p className="text-gray-600">
+                              Клиент: <strong>{req.buyerName}</strong> · Ткань: {req.fabricName} ({req.fabricShade})
+                            </p>
+                          </div>
+                          <span className="border border-gray-200 bg-milk px-2.5 py-1 font-semibold">
+                            {myOffer?.status === 'pending'
+                              ? 'Ожидает вашего ответа'
+                              : myOffer?.status === 'offered'
+                                ? `Вы предложили ${formatKzt(myOffer.proposedPriceKzt ?? 0)}`
+                                : myOffer?.status === 'selected'
+                                  ? '✓ Клиент выбрал ваше ателье'
+                                  : myOffer?.status === 'closed'
+                                    ? 'Закрыто (выбрано другое ателье)'
+                                    : 'Вы отказались'}
+                          </span>
+                        </div>
+
+                        {mList.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {mList.map((m) => (
+                              <span key={m.label} className="bg-milk px-2 py-1 text-[11px]">
+                                {m.label}: <strong>{m.value}</strong>
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+
+                        {myOffer?.status === 'pending' ? (
+                          <div className="grid gap-2 border-t border-gray-100 pt-3 sm:grid-cols-4">
+                            <input
+                              type="number"
+                              min={1000}
+                              placeholder="Ваша цена (₸)"
+                              value={offerPriceByReq[req.id] ?? String(activeAtelier.baseTailoringKzt + 15000)}
+                              onChange={(e) => setOfferPriceByReq((p) => ({ ...p, [req.id]: e.target.value }))}
+                              className="border border-gray-200 bg-milk px-3 py-2"
+                            />
+                            <input
+                              placeholder="Срок (напр. 5–7 дней)"
+                              value={offerDaysByReq[req.id] ?? activeAtelier.turnaroundDays}
+                              onChange={(e) => setOfferDaysByReq((p) => ({ ...p, [req.id]: e.target.value }))}
+                              className="border border-gray-200 bg-milk px-3 py-2"
+                            />
+                            <input
+                              placeholder="Комментарий клиенту"
+                              value={offerNoteByReq[req.id] ?? ''}
+                              onChange={(e) => setOfferNoteByReq((p) => ({ ...p, [req.id]: e.target.value }))}
+                              className="border border-gray-200 bg-milk px-3 py-2"
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={offerBusyId === req.id}
+                                onClick={async () => {
+                                  setOfferBusyId(req.id);
+                                  try {
+                                    await atelierRespondRequestRemote({
+                                      requestId: req.id,
+                                      atelierId: activeAtelier.id,
+                                      decision: 'offer',
+                                      proposedPriceKzt:
+                                        Number(offerPriceByReq[req.id]) || activeAtelier.baseTailoringKzt + 15000,
+                                      proposedTurnaroundDays: offerDaysByReq[req.id] || activeAtelier.turnaroundDays,
+                                      note: offerNoteByReq[req.id] || undefined,
+                                    });
+                                  } finally {
+                                    setOfferBusyId(null);
+                                  }
+                                }}
+                                className="flex-1 bg-brand-500 px-3 py-2 font-semibold text-paper hover:bg-brand-600 disabled:opacity-50"
+                              >
+                                Предложить
+                              </button>
+                              <button
+                                type="button"
+                                disabled={offerBusyId === req.id}
+                                onClick={async () => {
+                                  setOfferBusyId(req.id);
+                                  try {
+                                    await atelierRespondRequestRemote({
+                                      requestId: req.id,
+                                      atelierId: activeAtelier.id,
+                                      decision: 'reject',
+                                      rejectionReason: 'Нет свободного окна',
+                                    });
+                                  } finally {
+                                    setOfferBusyId(null);
+                                  }
+                                }}
+                                className="border border-danger px-3 py-2 text-danger disabled:opacity-50"
+                              >
+                                Отказать
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+                      </article>
+                    );
+                  })}
+                </div>
               ) : null}
 
               {atelierOrders.length === 0 ? (

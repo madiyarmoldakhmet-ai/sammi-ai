@@ -35,6 +35,7 @@ import {
   type ReadyProduct,
   type RegisteredCreateUser,
   type StandardSize,
+  type TailoringRequestRecord,
 } from './types';
 
 export interface BuyerProfileState {
@@ -42,6 +43,10 @@ export interface BuyerProfileState {
   email: string;
   phone: string;
   city: string;
+  gender?: 'female' | 'male';
+  weightKg?: number;
+  avatarUrl?: string;
+  facePhotoUrl?: string;
   savedStandardSize: StandardSize;
   savedMeasurements: CustomMeasurements;
 }
@@ -59,6 +64,8 @@ export interface PlatformStoreState {
   cart: GuestCartItem[];
   favorites: string[];
   savedDesigns: CustomDesignProject[];
+  tailoringRequests: TailoringRequestRecord[];
+  activeDesignToEdit: CustomDesignProject | null;
   addresses: DeliveryAddress[];
   buyerProfile: BuyerProfileState;
   registeredUser: RegisteredCreateUser | null;
@@ -67,8 +74,45 @@ export interface PlatformStoreState {
   // Cloud sync & real PostgreSQL Auth
   applyCloudSnapshot: (snap: PlatformCloudSnapshot) => void;
   syncFromCloud: (guestOrderNumber?: string) => Promise<void>;
-  authRegisterRemote: (args: { contact: string; password: string; nickname: string }) => Promise<void>;
+  authRegisterRemote: (args: {
+    contact: string;
+    password: string;
+    nickname: string;
+    gender?: 'female' | 'male';
+    weightKg?: number;
+    savedMeasurements?: CustomMeasurements;
+  }) => Promise<void>;
   authLoginRemote: (args: { contact: string; password: string }) => Promise<void>;
+  changePasswordRemote: (args: { currentPassword: string; newPassword: string }) => Promise<void>;
+  setActiveDesignToEdit: (design: CustomDesignProject | null) => void;
+
+  // Multi-Atelier Bidding (up to 3 ateliers, blind offers)
+  createTailoringRequestRemote: (args: {
+    city: string;
+    buyerPhone: string;
+    atelierIds: string[];
+    design: CustomDesignProject;
+    fabric: FabricItem;
+  }) => Promise<TailoringRequestRecord>;
+  atelierRespondRequestRemote: (args: {
+    requestId: string;
+    atelierId: string;
+    decision: 'offer' | 'reject';
+    proposedPriceKzt?: number;
+    proposedTurnaroundDays?: string;
+    note?: string;
+    rejectionReason?: string;
+  }) => Promise<void>;
+  buyerSelectAtelierOfferRemote: (args: {
+    requestId: string;
+    atelierId: string;
+    deliveryMode: 'delivery' | 'pickup';
+    deliveryAddress?: string;
+  }) => Promise<OrderRecord>;
+  retryTailoringRequestRemote: (args: {
+    requestId: string;
+    atelierIds: string[];
+  }) => Promise<TailoringRequestRecord>;
 
   // Registration & first-entry sizing for CREATE (local fallback + cloud sync)
   registerCreateUser: (args: { contact: string; nickname: string }) => void;
@@ -107,6 +151,7 @@ export interface PlatformStoreState {
     parentName?: string;
     parentPhone?: string;
     parentConsentConfirmed?: boolean;
+    deliveryMode?: 'delivery' | 'pickup';
     deliveryCity: string;
     deliveryAddress: string;
     deliveryNotes?: string;
@@ -262,6 +307,8 @@ export const usePlatformStore = create<PlatformStoreState>()(
       cart: [],
       favorites: [],
       savedDesigns: [],
+      tailoringRequests: [],
+      activeDesignToEdit: null,
       addresses: [],
       buyerProfile: EMPTY_BUYER_PROFILE,
       registeredUser: null,
@@ -297,6 +344,7 @@ export const usePlatformStore = create<PlatformStoreState>()(
             orders: mergedOrders,
             payments: mergedPayments,
             users: nextUsers,
+            tailoringRequests: Array.isArray(snap.tailoringRequests) ? snap.tailoringRequests : s.tailoringRequests,
             activeAtelierId:
               s.activeAtelierId && snap.ateliers.some((a) => a.id === s.activeAtelierId)
                 ? s.activeAtelierId
@@ -316,6 +364,10 @@ export const usePlatformStore = create<PlatformStoreState>()(
               email: snap.me.email || s.buyerProfile.email,
               phone: snap.me.phone || s.buyerProfile.phone,
               city: snap.me.city || s.buyerProfile.city,
+              gender: snap.me.gender ?? s.buyerProfile.gender,
+              weightKg: snap.me.weightKg ?? s.buyerProfile.weightKg,
+              avatarUrl: snap.me.avatarUrl ?? s.buyerProfile.avatarUrl,
+              facePhotoUrl: snap.me.facePhotoUrl ?? s.buyerProfile.facePhotoUrl,
               savedStandardSize: snap.me.savedStandardSize || s.buyerProfile.savedStandardSize,
               savedMeasurements:
                 Object.keys(snap.me.savedMeasurements ?? {}).length > 0
@@ -338,11 +390,14 @@ export const usePlatformStore = create<PlatformStoreState>()(
         }
       },
 
-      authRegisterRemote: async ({ contact, password, nickname }) => {
+      authRegisterRemote: async ({ contact, password, nickname, gender, weightKg, savedMeasurements }) => {
         const res = await callPlatformAction<{ token: string; snapshot: PlatformCloudSnapshot }>('auth_register', {
           contact: contact.trim(),
           password,
           nickname: nickname.trim(),
+          ...(gender ? { gender } : {}),
+          ...(typeof weightKg === 'number' ? { weightKg } : {}),
+          ...(savedMeasurements ? { savedMeasurements } : {}),
         });
         setSessionToken(res.token);
         get().applyCloudSnapshot(res.snapshot);
@@ -355,6 +410,50 @@ export const usePlatformStore = create<PlatformStoreState>()(
         });
         setSessionToken(res.token);
         get().applyCloudSnapshot(res.snapshot);
+      },
+
+      changePasswordRemote: async ({ currentPassword, newPassword }) => {
+        await callPlatformAction('change_password', { currentPassword, newPassword });
+      },
+
+      setActiveDesignToEdit: (design) => set({ activeDesignToEdit: design }),
+
+      createTailoringRequestRemote: async ({ city, buyerPhone, atelierIds, design, fabric }) => {
+        const res = await callPlatformAction<{ request: TailoringRequestRecord }>('create_tailoring_request', {
+          city,
+          buyerPhone,
+          atelierIds,
+          design,
+          fabricName: fabric.name,
+          fabricShade: fabric.shadeName,
+          fabricHex: fabric.hex,
+          fabricComposition: fabric.composition,
+          fabricMaterialType: fabric.materialType,
+        });
+        set((s) => ({ tailoringRequests: [res.request, ...s.tailoringRequests] }));
+        return res.request;
+      },
+
+      atelierRespondRequestRemote: async (args) => {
+        await callPlatformAction('atelier_respond_request', { ...args });
+        await get().syncFromCloud();
+      },
+
+      buyerSelectAtelierOfferRemote: async (args) => {
+        const res = await callPlatformAction<{ order: OrderRecord; request: TailoringRequestRecord }>(
+          'buyer_select_atelier_offer',
+          { ...args },
+        );
+        await get().syncFromCloud();
+        return res.order;
+      },
+
+      retryTailoringRequestRemote: async (args) => {
+        const res = await callPlatformAction<{ request: TailoringRequestRecord }>('retry_tailoring_request', {
+          ...args,
+        });
+        await get().syncFromCloud();
+        return res.request;
       },
 
       registerCreateUser: ({ contact, nickname }) => {
@@ -423,6 +522,8 @@ export const usePlatformStore = create<PlatformStoreState>()(
           registeredUser: null,
           buyerProfile: EMPTY_BUYER_PROFILE,
           savedDesigns: [],
+          tailoringRequests: [],
+          activeDesignToEdit: null,
           orders: [],
           payments: [],
           addresses: [],

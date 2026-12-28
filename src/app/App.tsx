@@ -26,6 +26,7 @@ import { SellerPage } from '@/features/marketplace/SellerPage';
 import { SellerEditProductPage, SellerNewProductPage } from '@/features/marketplace/SellerProductPage';
 import { ShopPage } from '@/features/marketplace/ShopPage';
 import { StatusPage } from '@/features/status/StatusPage';
+import { SupportPage } from '@/features/support/SupportPage';
 import { isSupabaseConfigured } from '@/shared/lib/supabase';
 import { ErrorBoundary } from '@/shared/ui/ErrorBoundary';
 import { NotFound } from '@/shared/ui/NotFound';
@@ -53,6 +54,7 @@ export function App() {
                 <Route path="/cart" element={<SammiCartCheckoutPage />} />
                 <Route path="/library" element={<LibraryPage />} />
                 <Route path="/atelier" element={<AtelierPortalPage />} />
+                <Route path="/support" element={<SupportPage />} />
                 <Route path="/system-status" element={<StatusPage />} />
 
                 {/* 2D Studio is directly accessible locally in demo mode, or auth-gated when Supabase is connected */}

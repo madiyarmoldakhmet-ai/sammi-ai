@@ -22,13 +22,21 @@ export function SammiBuyCatalogPage() {
   const [params, setParams] = useSearchParams();
   const categories = usePlatformStore((s) => s.categories);
   const products = usePlatformStore((s) => s.products);
-  const favorites = usePlatformStore((s) => s.favorites);
+  const cart = usePlatformStore((s) => s.cart);
+  const addToCart = usePlatformStore((s) => s.addToCart);
+  const updateCartQty = usePlatformStore((s) => s.updateCartQty);
+  const removeFromCart = usePlatformStore((s) => s.removeFromCart);
   const registeredUser = usePlatformStore((s) => s.registeredUser);
   const users = usePlatformStore((s) => s.users);
-  const toggleFavorite = usePlatformStore((s) => s.toggleFavorite);
   const sellerPublishProduct = usePlatformStore((s) => s.sellerPublishProduct);
   const adminDeleteProduct = usePlatformStore((s) => s.adminDeleteProduct);
   const authLoginRemote = usePlatformStore((s) => s.authLoginRemote);
+
+  const [cardSizes, setCardSizes] = useState<Record<string, StandardSize>>({});
+  const [bottomCartExpanded, setBottomCartExpanded] = useState(false);
+
+  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const cartTotal = cart.reduce((sum, item) => sum + item.priceKzt * item.quantity, 0);
 
   const currentRole = getEffectiveUserRole(registeredUser, users);
   const canPublish = canPublishToBuy(currentRole);
@@ -542,11 +550,34 @@ export function SammiBuyCatalogPage() {
           ) : (
             <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {filtered.map((p) => {
-                const isFav = favorites.includes(p.id);
+                const chosenSize = cardSizes[p.id] ?? p.sizes[0] ?? 'M';
+                const cartKey = `${p.id}::${chosenSize}::${p.colors[0]?.name ?? 'Как на фото'}`;
+                const inCartItem = cart.find((c) => c.productId === p.id);
                 const rating = averageRating(p.reviews);
                 const canDeleteThis =
                   currentRole === 'admin' ||
                   (canPublish && registeredUser && p.manufacturerId === registeredUser.contact);
+
+                function handleToggleHeartCart() {
+                  if (inCartItem) {
+                    removeFromCart(inCartItem.key);
+                  } else {
+                    addToCart({
+                      productId: p.id,
+                      title: p.title,
+                      size: chosenSize,
+                      color: p.colors[0]?.name ?? 'Как на фото',
+                      priceKzt: p.priceKzt,
+                      quantity: 1,
+                      photo: p.photos[0]?.url ?? '/images/garment-hoodie.jpg',
+                      manufacturerName: p.manufacturerName,
+                      manufacturerId: p.manufacturerId,
+                      kaspiPhone: p.kaspiPhone,
+                      kaspiQrDataUrl: p.kaspiQrDataUrl,
+                    });
+                  }
+                }
+
                 return (
                   <article key={p.id} className="group flex flex-col border border-gray-200 bg-paper transition-shadow hover:shadow-md">
                     <div className="relative aspect-[3/4] overflow-hidden bg-gray-50">
@@ -555,16 +586,18 @@ export function SammiBuyCatalogPage() {
                       </Link>
                       <button
                         type="button"
-                        onClick={() => toggleFavorite(p.id)}
-                        className={`absolute right-3 top-3 flex h-9 w-9 items-center justify-center border bg-paper/90 text-sm ${
-                          isFav ? 'border-brand-500 text-brand-500' : 'border-gray-200 text-gray-600'
+                        onClick={handleToggleHeartCart}
+                        aria-label={inCartItem ? 'Убрать из корзины' : 'Добавить в корзину'}
+                        title={inCartItem ? 'В корзине — нажмите чтобы убрать' : 'Добавить в корзину'}
+                        className={`absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full border bg-paper/95 text-lg shadow-sm transition-transform hover:scale-105 ${
+                          inCartItem ? 'border-brand-500' : 'border-gray-200'
                         }`}
                       >
-                        {isFav ? '♥' : '♡'}
+                        {inCartItem ? '❤️' : '🤍'}
                       </button>
                     </div>
                     <div className="flex flex-1 flex-col justify-between p-4">
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs text-gray-600">
                           <span>{p.manufacturerName}</span>
                           <span>{rating ? `★ ${rating} (${p.reviews.length})` : 'Нет отзывов'}</span>
@@ -573,7 +606,22 @@ export function SammiBuyCatalogPage() {
                           <Link to={`/buy/product/${p.id}`} className="hover:text-brand-500">{p.title}</Link>
                         </h3>
                         <p className="text-xs text-gray-600">{p.fabricComposition}</p>
-                        <p className="text-xs text-gray-600">Размеры: {p.sizes.join(', ')}</p>
+                        <div className="flex flex-wrap gap-1 pt-1">
+                          {p.sizes.map((sz) => (
+                            <button
+                              key={sz}
+                              type="button"
+                              onClick={() => setCardSizes((prev) => ({ ...prev, [p.id]: sz }))}
+                              className={`border px-2 py-0.5 text-[11px] font-medium ${
+                                chosenSize === sz
+                                  ? 'border-ink bg-ink text-paper'
+                                  : 'border-gray-200 bg-milk text-ink hover:border-ink'
+                              }`}
+                            >
+                              {sz}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                       <div className="mt-4 space-y-2.5 border-t border-gray-100 pt-3">
                         <div className="flex items-center justify-between">
@@ -588,12 +636,18 @@ export function SammiBuyCatalogPage() {
                             </button>
                           ) : null}
                         </div>
-                        <Link
-                          to={`/buy/product/${p.id}`}
-                          className="block w-full bg-brand-500 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600"
+                        <button
+                          type="button"
+                          onClick={handleToggleHeartCart}
+                          data-cart-key={cartKey}
+                          className={`block w-full py-2.5 text-center text-xs font-semibold uppercase tracking-wider transition-colors ${
+                            inCartItem
+                              ? 'border border-brand-500 bg-brand-50 text-brand-600 hover:bg-brand-100'
+                              : 'bg-brand-500 text-paper hover:bg-brand-600'
+                          }`}
                         >
-                          Купить
-                        </Link>
+                          {inCartItem ? '❤️ В корзине' : '🤍 В корзину'}
+                        </button>
                       </div>
                     </div>
                   </article>
@@ -603,6 +657,71 @@ export function SammiBuyCatalogPage() {
           )}
         </section>
       </div>
+
+      {/* Floating Bottom Cart Bar (restaurant / online-order style) */}
+      {cartCount > 0 ? (
+        <div className="fixed inset-x-0 bottom-0 z-50 border-t border-gray-200 bg-paper/98 shadow-2xl backdrop-blur-md">
+          <div className="mx-auto max-w-4xl px-4 py-3 sm:px-6">
+            {bottomCartExpanded ? (
+              <div className="mb-3 max-h-60 space-y-2 overflow-y-auto border-b border-gray-200 pb-3">
+                {cart.map((item) => (
+                  <div key={item.key} className="flex items-center justify-between gap-3 text-xs">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <img src={item.photo} alt={item.title} className="h-10 w-10 shrink-0 object-cover border border-gray-200" />
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-ink">{item.title}</p>
+                        <p className="text-gray-600">Размер {item.size} · {formatKzt(item.priceKzt)}</p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => updateCartQty(item.key, item.quantity - 1)}
+                        className="flex h-7 w-7 items-center justify-center border border-gray-300 bg-milk font-bold"
+                      >
+                        −
+                      </button>
+                      <span className="w-5 text-center font-semibold">{item.quantity}</span>
+                      <button
+                        type="button"
+                        onClick={() => updateCartQty(item.key, item.quantity + 1)}
+                        className="flex h-7 w-7 items-center justify-center border border-gray-300 bg-milk font-bold"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setBottomCartExpanded((v) => !v)}
+                className="flex items-center gap-3 text-left"
+              >
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-500 text-sm font-bold text-paper">
+                  {cartCount}
+                </span>
+                <div>
+                  <p className="text-xs font-semibold text-ink">
+                    Корзина {bottomCartExpanded ? '▾' : '▴'}
+                  </p>
+                  <p className="text-sm font-bold text-brand-600">{formatKzt(cartTotal)}</p>
+                </div>
+              </button>
+
+              <Link
+                to="/cart"
+                className="bg-ink px-6 py-3 text-xs font-semibold uppercase tracking-wider text-paper transition-colors hover:bg-brand-500"
+              >
+                Оформить заказ →
+              </Link>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

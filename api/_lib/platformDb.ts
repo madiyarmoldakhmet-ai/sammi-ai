@@ -194,10 +194,30 @@ export async function ensureSchema(): Promise<void> {
       )
     `;
 
+    // Safe additive schema migrations for user profile extras & multi-atelier tailoring requests
+    await sql`
+      ALTER TABLE sammi_users
+      ADD COLUMN IF NOT EXISTS profile_extra JSONB NOT NULL DEFAULT '{}'::jsonb
+    `;
+
+    await sql`
+      CREATE TABLE IF NOT EXISTS sammi_tailoring_requests (
+        id TEXT PRIMARY KEY,
+        request_number TEXT UNIQUE NOT NULL,
+        buyer_user_id TEXT NOT NULL,
+        city TEXT NOT NULL DEFAULT 'Алматы',
+        status TEXT NOT NULL DEFAULT 'awaiting_responses',
+        data JSONB NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_ateliers_status ON sammi_ateliers (verification_status)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_orders_atelier ON sammi_orders (atelier_id)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_orders_buyer ON sammi_orders (buyer_user_id)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_designs_user ON sammi_designs (user_id)`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_sammi_tailoring_buyer ON sammi_tailoring_requests (buyer_user_id)`;
 
     // Ensure Chief Owner account symbat11.05@icloud.com always exists with role = 'admin'
     await sql`
