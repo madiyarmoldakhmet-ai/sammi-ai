@@ -18,6 +18,7 @@ import {
   type CustomMeasurements,
   type StandardSize,
 } from '@/features/platform/types';
+import { useT } from '@/shared/i18n/i18n';
 import { uploadSammiImage } from '@/shared/lib/imageUpload';
 import { isSupabaseConfigured } from '@/shared/lib/supabase';
 import { Notice } from '@/shared/ui/ui';
@@ -25,6 +26,7 @@ import { Notice } from '@/shared/ui/ui';
 type AccountTab = 'orders' | 'favorites' | 'designs' | 'sizes' | 'profile';
 
 export function SammiAccountPage() {
+  const t = useT();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const activeTab = (params.get('tab') as AccountTab | null) ?? 'orders';
@@ -236,19 +238,19 @@ export function SammiAccountPage() {
             ) : null}
           </label>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">Личный кабинет</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">{t('acc_kicker')}</p>
             <h1 className="mt-1 font-display text-3xl font-bold sm:text-4xl">
-              {registeredUser?.nickname || buyerProfile.name || 'Ваш профиль'}
+              {registeredUser?.nickname || buyerProfile.name || t('acc_profile_default')}
             </h1>
             <p className="mt-0.5 text-xs text-gray-600">
-              {registeredUser?.contact || user?.email || buyerProfile.email || 'Войдите, чтобы управлять профилем, параметрами тела, дизайнами и заказами'}
+              {registeredUser?.contact || user?.email || buyerProfile.email || ''}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-3">
           <Link to="/create" className="bg-brand-500 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600">
-            Открыть CREATE
+            {t('cart_open_create')}
           </Link>
           {registeredUser ? (
             <button
@@ -256,7 +258,7 @@ export function SammiAccountPage() {
               onClick={() => signOutCreateUser()}
               className="border border-gray-300 px-4 py-2.5 text-xs font-medium hover:border-ink"
             >
-              Выйти из аккаунта
+              {t('acc_sign_out')}
             </button>
           ) : null}
           {isSupabaseConfigured && user ? (
@@ -274,7 +276,7 @@ export function SammiAccountPage() {
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-500">Аккаунт SAMMI</p>
               <h2 className="mt-1 font-display text-xl font-bold">
-                {authMode === 'login' ? 'Войти в личный кабинет' : 'Создать аккаунт'}
+                {authMode === 'login' ? t('acc_sign_in_title') : t('acc_register_title')}
               </h2>
             </div>
             <div className="flex gap-1 text-xs">
@@ -283,14 +285,14 @@ export function SammiAccountPage() {
                 onClick={() => { setAuthMode('login'); setAuthError(null); }}
                 className={`border px-3 py-1.5 font-semibold ${authMode === 'login' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
               >
-                Вход
+                {t('acc_login')}
               </button>
               <button
                 type="button"
                 onClick={() => { setAuthMode('register'); setAuthError(null); }}
                 className={`border px-3 py-1.5 font-semibold ${authMode === 'register' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
               >
-                Регистрация
+                {t('acc_register')}
               </button>
             </div>
           </div>
@@ -326,29 +328,29 @@ export function SammiAccountPage() {
               disabled={authBusy}
               className="bg-brand-500 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600 disabled:opacity-50"
             >
-              {authBusy ? 'Подождите…' : authMode === 'login' ? 'Войти' : 'Зарегистрироваться'}
+              {authBusy ? '…' : authMode === 'login' ? t('acc_login_btn') : t('acc_register_btn')}
             </button>
           </form>
         </section>
       ) : null}
 
-      <nav aria-label="Разделы личного кабинета" className="mt-6 flex flex-wrap gap-2 border-b border-gray-200 pb-4">
+      <nav aria-label={t('acc_kicker')} className="mt-6 flex flex-wrap gap-2 border-b border-gray-200 pb-4">
         {[
-          { id: 'orders', label: `Заказы и заявки (${orders.length + tailoringRequests.length})` },
-          { id: 'favorites', label: `Сохранённые товары (${products.filter((p) => favorites.includes(p.id)).length})` },
-          { id: 'designs', label: `Сохранённые дизайны (${savedDesigns.length})` },
-          { id: 'sizes', label: 'Параметры тела и мерки' },
-          { id: 'profile', label: 'Профиль, фото и пароль' },
-        ].map((t) => (
+          { id: 'orders', label: `${t('acc_tab_orders')} (${orders.length + tailoringRequests.length})` },
+          { id: 'favorites', label: `${t('saved_products')} (${products.filter((p) => favorites.includes(p.id)).length})` },
+          { id: 'designs', label: `${t('saved_designs')} (${savedDesigns.length})` },
+          { id: 'sizes', label: t('acc_tab_sizes') },
+          { id: 'profile', label: t('acc_tab_profile') },
+        ].map((tabItem) => (
           <button
-            key={t.id}
+            key={tabItem.id}
             type="button"
-            onClick={() => setTab(t.id as AccountTab)}
+            onClick={() => setTab(tabItem.id as AccountTab)}
             className={`border px-4 py-2.5 text-sm font-medium ${
-              activeTab === t.id ? 'border-brand-500 bg-brand-50 text-brand-600' : 'border-gray-200 bg-paper hover:border-ink'
+              activeTab === tabItem.id ? 'border-brand-500 bg-brand-50 text-brand-600' : 'border-gray-200 bg-paper hover:border-ink'
             }`}
           >
-            {t.label}
+            {tabItem.label}
           </button>
         ))}
       </nav>

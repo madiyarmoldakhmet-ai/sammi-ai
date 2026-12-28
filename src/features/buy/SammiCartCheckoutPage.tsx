@@ -4,9 +4,11 @@ import { OrderQrBadge } from '@/features/orders/OrderQrBadge';
 import { OrderTimeline, paymentStatusLabel } from '@/features/orders/OrderTimeline';
 import { usePlatformStore } from '@/features/platform/platformStore';
 import { formatKzt, type PaymentMethod } from '@/features/platform/types';
+import { useT } from '@/shared/i18n/i18n';
 import { Notice } from '@/shared/ui/ui';
 
 export function SammiCartCheckoutPage() {
+  const t = useT();
   const cart = usePlatformStore((s) => s.cart);
   const updateCartQty = usePlatformStore((s) => s.updateCartQty);
   const removeFromCart = usePlatformStore((s) => s.removeFromCart);
@@ -151,18 +153,18 @@ export function SammiCartCheckoutPage() {
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="border-b border-gray-200 pb-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">BUY · Оформление покупки</p>
-        <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">Корзина</h1>
-        <p className="mt-1 text-sm text-gray-600">Регистрация для покупки готовой одежды не требуется.</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">{t('cart_kicker')}</p>
+        <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">{t('cart_title')}</h1>
+        <p className="mt-1 text-sm text-gray-600">{t('cart_no_reg')}</p>
       </div>
 
       {cart.length === 0 ? (
         <div className="mt-10 border border-gray-200 bg-paper p-12 text-center">
-          <p className="font-display text-2xl font-bold">Корзина пуста</p>
-          <p className="mt-2 text-sm text-gray-600">Выберите вещи в каталоге BUY (нажмите 🤍 → ❤️), и они появятся здесь.</p>
+          <p className="font-display text-2xl font-bold">{t('cart_empty_title')}</p>
+          <p className="mt-2 text-sm text-gray-600">{t('cart_empty_desc')}</p>
           <div className="mt-5 flex justify-center gap-3">
-            <Link to="/buy" className="bg-ink px-6 py-3 text-sm text-paper">Перейти в BUY</Link>
-            <Link to="/create" className="border border-brand-500 px-6 py-3 text-sm font-semibold text-brand-500">Открыть CREATE</Link>
+            <Link to="/buy" className="bg-ink px-6 py-3 text-sm text-paper">{t('cart_go_buy')}</Link>
+            <Link to="/create" className="border border-brand-500 px-6 py-3 text-sm font-semibold text-brand-500">{t('cart_open_create')}</Link>
           </div>
         </div>
       ) : (
@@ -193,13 +195,13 @@ export function SammiCartCheckoutPage() {
 
           <aside className="lg:col-span-5">
             <form onSubmit={handleCheckout} className="space-y-5 border border-gray-200 bg-paper p-6 text-sm">
-              <h2 className="font-display text-2xl font-bold">Получение и оплата</h2>
+              <h2 className="font-display text-2xl font-bold">{t('cart_checkout_title')}</h2>
               {error ? <Notice kind="error">{error}</Notice> : null}
 
               {/* Step 1: Pickup vs Delivery */}
               <fieldset className="space-y-2">
                 <legend className="text-xs font-semibold uppercase tracking-wider text-gray-600">
-                  1. Способ получения
+                  {t('cart_step1')}
                 </legend>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -211,7 +213,7 @@ export function SammiCartCheckoutPage() {
                         : 'border-gray-200 bg-milk text-ink hover:border-ink'
                     }`}
                   >
-                    Доставка
+                    {t('delivery')}
                   </button>
                   <button
                     type="button"
@@ -222,29 +224,29 @@ export function SammiCartCheckoutPage() {
                         : 'border-gray-200 bg-milk text-ink hover:border-ink'
                     }`}
                   >
-                    Самовывоз
+                    {t('pickup')}
                   </button>
                 </div>
               </fieldset>
 
               <div className="space-y-3">
                 <div>
-                  <label htmlFor="c-phone" className="block text-xs font-semibold">Номер телефона *</label>
+                  <label htmlFor="c-phone" className="block text-xs font-semibold">{t('cart_phone')}</label>
                   <input id="c-phone" type="tel" autoComplete="tel" required value={buyerPhone} onChange={(e) => setBuyerPhone(e.target.value)} placeholder="+7 (701) 000-00-00" className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
                 </div>
                 <div>
-                  <label htmlFor="c-name" className="block text-xs font-semibold">Имя</label>
-                  <input id="c-name" autoComplete="name" value={buyerName} onChange={(e) => setBuyerName(e.target.value)} placeholder="Как к вам обращаться" className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
+                  <label htmlFor="c-name" className="block text-xs font-semibold">{t('cart_name')}</label>
+                  <input id="c-name" autoComplete="name" value={buyerName} onChange={(e) => setBuyerName(e.target.value)} placeholder="…" className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
                 </div>
                 {deliveryMode === 'delivery' ? (
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label htmlFor="c-city" className="block text-xs font-semibold">Город *</label>
+                      <label htmlFor="c-city" className="block text-xs font-semibold">{t('cart_city')}</label>
                       <input id="c-city" required autoComplete="address-level2" value={deliveryCity} onChange={(e) => setDeliveryCity(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
                     </div>
                     <div>
-                      <label htmlFor="c-addr" className="block text-xs font-semibold">Адрес доставки *</label>
-                      <input id="c-addr" required autoComplete="street-address" value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)} placeholder="Улица, дом, кв." className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
+                      <label htmlFor="c-addr" className="block text-xs font-semibold">{t('cart_address')}</label>
+                      <input id="c-addr" required autoComplete="street-address" value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)} placeholder="…" className="mt-1 w-full border border-gray-200 bg-milk px-3 py-2" />
                     </div>
                   </div>
                 ) : (
@@ -257,7 +259,7 @@ export function SammiCartCheckoutPage() {
               {/* Step 2: Payment (honest — only actually connected payment methods) */}
               <fieldset className="space-y-2 border-t border-gray-200 pt-4">
                 <legend className="text-xs font-semibold uppercase tracking-wider text-gray-600">
-                  2. Способ оплаты
+                  {t('cart_step2')}
                 </legend>
                 <div className="space-y-2">
                   <label className={`flex cursor-pointer items-center justify-between border px-3.5 py-2.5 text-xs ${paymentMethod === 'kaspi_qr' ? 'border-brand-500 bg-brand-50 font-semibold text-brand-600' : 'border-gray-200 bg-milk'}`}>
@@ -282,11 +284,11 @@ export function SammiCartCheckoutPage() {
               </fieldset>
 
               <div className="flex justify-between border-t border-gray-200 pt-3 text-base font-bold">
-                <span>Итого к оплате</span>
+                <span>{t('cart_total')}</span>
                 <span>{formatKzt(total)}</span>
               </div>
               <button type="submit" className="w-full bg-brand-500 py-3.5 text-sm font-semibold uppercase tracking-wider text-paper hover:bg-brand-600">
-                Перейти к оплате
+                {t('cart_pay_btn')}
               </button>
             </form>
           </aside>

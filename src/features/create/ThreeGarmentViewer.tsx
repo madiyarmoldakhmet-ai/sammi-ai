@@ -8,6 +8,7 @@ import type {
   FabricItem,
   PlacedGarmentDetail,
 } from '@/features/platform/types';
+import { useT } from '@/shared/i18n/i18n';
 import {
   getClothPhysicsProfile,
   type VerletClothSimulation,
@@ -159,6 +160,7 @@ export function ThreeGarmentViewer({
     moved: false,
   });
 
+  const t = useT();
   const [renderEngine, setRenderEngine] = useState<'webgl' | 'software'>('webgl');
   const [viewMode, setViewMode] = useState<'3d' | 'photo'>('3d');
   const [bodyEnvelope, setBodyEnvelope] = useState<BodyEnvelope | null>(null);
@@ -494,6 +496,7 @@ export function ThreeGarmentViewer({
       fabric,
       details,
       bodyEnvelope,
+      bodyType,
     );
     holder.add(group);
     clothSimsRef.current = clothSims;
@@ -679,7 +682,7 @@ export function ThreeGarmentViewer({
         <div className="z-10 flex w-full flex-wrap items-center justify-between gap-2 border-b border-gray-200/70 bg-paper/90 px-3 py-2 backdrop-blur-sm">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="border border-gray-200 bg-milk px-2.5 py-1 text-xs font-semibold text-ink">
-              {DIRECTION_LABELS[directionIndex]}
+              {t(`create_dir_${directionIndex}`)}
             </span>
             <span className="inline-flex items-center gap-1.5 border border-gray-200 bg-milk px-2.5 py-1 text-xs text-gray-800">
               <span
@@ -726,7 +729,7 @@ export function ThreeGarmentViewer({
                 effectiveMode === '3d' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'
               }`}
             >
-              3D Физика
+              {t('create_3d_physics')}
             </button>
             <button
               type="button"
@@ -737,7 +740,7 @@ export function ThreeGarmentViewer({
                   : 'text-brand-600 hover:bg-brand-50'
               }`}
             >
-              ✨ AI Фото
+              {t('create_ai_photo')}
             </button>
           </div>
         </div>
@@ -853,7 +856,7 @@ export function ThreeGarmentViewer({
               }}
               className="absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-md transition-colors hover:bg-emerald-700 sm:px-5 sm:py-2.5 sm:text-sm"
             >
-              <span>Детали</span>
+              <span>{t('create_details')}</span>
               {placedDetails.length > 0 ? (
                 <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold">
                   {placedDetails.length}
@@ -887,7 +890,7 @@ export function ThreeGarmentViewer({
                 title="Порыв ветра для проверки физики драпировки выбранной ткани"
               >
                 <span aria-hidden="true">💨</span>
-                <span>Ветер</span>
+                <span>{t('create_wind')}</span>
               </button>
             ) : null}
             <button
@@ -896,7 +899,7 @@ export function ThreeGarmentViewer({
               className="inline-flex items-center gap-1.5 border border-ink bg-paper px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-ink hover:text-paper"
             >
               <span aria-hidden="true">↻</span>
-              <span>Повернуть (90°)</span>
+              <span>{t('create_rotate')}</span>
             </button>
           </div>
         </div>

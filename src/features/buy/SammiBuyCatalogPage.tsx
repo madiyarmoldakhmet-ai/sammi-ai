@@ -13,12 +13,14 @@ import {
   type BuyCategorySlug,
   type StandardSize,
 } from '@/features/platform/types';
+import { useT } from '@/shared/i18n/i18n';
 import { uploadSammiImage } from '@/shared/lib/imageUpload';
 import { Notice } from '@/shared/ui/ui';
 
 type SortOption = 'newest' | 'price_asc' | 'price_desc';
 
 export function SammiBuyCatalogPage() {
+  const t = useT();
   const [params, setParams] = useSearchParams();
   const categories = usePlatformStore((s) => s.categories);
   const products = usePlatformStore((s) => s.products);
@@ -216,12 +218,10 @@ export function SammiBuyCatalogPage() {
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-gray-200 pb-6">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
-            SAMMI BUY · Настоящие товары
+            {t('buy_kicker')}
           </p>
-          <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">Магазин одежды</h1>
-          <p className="mt-2 max-w-2xl text-sm text-gray-600">
-            Только реальные товары от подключённых магазинов и ателье. Быстрый выбор стандартного размера (XS–XXL) и оплата через Kaspi без обязательной регистрации.
-          </p>
+          <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">{t('buy_heading')}</h1>
+          <p className="mt-2 max-w-2xl text-sm text-gray-600">{t('buy_sub')}</p>
         </div>
         {canPublish ? (
           <button
@@ -475,7 +475,7 @@ export function SammiBuyCatalogPage() {
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Поиск по названию, ткани или продавцу…"
+          placeholder={t('buy_search_placeholder')}
           className="min-w-[220px] flex-1 border border-gray-200 bg-paper px-4 py-3 text-sm outline-none focus:border-ink"
         />
         <select
@@ -484,16 +484,16 @@ export function SammiBuyCatalogPage() {
           onChange={(e) => setSort(e.target.value as SortOption)}
           className="border border-gray-200 bg-paper px-3.5 py-3 text-sm"
         >
-          <option value="newest">Сначала новые</option>
-          <option value="price_asc">Сначала дешевле</option>
-          <option value="price_desc">Сначала дороже</option>
+          <option value="newest">{t('buy_sort_newest')}</option>
+          <option value="price_asc">{t('buy_sort_asc')}</option>
+          <option value="price_desc">{t('buy_sort_desc')}</option>
         </select>
       </div>
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[16rem_1fr]">
         <aside aria-label="Фильтры" className="h-fit space-y-5 border border-gray-200 bg-paper p-5">
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">Категории</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">{t('categories_title')}</h2>
             <ul className="mt-2.5 space-y-1 text-sm">
               <li>
                 <button
@@ -501,7 +501,7 @@ export function SammiBuyCatalogPage() {
                   onClick={() => setCategoryFilter(null)}
                   className={selectedCategory === null ? 'font-semibold text-brand-600' : 'text-gray-800 hover:text-brand-500'}
                 >
-                  Все ({products.length})
+                  {t('all')} ({products.length})
                 </button>
               </li>
               {categories.map((cat) => (
@@ -524,7 +524,7 @@ export function SammiBuyCatalogPage() {
           </div>
 
           <div className="border-t border-gray-100 pt-4">
-            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">Размер (XS–XXL)</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">{t('buy_size_filter')}</h2>
             <div className="mt-2 grid grid-cols-3 gap-1.5">
               {STANDARD_SIZES.map((sz) => (
                 <button
@@ -540,7 +540,7 @@ export function SammiBuyCatalogPage() {
           </div>
 
           <div className="border-t border-gray-100 pt-4">
-            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">Цена (₸)</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">{t('buy_price_filter')}</h2>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <input type="number" placeholder="От" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} className="border border-gray-200 bg-milk px-2 py-1.5 text-xs" />
               <input type="number" placeholder="До" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} className="border border-gray-200 bg-milk px-2 py-1.5 text-xs" />
@@ -551,7 +551,7 @@ export function SammiBuyCatalogPage() {
         <section>
           {products.length === 0 ? (
             <div className="border border-gray-200 bg-paper p-12 text-center">
-              <h2 className="font-display text-3xl font-bold text-ink">В каталоге пока нет опубликованных товаров</h2>
+              <h2 className="font-display text-3xl font-bold text-ink">{t('buy_empty_title')}</h2>
               <p className="mx-auto mt-3 max-w-lg text-sm text-gray-600">
                 Мы не добавляем фальшивые товары и выдуманных продавцов. Подключённые бренды и ателье публикуют свои реальные изделия с фото, размерами XS–XXL и реквизитами Kaspi.
               </p>
@@ -686,7 +686,7 @@ export function SammiBuyCatalogPage() {
                               : 'bg-brand-500 text-paper hover:bg-brand-600'
                           }`}
                         >
-                          {inCartItem ? '❤️ В корзине' : '🤍 В корзину'}
+                          {inCartItem ? t('buy_in_cart') : t('buy_add_cart')}
                         </button>
                       </div>
                     </div>
@@ -746,7 +746,7 @@ export function SammiBuyCatalogPage() {
                 </span>
                 <div>
                   <p className="text-xs font-semibold text-ink">
-                    Корзина {bottomCartExpanded ? '▾' : '▴'}
+                    {t('cart_title')} {bottomCartExpanded ? '▾' : '▴'}
                   </p>
                   <p className="text-sm font-bold text-brand-600">{formatKzt(cartTotal)}</p>
                 </div>
@@ -756,7 +756,7 @@ export function SammiBuyCatalogPage() {
                 to="/cart"
                 className="bg-ink px-6 py-3 text-xs font-semibold uppercase tracking-wider text-paper transition-colors hover:bg-brand-500"
               >
-                Оформить заказ →
+                {t('checkout_cta')}
               </Link>
             </div>
           </div>

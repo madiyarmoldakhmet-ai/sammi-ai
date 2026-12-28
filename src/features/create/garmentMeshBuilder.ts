@@ -1395,6 +1395,7 @@ export function buildShrinkwrappedGarment(
   fabric: FabricItem,
   details: CreateGarmentDetails,
   env: BodyEnvelope,
+  bodyType: 'female' | 'male' | 'neutral' = 'female',
 ): {
   group: THREE.Group;
   textures: THREE.Texture[];
@@ -2035,9 +2036,9 @@ export function buildShrinkwrappedGarment(
   if (isBottom) {
     const waistRiseOffset =
       details.waistRise === 'low'
-        ? -0.078 // Низкая / заниженная посадка на бёдрах (low-rise)
+        ? -0.095 // True low-rise sitting low on hip bones (~9.5cm below natural waist)
         : details.waistRise === 'high'
-          ? 0.042 // Высокая посадка выше талии (high-rise)
+          ? 0.045 // True high-rise above natural waist
           : 0;
     const waistTopY = env.waistY + 0.005 + waistRiseOffset;
 
@@ -2078,11 +2079,23 @@ export function buildShrinkwrappedGarment(
       // joined cleanly along the center front fly & center back seat seam (x = 0) above the crotch —
       // ZERO separate pelvis box, ZERO horizontal shelf, ZERO saddlebag double-bump, ZERO rear glute undercut!
       const isJeans = garmentType === 'jeans';
-      const ease = (isJeans ? 0.015 : 0.015) + fitAdd;
+      const legStyle = details.legStyle ?? 'straight';
+      const ease = (legStyle === 'flare' || legStyle === 'skinny' ? 0.006 : 0.011) + fitAdd * 0.6;
       const crotchY = env.hipsY - 0.125;
-      const baseLegEndT = details.length === 'cropped' ? 0.72 : 0.98;
-      const legEndT = THREE.MathUtils.clamp(baseLegEndT + lengthAdjustM * 1.4, 0.24, 0.99);
-      const straightness = isJeans ? (details.fit === 'slim' ? 0.24 : 0.44) : 0.36;
+      const baseLegEndT = details.length === 'cropped' ? 0.72 : 0.99;
+      const legEndT = THREE.MathUtils.clamp(baseLegEndT + lengthAdjustM * 1.4, 0.24, 0.995);
+      const straightness =
+        legStyle === 'skinny'
+          ? 0.05
+          : legStyle === 'flare'
+            ? 0.10
+            : legStyle === 'wide'
+              ? 0.85
+              : isJeans
+                ? details.fit === 'slim'
+                  ? 0.14
+                  : 0.34
+                : 0.30;
 
       const waistSampleR = (y: number, theta: number) => sampleTorsoBodyR(env, y, theta) + ease;
 
@@ -2122,12 +2135,22 @@ export function buildShrinkwrappedGarment(
           for (let j = 0; j < segs; j++) {
             const phi = (j / segs) * Math.PI * 2 - Math.PI;
             const bodyR = sampleLimbBodyR(limb, THREE.MathUtils.clamp(t, 0, 1), phi);
-            const relaxed = Math.max(
+            let targetR = Math.max(
               bodyR + localEase,
-              THREE.MathUtils.lerp(bodyR + localEase, thighAvgR * 0.90 + localEase, straightness * (1 - fracFromAnkle)),
+              THREE.MathUtils.lerp(bodyR + localEase, thighAvgR * 0.88 + localEase, straightness * (1 - fracFromAnkle)),
             );
+            // TRUE FLARE / BELL-BOTTOM GEOMETRY: fitted to knee, dramatic bell flare from knee down to ankle!
+            if (legStyle === 'flare' && fracFromAnkle < 0.52) {
+              const flareFrac = 1 - fracFromAnkle / 0.52; // 0 at knee -> 1 at ankle hem
+              const flareBell = Math.pow(flareFrac, 1.38) * 0.078;
+              const flareWave = Math.sin(phi * 5) * 0.0055 * flareFrac;
+              targetR += flareBell + flareWave;
+            } else if (legStyle === 'wide') {
+              const wideBoost = (1 - fracFromAnkle * 0.65) * 0.044;
+              targetR += wideBoost;
+            }
             const fold = Math.sin(phi * 4 + t * 7) * 0.0014 * Math.sin(fracFromAnkle * Math.PI);
-            radii[j] = relaxed + fold;
+            radii[j] = targetR + fold;
           }
           smoothRadiusRing(radii, i <= 2 || i >= legRings - 2 ? 5 : 2, true);
 
@@ -2607,32 +2630,52 @@ export function buildShrinkwrappedGarment(
       }
     }
 
-    // Fitted black base tank top on upper body (reveals exact body proportions without hiding waist/hips)
-    {
+    // Female mannequin: fitted full black tank top WITH shoulder straps (NOT a bandeau crop top!).
+    // Male mannequin: bare torso (fitted black shorts only when no top is worn).
+    if (bodyType !== 'male') {
       const baseBlackMat = new THREE.MeshStandardMaterial({
-        color: 0x171619,
-        roughness: 0.78,
-        metalness: 0.04,
+        color: 0x151417,
+        roughness: 0.76,
+        metalness: 0.03,
         side: THREE.DoubleSide,
       });
       const tankBottomY =
         details.waistRise === 'low'
-          ? env.waistY + 0.035 // Keeps midriff subtly visible with low-rise jeans/skirts
-          : Math.max(waistTopY - 0.01, env.waistY - 0.01);
-      const { mesh: baseTank } = buildContouredTorsoMesh({
+          ? env.waistY + 0.015 // Fitted tank ending right at natural waist so low-rise jeans clearly show!
+          : Math.max(waistTopY - 0.012, env.waistY - 0.025);
+      const { mesh: baseTank, sampleR: tankSampleR } = buildContouredTorsoMesh({
         yBottom: tankBottomY,
-        yTopBack: env.shoulderY - 0.015,
-        neckDropFront: 0.085,
-        baseEase: 0.007,
-        drapeFromChest: 0.02,
+        yTopBack: env.shoulderY + 0.012,
+        neckDropFront: 0.068,
+        baseEase: 0.0045,
+        drapeFromChest: 0.01,
         hemFlare: 0,
         pleatAmp: 0,
-        foldAmp: 0.0005,
-        rings: 24,
-        segs: 44,
+        foldAmp: 0.0003,
+        rings: 28,
+        segs: 48,
       });
       baseTank.material = baseBlackMat;
       group.add(baseTank);
+
+      // Two fitted black tank-top shoulder straps running cleanly over left & right shoulders (front -> shoulder -> back)
+      for (const side of [-1, 1] as const) {
+        const xStrap = side * 0.088;
+        const yFront = env.shoulderY - 0.048;
+        const yTop = env.shoulderY + 0.028;
+        const yBack = env.shoulderY - 0.042;
+        const zFront = Math.max(0.055, tankSampleR(yFront, side * 0.42) * Math.cos(0.42) + 0.005);
+        const zBack = -Math.max(0.052, tankSampleR(yBack, Math.PI - side * 0.42) * Math.cos(0.42) + 0.005);
+        const strapCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(xStrap, yFront, zFront),
+          new THREE.Vector3(xStrap * 0.96, yTop, zFront * 0.35),
+          new THREE.Vector3(xStrap * 0.96, yTop, zBack * 0.35),
+          new THREE.Vector3(xStrap, yBack, zBack),
+        ]);
+        const strapGeom = new THREE.TubeGeometry(strapCurve, 18, 0.013, 8, false);
+        strapGeom.scale(1.25, 1, 0.45);
+        group.add(new THREE.Mesh(strapGeom, baseBlackMat));
+      }
     }
 
     return { group, textures: allTextures, clothSims, physicsProfile };
@@ -2648,8 +2691,10 @@ export function buildShrinkwrappedGarment(
   const isCoat = garmentType === 'coat';
   const isDress = garmentType === 'dress';
 
+  // Tailored, body-hugging ease by default so garments conform cleanly to bust, waist, and hips
   const baseEase =
-    (isTshirt ? 0.016 : isShirt ? 0.017 : isDress ? 0.017 : isHoodie ? 0.021 : isJacket ? 0.022 : 0.024) + fitAdd;
+    (isTshirt ? 0.0075 : isShirt ? 0.009 : isDress ? 0.007 : isHoodie ? 0.013 : isJacket ? 0.014 : 0.016) +
+    fitAdd * 0.75;
 
   const yBottom = isDress
     ? THREE.MathUtils.clamp(
@@ -2699,10 +2744,25 @@ export function buildShrinkwrappedGarment(
     yTopBack,
     neckDropFront,
     baseEase,
-    drapeFromChest: isTshirt ? 0.50 : isHoodie ? 0.68 : isCoat ? 0.88 : isJacket ? 0.78 : isDress ? 0.18 : 0.42,
-    hemFlare: isDress ? 0.46 : isCoat ? 0.24 : 0.0,
-    pleatAmp: isDress ? 0.026 : isCoat ? 0.011 : 0.0,
-    foldAmp: isTshirt || isShirt ? 0.0022 : 0.0032,
+    drapeFromChest:
+      details.fit === 'oversized'
+        ? isCoat
+          ? 0.82
+          : 0.62
+        : isTshirt
+          ? 0.14
+          : isShirt
+            ? 0.18
+            : isDress
+              ? 0.06
+              : isHoodie
+                ? 0.36
+                : isJacket
+                  ? 0.44
+                  : 0.55,
+    hemFlare: isDress ? 0.38 : isCoat ? 0.22 : 0.0,
+    pleatAmp: isDress ? 0.022 : isCoat ? 0.010 : 0.0,
+    foldAmp: isTshirt || isShirt ? 0.0016 : 0.0024,
     rings: isCoat || isDress ? 56 : 44,
     segs: 64,
   });
@@ -2857,28 +2917,28 @@ export function buildShrinkwrappedGarment(
     }
   }
 
-  // Fitted black base shorts for non-dress tops (keeps lower body neatly dressed in black fitted basewear)
+  // Fitted short black base shorts for non-dress tops (both female & male mannequins wear fitted short black shorts!)
   if (garmentType !== 'dress') {
     const baseBlackMat = new THREE.MeshStandardMaterial({
-      color: 0x171619,
-      roughness: 0.78,
-      metalness: 0.04,
+      color: 0x151417,
+      roughness: 0.76,
+      metalness: 0.03,
       side: THREE.DoubleSide,
     });
-    const shortsTopY = Math.min(env.waistY - 0.01, yBottom + 0.045);
-    const shortsBottomY = env.hipsY - 0.145;
-    if (shortsTopY > shortsBottomY + 0.06) {
+    const shortsTopY = Math.min(env.waistY - 0.015, yBottom + 0.04);
+    const shortsBottomY = env.hipsY - 0.135;
+    if (shortsTopY > shortsBottomY + 0.05) {
       const { mesh: baseShorts } = buildContouredTorsoMesh({
         yBottom: shortsBottomY,
         yTopBack: shortsTopY,
         neckDropFront: 0,
-        baseEase: 0.006,
-        drapeFromChest: 0.02,
-        hemFlare: 0.02,
+        baseEase: 0.004,
+        drapeFromChest: 0.01,
+        hemFlare: 0,
         pleatAmp: 0,
-        foldAmp: 0.0004,
-        rings: 18,
-        segs: 44,
+        foldAmp: 0.0003,
+        rings: 20,
+        segs: 48,
       });
       baseShorts.material = baseBlackMat;
       group.add(baseShorts);

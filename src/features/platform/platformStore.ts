@@ -1211,7 +1211,7 @@ export const usePlatformStore = create<PlatformStoreState>()(
         }),
     }),
     {
-      name: 'sammi-platform-store-v3',
+      name: 'sammi-platform-store-v4',
       merge: (persistedState, currentState) => {
         const persisted = (persistedState ?? {}) as Partial<PlatformStoreState>;
         const existingFabrics = Array.isArray(persisted.fabrics) ? persisted.fabrics : [];

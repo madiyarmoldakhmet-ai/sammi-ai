@@ -21,7 +21,7 @@ import type {
 const API_BASE =
   ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api').replace(/\/$/, '');
 
-const TOKEN_STORAGE_KEY = 'sammi_session_token_v1';
+const TOKEN_STORAGE_KEY = 'sammi_session_token_v2';
 
 export function getSessionToken(): string | null {
   try {

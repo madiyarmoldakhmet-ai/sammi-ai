@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { SAMMI_OWNER_EMAIL } from '@/features/platform/types';
+import { useT } from '@/shared/i18n/i18n';
 
 const FAQ = [
   {
@@ -21,22 +22,19 @@ const FAQ = [
 ];
 
 export function SupportPage() {
+  const t = useT();
   return (
     <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
       <div className="border-b border-gray-200 pb-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">Поддержка SAMMI</p>
-        <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">Чем мы можем помочь?</h1>
-        <p className="mt-2 text-sm text-gray-600">
-          По любым вопросам по заказам, индивидуальному пошиву и сотрудничеству с ателье и брендами.
-        </p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">{t('sup_kicker')}</p>
+        <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">{t('sup_title')}</h1>
+        <p className="mt-2 text-sm text-gray-600">{t('sup_sub')}</p>
       </div>
 
       <section className="mt-8 grid gap-6 sm:grid-cols-2">
         <div className="border border-gray-200 bg-paper p-6">
-          <p className="text-xs font-semibold uppercase tracking-wider text-brand-500">Служба поддержки и партнёрство</p>
-          <p className="mt-3 text-sm text-gray-700">
-            Напишите нам напрямую — мы отвечаем по заказам, возвратам и подключению ателье/магазинов:
-          </p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-brand-500">{t('sup_contact_title')}</p>
+          <p className="mt-3 text-sm text-gray-700">{t('sup_contact_desc')}</p>
           <a
             href={`mailto:${SAMMI_OWNER_EMAIL}`}
             className="mt-4 inline-block bg-ink px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-500"
@@ -46,23 +44,23 @@ export function SupportPage() {
         </div>
 
         <div className="border border-gray-200 bg-paper p-6">
-          <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">Быстрые переходы</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">{t('sup_quick_links')}</p>
           <div className="mt-3 flex flex-col gap-2 text-sm">
             <Link to="/create" className="font-medium text-brand-500 underline underline-offset-4">
-              CREATE — создать одежду →
+              {t('menu_create')} →
             </Link>
             <Link to="/buy" className="font-medium text-ink underline underline-offset-4 hover:text-brand-500">
-              BUY — каталог готовой одежды →
+              {t('menu_buy')} →
             </Link>
             <Link to="/account" className="font-medium text-ink underline underline-offset-4 hover:text-brand-500">
-              Личный кабинет и история заказов →
+              {t('menu_account')} →
             </Link>
           </div>
         </div>
       </section>
 
       <section className="mt-10 space-y-4">
-        <h2 className="font-display text-2xl font-bold">Частые вопросы</h2>
+        <h2 className="font-display text-2xl font-bold">{t('sup_faq_title')}</h2>
         <div className="divide-y divide-gray-200 border border-gray-200 bg-paper">
           {FAQ.map((item) => (
             <details key={item.q} className="group p-5">

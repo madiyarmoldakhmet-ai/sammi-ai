@@ -12,6 +12,7 @@ import {
   type CustomDesignProject,
   type FabricItem,
 } from '@/features/platform/types';
+import { useT } from '@/shared/i18n/i18n';
 import { Notice } from '@/shared/ui/ui';
 
 const DEFAULT_CITIES = ['Алматы', 'Астана', 'Шымкент', 'Караганда', 'Актобе'];
@@ -26,6 +27,7 @@ export function TailoringBiddingPanel({
   onBack: () => void;
 }) {
   const allAteliers = usePlatformStore((s) => s.ateliers);
+  const t = useT();
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
   const tailoringRequests = usePlatformStore((s) => s.tailoringRequests);
   const orders = usePlatformStore((s) => s.orders);
@@ -332,7 +334,7 @@ export function TailoringBiddingPanel({
         ) : null}
 
         <Link to="/account?tab=orders" className="block w-full border border-ink py-2.5 text-center text-xs font-semibold">
-          Отслеживать в Личном кабинете →
+          {t('tb_track_btn')}
         </Link>
       </div>
     );
@@ -344,12 +346,12 @@ export function TailoringBiddingPanel({
       <div className="flex items-center justify-between border-b border-gray-100 pb-3">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-brand-500">
-            Индивидуальный пошив · CREATE
+            {t('tb_kicker')}
           </p>
-          <h2 className="font-display text-2xl font-bold text-ink">Выбор города и ателье</h2>
+          <h2 className="font-display text-2xl font-bold text-ink">{t('tb_title')}</h2>
         </div>
         <button type="button" onClick={onBack} className="text-xs text-gray-600 hover:text-ink">
-          ← Назад
+          {t('back')}
         </button>
       </div>
 
@@ -357,7 +359,7 @@ export function TailoringBiddingPanel({
 
       {/* Step 1: City */}
       <div>
-        <label htmlFor="tb-city" className="block font-semibold text-ink">Шаг 1. Выберите город</label>
+        <label htmlFor="tb-city" className="block font-semibold text-ink">{t('tb_step1')}</label>
         <select
           id="tb-city"
           value={selectedCity}
@@ -376,8 +378,8 @@ export function TailoringBiddingPanel({
       {/* Step 2: Select up to 3 partner ateliers */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="font-semibold text-ink">Шаг 2. Выберите до 3 ателье</span>
-          <span className="font-semibold text-brand-500">Выбрано: {selectedAtelierIds.length} / 3</span>
+          <span className="font-semibold text-ink">{t('tb_step2')}</span>
+          <span className="font-semibold text-brand-500">{t('tb_selected')}: {selectedAtelierIds.length} / 3</span>
         </div>
 
         {cityAteliers.length === 0 ? (
@@ -410,7 +412,7 @@ export function TailoringBiddingPanel({
                       </p>
                     </div>
                     <span className={`border px-2 py-0.5 text-[10px] font-semibold ${checked ? 'border-brand-500 bg-brand-500 text-paper' : 'border-gray-300 bg-paper text-gray-600'}`}>
-                      {checked ? 'Выбрано' : 'Выбрать'}
+                      {checked ? t('tb_chosen') : t('tb_choose')}
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] text-gray-700">{at.description}</p>
@@ -437,7 +439,7 @@ export function TailoringBiddingPanel({
       {cityAteliers.length > 0 ? (
         <div className="space-y-3 border-t border-gray-100 pt-3">
           <div>
-            <label htmlFor="tb-phone" className="block font-semibold text-ink">Ваш телефон для уведомлений *</label>
+            <label htmlFor="tb-phone" className="block font-semibold text-ink">{t('tb_phone_label')}</label>
             <input
               id="tb-phone"
               type="tel"
@@ -453,7 +455,7 @@ export function TailoringBiddingPanel({
             disabled={busy || selectedAtelierIds.length === 0}
             className="w-full bg-brand-500 py-3 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600 disabled:opacity-50"
           >
-            {busy ? 'Отправка заявки…' : `Отправить заявку выбранным ателье (${selectedAtelierIds.length})`}
+            {busy ? '…' : `${t('tb_send_btn')} (${selectedAtelierIds.length})`}
           </button>
         </div>
       ) : null}

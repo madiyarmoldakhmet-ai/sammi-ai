@@ -66,9 +66,19 @@ function buildClientPrompt(input: {
     : 'paired with fitted black basic shorts and clean black studio shoes';
 
   const extras: string[] = [];
-  if (input.details.fit && input.details.fit !== 'regular') extras.push(`${input.details.fit} fit`);
-  if (isBottom && input.details.waistRise === 'low') extras.push('low-rise waist sitting low on the hips');
-  else if (isBottom && input.details.waistRise === 'high') extras.push('high-waisted rise above natural waist');
+  if (input.details.fit && input.details.fit !== 'regular') extras.push(`${input.details.fit} tailored fit`);
+  if (isBottom && input.details.waistRise === 'low') {
+    extras.push('very low-rise waistband sitting low on the hip bones below the navel');
+  } else if (isBottom && input.details.waistRise === 'high') {
+    extras.push('high-waisted rise above natural waist');
+  }
+  if ((input.garmentType === 'jeans' || input.garmentType === 'trousers') && input.details.legStyle === 'flare') {
+    extras.push('dramatic flared bell-bottom legs, fitted tightly through hips and knees with wide flared hem from knee to floor');
+  } else if ((input.garmentType === 'jeans' || input.garmentType === 'trousers') && input.details.legStyle === 'wide') {
+    extras.push('wide-leg palazzo silhouette');
+  } else if ((input.garmentType === 'jeans' || input.garmentType === 'trousers') && input.details.legStyle === 'skinny') {
+    extras.push('skinny fitted leg silhouette');
+  }
   if (input.details.length === 'cropped') {
     extras.push(input.garmentType === 'skirt' || input.garmentType === 'dress' ? 'mini mid-thigh length' : 'cropped length');
   } else if (input.details.length && input.details.length !== 'regular') {
@@ -95,7 +105,7 @@ function buildClientPrompt(input: {
   if (input.details.printText.trim()) extras.push(`minimalist chest text "${input.details.printText.trim()}"`);
 
   return [
-    `High-fashion luxury lookbook studio photograph, ${angleMap[input.directionIndex]}.`,
+    `High-fashion luxury lookbook full-body studio photograph (head-to-toe framing showing full face and entire outfit), ${angleMap[input.directionIndex]}.`,
     `A real ${bodyMap[input.bodyType]} (${Math.round(input.heightCm)} cm tall, ${Math.round(input.weightKg)} kg build${input.measurementsText ? `, exact body proportions: ${input.measurementsText}` : ''}) standing naturally on a seamless warm off-white studio cyclorama.`,
     input.faceReferenceNote
       ? 'Preserve the exact facial identity, expression, and natural features matching the user uploaded face reference while strictly keeping the specified height, weight, and body proportions.'

@@ -17,6 +17,7 @@ const SLEEVES = ['short', 'long', 'dropped', 'sleeveless', 'raglan'] as const;
 const CUFFS = ['none', 'ribbed', 'buttoned', 'raw'] as const;
 const LENGTHS = ['cropped', 'regular', 'elongated', 'midi', 'maxi'] as const;
 const WAIST_RISES = ['low', 'mid', 'high'] as const;
+const LEG_STYLES = ['straight', 'flare', 'wide', 'skinny'] as const;
 const FITS = ['slim', 'regular', 'relaxed', 'oversized'] as const;
 const PATTERNS = [
   'solid',
@@ -53,6 +54,7 @@ export const DetailsPatchSchema = z
       typeof v === 'number' && Number.isFinite(v) ? Math.max(-20, Math.min(20, Math.round(v))) : undefined,
     ),
     waistRise: safeEnum(WAIST_RISES),
+    legStyle: safeEnum(LEG_STYLES),
     fit: safeEnum(FITS),
     printText: z.unknown().transform((v) => (typeof v === 'string' ? v.slice(0, 24) : undefined)),
     pattern: safeEnum(PATTERNS),
@@ -80,6 +82,7 @@ export const DetailsPatchSchema = z
       length?: (typeof LENGTHS)[number];
       lengthAdjustCm?: number;
       waistRise?: (typeof WAIST_RISES)[number];
+      legStyle?: (typeof LEG_STYLES)[number];
       fit?: (typeof FITS)[number];
       printText?: string;
       pattern?: (typeof PATTERNS)[number];
@@ -179,6 +182,7 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - length: "cropped" | "regular" | "elongated" | "midi" | "maxi" ("cropped" = мини / укороченная, "regular" = выше колена / стандартная, "elongated" = по колено / удлинённая, "midi" = миди, "maxi" = макси в пол)
   - lengthAdjustCm: число от -20 до +20 (точная корректировка длины в см; отрицательное значение делает изделие заметно короче — если пользователь пишет «короче», «ещё короче», «мини», «короткая юбка/платье/топ», обязательно ставь length: "cropped" и при запросе «ещё короче / очень короткая / ультра-мини» добавляй отрицательный lengthAdjustCm от -6 до -14)
   - waistRise: "low" | "mid" | "high" (высота посадки пояса для джинсов, брюк и юбок: если пользователь пишет «низкая посадка / низкой посадке / заниженная талия / на бёдрах / low rise» — обязательно ставь waistRise: "low"; если «высокая посадка / завышенная талия / закрыть живот» — "high"; если «средняя посадка» — "mid")
+  - legStyle: "straight" | "flare" | "wide" | "skinny" (силуэт штанин для джинсов и брюк: если просят «клёш / клеш / расклешённые / flare» — ОБЯЗАТЕЛЬНО ставь legStyle: "flare"; если «трубы / широкие / палаццо / багги» — "wide"; если «скинни / узкие» — "skinny")
   - fit: "slim" | "regular" | "relaxed" | "oversized"
   - ВАЖНО: пользователь создаёт СТРОГО ОДИН предмет одежды за раз. Если просят «закрыть живот» у топа/футболки/худи — ставь length: "regular" или "elongated" и lengthAdjustCm: 6; у низа — waistRise: "high". Если просят цветочное платье без уточнения цветов — сам выбери красивый цветочный вариант (pattern: "floral") и подходящую ткань. Если ткань не указана — предложи подходящую самостоятельно.
   - ВАЖНО ПО ЦВЕТАМ И ОПЕЧАТКАМ: всегда понимай разговорную речь и опечатки (например, «темро сини / темно синий / тёмно-синий / dark blue» -> colorFamily: "navy"; «бардовый / бордовый / бардо / винный» -> colorFamily: "burgundy").

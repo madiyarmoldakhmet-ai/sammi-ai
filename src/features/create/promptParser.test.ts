@@ -81,5 +81,10 @@ describe('interpretDesignPrompt', () => {
     expect(burgundySkirt.garmentType).toBe('skirt');
     expect(burgundySkirt.colorFamily).toBe('burgundy');
     expect(burgundySkirt.detailsPatch.waistRise).toBe('high');
+
+    const flareJeans = interpretDesignPrompt('джинсы клеш на низкой посадке', 'tshirt');
+    expect(flareJeans.garmentType).toBe('jeans');
+    expect(flareJeans.detailsPatch.legStyle).toBe('flare');
+    expect(flareJeans.detailsPatch.waistRise).toBe('low');
   });
 });

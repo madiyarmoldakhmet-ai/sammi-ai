@@ -18,6 +18,7 @@ import {
   type PlacedGarmentDetail,
   type SizeSelection,
 } from '@/features/platform/types';
+import { useT } from '@/shared/i18n/i18n';
 import { uploadSammiImage } from '@/shared/lib/imageUpload';
 import { Notice } from '@/shared/ui/ui';
 import {
@@ -144,6 +145,7 @@ async function extractColorFamilyFromImage(dataUrl: string): Promise<{ hex: stri
 }
 
 export function CreateWizardPage() {
+  const t = useT();
   const allFabrics = usePlatformStore((s) => s.fabrics);
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
   const registeredUser = usePlatformStore((s) => s.registeredUser);
@@ -429,7 +431,7 @@ export function CreateWizardPage() {
               <>
                 <div className="space-y-2 border border-brand-500/30 bg-milk p-4">
                   <p className="text-xs font-semibold uppercase tracking-wider text-brand-500">
-                    Параметры тела (обязательно)
+                    {t('create_reg_body_required')}
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -437,37 +439,37 @@ export function CreateWizardPage() {
                       onClick={() => setRegGender('female')}
                       className={`border py-2 text-xs font-semibold ${regGender === 'female' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-paper'}`}
                     >
-                      Женская модель
+                      {t('female_model')}
                     </button>
                     <button
                       type="button"
                       onClick={() => setRegGender('male')}
                       className={`border py-2 text-xs font-semibold ${regGender === 'male' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-paper'}`}
                     >
-                      Мужская модель
+                      {t('male_model')}
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 pt-1 text-xs">
                     <label className="space-y-1">
-                      <span className="font-semibold">Рост (см) *</span>
+                      <span className="font-semibold">{t('height')} ({t('cm')}) *</span>
                       <input type="number" required min={120} max={230} placeholder="168" value={regHeight} onChange={(e) => setRegHeight(e.target.value)} className="w-full border border-gray-200 bg-paper px-3 py-2 text-sm" />
                     </label>
                     <label className="space-y-1">
-                      <span className="font-semibold">Вес (кг) *</span>
+                      <span className="font-semibold">{t('weight')} ({t('kg')}) *</span>
                       <input type="number" required min={30} max={220} placeholder="56" value={regWeight} onChange={(e) => setRegWeight(e.target.value)} className="w-full border border-gray-200 bg-paper px-3 py-2 text-sm" />
                     </label>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-xs">
                     <label className="space-y-1">
-                      <span className="font-semibold">Грудь (см) *</span>
+                      <span className="font-semibold">{t('chest')} ({t('cm')}) *</span>
                       <input type="number" required min={50} max={180} placeholder="88" value={regChest} onChange={(e) => setRegChest(e.target.value)} className="w-full border border-gray-200 bg-paper px-3 py-2 text-sm" />
                     </label>
                     <label className="space-y-1">
-                      <span className="font-semibold">Талия (см) *</span>
+                      <span className="font-semibold">{t('waist')} ({t('cm')}) *</span>
                       <input type="number" required min={40} max={160} placeholder="64" value={regWaist} onChange={(e) => setRegWaist(e.target.value)} className="w-full border border-gray-200 bg-paper px-3 py-2 text-sm" />
                     </label>
                     <label className="space-y-1">
-                      <span className="font-semibold">Бёдра (см) *</span>
+                      <span className="font-semibold">{t('hips')} ({t('cm')}) *</span>
                       <input type="number" required min={55} max={190} placeholder="94" value={regHips} onChange={(e) => setRegHips(e.target.value)} className="w-full border border-gray-200 bg-paper px-3 py-2 text-sm" />
                     </label>
                   </div>
@@ -527,10 +529,10 @@ export function CreateWizardPage() {
               className="w-full bg-brand-500 py-3.5 text-sm font-semibold uppercase tracking-[0.14em] text-paper transition-colors hover:bg-brand-600 disabled:opacity-50"
             >
               {authBusy
-                ? 'Подключаемся…'
+                ? '…'
                 : authMode === 'register'
-                  ? 'Зарегистрироваться и открыть CREATE'
-                  : 'Войти и открыть CREATE'}
+                  ? t('create_reg_submit')
+                  : t('create_login_submit')}
             </button>
           </form>
         </div>
@@ -579,9 +581,9 @@ export function CreateWizardPage() {
         <form onSubmit={handleSaveRequiredBody} className="space-y-5 border border-gray-200 bg-paper p-7 sm:p-8 text-sm">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
-              Шаг перед входом в CREATE
+              {t('create_reg_subtitle')}
             </p>
-            <h1 className="mt-2 font-display text-3xl font-bold">Заполните параметры тела</h1>
+            <h1 className="mt-2 font-display text-3xl font-bold">{t('create_reg_body_title')}</h1>
             <p className="mt-2 text-xs leading-relaxed text-gray-600">
               Без указания пола, роста, веса и параметров тела переход к CREATE невозможен — 3D-манекен и персональная
               модель строятся точно по вашим данным.
@@ -629,7 +631,7 @@ export function CreateWizardPage() {
             </label>
           </div>
           <button type="submit" className="w-full bg-brand-500 py-3.5 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600">
-            Сохранить и открыть CREATE →
+            {t('create_save_body_submit')}
           </button>
         </form>
       </main>
@@ -1501,6 +1503,25 @@ export function CreateWizardPage() {
                       </select>
                     </label>
                   ) : null}
+                  {garmentType === 'jeans' || garmentType === 'trousers' ? (
+                    <label className="space-y-0.5">
+                      <span className="font-semibold">{t('create_leg_style')}</span>
+                      <select
+                        value={details.legStyle ?? 'straight'}
+                        onChange={(e) =>
+                          handleUpdateDetails({
+                            legStyle: e.target.value as NonNullable<CreateGarmentDetails['legStyle']>,
+                          })
+                        }
+                        className="w-full border border-gray-200 bg-milk px-2 py-1.5"
+                      >
+                        <option value="straight">{t('create_leg_straight')}</option>
+                        <option value="flare">{t('create_leg_flare')}</option>
+                        <option value="wide">{t('create_leg_wide')}</option>
+                        <option value="skinny">{t('create_leg_skinny')}</option>
+                      </select>
+                    </label>
+                  ) : null}
                   <label className="space-y-0.5">
                     <span className="font-semibold">Карманы</span>
                     <select value={details.pockets} onChange={(e) => handleUpdateDetails({ pockets: e.target.value as CreateGarmentDetails['pockets'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
@@ -1658,7 +1679,7 @@ export function CreateWizardPage() {
                 : 'border-brand-500 bg-brand-50 text-brand-600 hover:bg-brand-100'
             }`}
           >
-            Ткани ({fabrics.length})
+            {t('create_fabrics')} ({fabrics.length})
           </button>
 
           <button
@@ -1671,7 +1692,7 @@ export function CreateWizardPage() {
                 : 'border-gray-200 bg-milk text-gray-800 hover:border-ink'
             }`}
           >
-            Фигура · {heightCm} см / {weightKg} кг
+            {t('create_body')} · {heightCm} {t('cm')} / {weightKg} {t('kg')}
           </button>
 
           <button
@@ -1680,21 +1701,21 @@ export function CreateWizardPage() {
             className="border border-gray-200 bg-milk px-3 py-2 text-xs font-medium text-gray-800 hover:border-ink sm:px-3.5 sm:py-2.5"
           >
             {filledMeasurementsCount > 0
-              ? `Точные мерки (${filledMeasurementsCount}/8)`
-              : 'Точные мерки (см)'}
+              ? `${t('create_measurements')} (${filledMeasurementsCount}/8)`
+              : t('create_measurements')}
           </button>
         </div>
 
         <div className="flex items-center gap-3">
           <span className="hidden text-xs text-gray-600 md:inline">
-            Профиль: <strong className="text-ink">{registeredUser.nickname}</strong>
+            {t('create_profile')}: <strong className="text-ink">{registeredUser.nickname}</strong>
           </span>
           <button
             type="button"
             onClick={handleOpenDonePanel}
             className="bg-pink-600 px-5 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-white transition-colors hover:bg-pink-700 sm:px-6 sm:py-2.5 sm:text-sm"
           >
-            Готово
+            {t('done')}
           </button>
         </div>
       </div>
@@ -1753,9 +1774,9 @@ export function CreateWizardPage() {
             {activePanel === 'fabrics' ? (
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                  <h2 className="font-display text-2xl font-bold">Библиотека тканей</h2>
+                  <h2 className="font-display text-2xl font-bold">{t('create_fabrics_title')}</h2>
                   <button type="button" onClick={() => setActivePanel('none')} className="text-xs text-gray-600 hover:text-ink">
-                    Скрыть ✕
+                    {t('hide')}
                   </button>
                 </div>
 
@@ -1837,9 +1858,9 @@ export function CreateWizardPage() {
             {activePanel === 'body' ? (
               <div className="space-y-5">
                 <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                  <h2 className="font-display text-2xl font-bold">Настроить фигуру</h2>
+                  <h2 className="font-display text-2xl font-bold">{t('create_body_title')}</h2>
                   <button type="button" onClick={() => setActivePanel('none')} className="text-xs text-gray-600 hover:text-ink">
-                    Скрыть ✕
+                    {t('hide')}
                   </button>
                 </div>
 
@@ -1989,14 +2010,14 @@ export function CreateWizardPage() {
                 {doneStep === 'choice' ? (
                   <>
                     <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                      <h2 className="font-display text-2xl font-bold">Готово — выберите действие</h2>
+                      <h2 className="font-display text-2xl font-bold">{t('create_done_title')}</h2>
                       <button type="button" onClick={() => setActivePanel('none')} className="text-xs text-gray-600 hover:text-ink">
-                        Назад ✕
+                        {t('hide')}
                       </button>
                     </div>
                     <p className="text-xs leading-relaxed text-gray-600">
-                      Ваш дизайн <strong>«{projectTitle}»</strong> ({selectedFabric.name}
-                      {placedDetails.length > 0 ? `, деталей: ${placedDetails.length}` : ''}) готов.
+                      <strong>«{projectTitle}»</strong> ({selectedFabric.name}
+                      {placedDetails.length > 0 ? ` · ${placedDetails.length}` : ''})
                     </p>
 
                     <div className="space-y-2.5">
@@ -2006,10 +2027,8 @@ export function CreateWizardPage() {
                         className="flex w-full items-center justify-between border border-gray-300 bg-milk p-4 text-left transition-colors hover:border-ink"
                       >
                         <div>
-                          <p className="text-sm font-bold text-ink">1. Сохранить</p>
-                          <p className="mt-0.5 text-xs text-gray-600">
-                            Сохранить дизайн в личном кабинете (доступен только вам — можно редактировать и заказать позже)
-                          </p>
+                          <p className="text-sm font-bold text-ink">{t('create_done_save')}</p>
+                          <p className="mt-0.5 text-xs text-gray-600">{t('create_done_save_desc')}</p>
                         </div>
                         <span className="text-sm font-semibold text-gray-500">→</span>
                       </button>
@@ -2020,10 +2039,8 @@ export function CreateWizardPage() {
                         className="flex w-full items-center justify-between bg-brand-500 p-4 text-left text-paper transition-colors hover:bg-brand-600"
                       >
                         <div>
-                          <p className="text-sm font-bold">2. Приобрести</p>
-                          <p className="mt-0.5 text-xs text-paper/85">
-                            Выбрать город и до 3 ателье, получить предложения по цене и срокам и оформить пошив
-                          </p>
+                          <p className="text-sm font-bold">{t('create_done_buy')}</p>
+                          <p className="mt-0.5 text-xs text-paper/85">{t('create_done_buy_desc')}</p>
                         </div>
                         <span className="text-sm font-semibold">→</span>
                       </button>
@@ -2034,10 +2051,8 @@ export function CreateWizardPage() {
                         className="flex w-full items-center justify-between border border-ink bg-paper p-4 text-left transition-colors hover:bg-ink hover:text-paper"
                       >
                         <div>
-                          <p className="text-sm font-bold">3. Посмотреть через генерацию</p>
-                          <p className="mt-0.5 text-xs opacity-80">
-                            Загрузить фото лица и увидеть одежду на персональной модели по вашим параметрам тела
-                          </p>
+                          <p className="text-sm font-bold">{t('create_done_personal')}</p>
+                          <p className="mt-0.5 text-xs opacity-80">{t('create_done_personal_desc')}</p>
                         </div>
                         <span className="text-sm font-semibold">→</span>
                       </button>
@@ -2105,7 +2120,7 @@ export function CreateWizardPage() {
       {/* BOTTOM CHAT AREA ON THE SAME CANVAS (matching wireframe sketch!) */}
       <section aria-label="Диалог с AI и загрузка фото" className="mt-4 border border-gray-200 bg-paper">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-2.5 text-xs">
-          <span className="font-semibold text-ink">AI-чат дизайна и референсы</span>
+          <span className="font-semibold text-ink">{t('create_chat_title')}</span>
           <div className="flex flex-wrap items-center gap-2.5">
             <span className={aiStatus?.configured ? 'font-medium text-emerald-700' : 'text-gray-600'}>
               {aiStatus?.configured
@@ -2196,7 +2211,7 @@ export function CreateWizardPage() {
             id="ai-chat-input"
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
-            placeholder="Опишите идею: чёрное пальто, карманы, свободная посадка..."
+            placeholder={t('create_chat_placeholder')}
             className="w-full min-w-0 flex-1 border border-gray-200 bg-milk px-4 py-2.5 text-sm outline-none focus:border-ink"
           />
 
@@ -2207,7 +2222,7 @@ export function CreateWizardPage() {
               className="flex-1 border border-gray-300 bg-milk px-3.5 py-2.5 text-xs font-medium text-ink transition-colors hover:border-ink sm:flex-none"
               title="Загрузить фото одежды, референс из Pinterest или рисунок от руки"
             >
-              📎 Фото / эскиз
+              {t('create_chat_photo')}
             </button>
 
             <button
@@ -2215,7 +2230,7 @@ export function CreateWizardPage() {
               disabled={aiBusy || (!chatInput.trim() && !pendingPhotoUrl)}
               className="flex-1 bg-brand-500 px-5 py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-brand-600 disabled:opacity-40 sm:flex-none"
             >
-              {aiBusy ? 'Анализ…' : 'Отправить'}
+              {aiBusy ? t('create_chat_analyzing') : t('create_chat_send')}
             </button>
           </div>
         </form>

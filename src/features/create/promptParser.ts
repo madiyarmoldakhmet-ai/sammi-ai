@@ -181,6 +181,18 @@ export function interpretDesignPrompt(
     notes.push('Посадка пояса: средняя');
   }
 
+  // Leg silhouette for jeans & trousers (flare / wide / skinny / straight)
+  if (/(кл[её]ш|раскл[её]ш|flare|bootcut|bell[\s-]*bottom)/i.test(q)) {
+    patch.legStyle = 'flare';
+    notes.push('Крой штанин: клёш от колена (flare)');
+  } else if (/(труб|палаццо|багги|baggy|wide[\s-]*leg|широк[а-яё]*[\s-]*(джинс|брюк|штан))/i.test(q)) {
+    patch.legStyle = 'wide';
+    notes.push('Крой штанин: широкие / трубы');
+  } else if (/(скинни|skinny|в[\s-]*обтяжк|обтягивающ)/i.test(q)) {
+    patch.legStyle = 'skinny';
+    notes.push('Крой штанин: скинни (облегающие)');
+  }
+
   // Fit
   if (/(оверсайз|oversize|объ[её]мн|широк)/i.test(q)) {
     patch.fit = 'oversized';

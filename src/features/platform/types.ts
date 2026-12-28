@@ -197,6 +197,7 @@ export interface CreateGarmentDetails {
   length: 'cropped' | 'regular' | 'elongated' | 'midi' | 'maxi';
   lengthAdjustCm?: number; // Fine continuous adjustment in cm (-20 .. +20)
   waistRise?: 'low' | 'mid' | 'high'; // Посадка пояса для джинсов, брюк, юбок
+  legStyle?: 'straight' | 'flare' | 'wide' | 'skinny'; // Силуэт штанин: прямые, клёш, широкие/трубы, скинни
   fit: 'slim' | 'regular' | 'relaxed' | 'oversized';
   printText: string;
   pattern:
