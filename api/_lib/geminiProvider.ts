@@ -32,6 +32,15 @@ const PATTERNS = [
 ] as const;
 
 const LACE_ZONES = ['hem', 'sleeves', 'neckline'] as const;
+const GRAPHIC_PLACEMENTS = [
+  'none',
+  'center_chest',
+  'left_chest',
+  'right_chest',
+  'bottom_left',
+  'bottom_right',
+  'back_center',
+] as const;
 
 function safeEnum<T extends readonly [string, ...string[]]>(values: T) {
   return z.unknown().transform((v): T[number] | undefined => {
@@ -57,6 +66,8 @@ export const DetailsPatchSchema = z
     legStyle: safeEnum(LEG_STYLES),
     fit: safeEnum(FITS),
     printText: z.unknown().transform((v) => (typeof v === 'string' ? v.slice(0, 24) : undefined)),
+    graphicPlacement: safeEnum(GRAPHIC_PLACEMENTS),
+    graphicDescription: z.unknown().transform((v) => (typeof v === 'string' ? v.trim().slice(0, 120) : undefined)),
     pattern: safeEnum(PATTERNS),
     laceZones: z.unknown().transform((v) =>
       Array.isArray(v)
@@ -85,6 +96,8 @@ export const DetailsPatchSchema = z
       legStyle?: (typeof LEG_STYLES)[number];
       fit?: (typeof FITS)[number];
       printText?: string;
+      graphicPlacement?: (typeof GRAPHIC_PLACEMENTS)[number];
+      graphicDescription?: string;
       pattern?: (typeof PATTERNS)[number];
       laceZones?: Array<(typeof LACE_ZONES)[number]>;
     };
@@ -95,6 +108,7 @@ export const CreateChatRequestSchema = z.object({
   imageDataUrl: z.string().max(6_000_000).optional().nullable(),
   currentGarment: z.enum(GARMENT_TYPES),
   currentFabricName: z.string().max(120).optional(),
+  lang: z.enum(['ru', 'kz', 'en']).optional(),
   history: z
     .array(
       z.object({
@@ -172,6 +186,7 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - ВАЖНО: «джинсовая накидка / джинсовая куртка / джинсовка / короткая куртка» -> garmentType: "jacket", materialType: "Деним", colorFamily: "blue" если не указан другой цвет, collar: "classic", buttons: "metal", zipper: "none", length: "cropped" если указано «укороченная / короткая»!
   - ВАЖНО: «пиджак / блейзер / жакет / blazer» -> garmentType: "jacket", collar: "lapel", materialType: "Шерсть" (если не указан другой материал), zipper: "none", pockets: "welt", buttons: "metal" если указаны золотые/металлические пуговицы (НЕ меняй colorFamily изделия на yellow из-за золотых пуговиц!).
   - ВАЖНО: «косуха / кожаная куртка» -> garmentType: "jacket", materialType: "Эко-кожа", zipper: "front_full", collar: "lapel".
+  - ВАЖНО: «свитер / джемпер / пуловер / кофта / sweater / jumper» -> garmentType: "hoodie", hood: false, pockets: "none", collar: "crew", sleeves: "long", cuffs: "ribbed", fit: "relaxed", materialType: "Хлопок" (или "Шерсть" / "Кашемир").
 - colorFamily: "purple" | "pink" | "red" | "burgundy" | "terracotta" | "yellow" | "beige" | "brown" | "milk" | "gray" | "black" | "emerald" | "mint" | "sky" | "blue" | "navy"
 - materialType: "Хлопок" | "Шерсть" | "Деним" | "Шёлк" | "Лён" | "Полиэстер" | "Кашемир" | "Вельвет" | "Эко-кожа" | "Твид"
 - detailsPatch (только изменяемые поля):
@@ -189,7 +204,9 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - fit: "slim" | "regular" | "relaxed" | "oversized"
   - ВАЖНО: пользователь создаёт СТРОГО ОДИН предмет одежды за раз. Если просят «закрыть живот» у топа/футболки/худи — ставь length: "regular" или "elongated" и lengthAdjustCm: 6; у низа — waistRise: "high". Если просят цветочное платье без уточнения цветов — сам выбери красивый цветочный вариант (pattern: "floral") и подходящую ткань. Если ткань не указана — предложи подходящую самостоятельно.
   - ВАЖНО ПО ЦВЕТАМ И ОПЕЧАТКАМ: всегда понимай разговорную речь и опечатки (например, «темро сини / темно синий / тёмно-синий / dark blue» -> colorFamily: "navy"; «бардовый / бордовый / бардо / винный» -> colorFamily: "burgundy").
-  - printText: string (до 24 символов, только если пользователь явно просит надпись)
+  - printText: string (до 24 символов — СТРОГО ТОЛЬКО если пользователь просит написать КОНКРЕТНЫЙ ТЕКСТ / СЛОВО буквами, например «надпись SAMMI». НИКОГДА не пиши сюда название рисунка или животного типа "кошка", "кот", "цветок", "бабочка"!)
+  - graphicPlacement: "none" | "center_chest" | "left_chest" | "right_chest" | "bottom_left" | "bottom_right" | "back_center" (ВАЖНО: если пользователь прикрепил фото/рисунок/картинку и просит нарисовать/разместить её как принт на одежде — например «кошка нарисована в левом нижнем углу» — ОБЯЗАТЕЛЬНО ставь graphicPlacement: "bottom_left", printText: "" и опиши рисунок по-английски в graphicDescription, например "cute illustrated sitting kitten"!)
+  - graphicDescription: string (краткое описание рисунка/принта на английском для фотогенерации, до 100 символов, например "cute illustrated sitting white kitten")
   - pattern: "solid" | "rhinestones" | "floral" | "plaid" | "polka_dot" | "leopard" | "minimal_stripe" | "geometric" | "monogram"
     (ВАЖНО: если просят вещь со стразами / кристаллами / блестками / пайетками — обязательно ставь pattern: "rhinestones"; если просят ткань в цветы / цветочный принт / с цветами / ткань цветов — обязательно ставь pattern: "floral"; клетку — "plaid"; горошек — "polka_dot"; леопард — "leopard". Если просят джинсы и не указали другой цвет/материал — ставь garmentType: "jeans", materialType: "Деним", colorFamily: "blue" или "sky" для светлых/голубых джинсов.)
   - laceZones: массив из ["hem", "sleeves", "neckline"] (если пользователь просит кружева / гипюр: внизу/подол -> "hem", на рукавах -> "sleeves", около ключиц/вырез/декольте -> "neckline"; если просит просто "с кружевами" без уточнения -> ["neckline", "hem"])
@@ -228,7 +245,15 @@ export async function runGeminiCreateChat(
     .map((h) => `${h.role === 'user' ? 'Пользователь' : 'AI'}: ${h.text}`)
     .join('\n');
 
+  const langInstruction =
+    input.lang === 'en'
+      ? 'Respond in English for the "reply", "suggestedTitle", and "styleNotes" fields.'
+      : input.lang === 'kz'
+        ? 'Respond in Kazakh (қазақ тілінде) for the "reply", "suggestedTitle", and "styleNotes" fields.'
+        : 'Respond in Russian for the "reply", "suggestedTitle", and "styleNotes" fields.';
+
   const promptText = [
+    langInstruction,
     `Текущее изделие на модели: ${input.currentGarment}${input.currentFabricName ? `, ткань: ${input.currentFabricName}` : ''}.`,
     historyLines ? `Контекст переписки:\n${historyLines}` : '',
     `Новое сообщение пользователя: ${input.message.trim() || 'Проанализируй прикреплённое фото/эскиз и предложи подходящий дизайн и ткань.'}`,

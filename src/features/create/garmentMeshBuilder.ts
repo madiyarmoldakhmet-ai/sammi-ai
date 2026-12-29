@@ -52,10 +52,84 @@ function isLightHex(hex: string): boolean {
  * including authentic 3x1 indigo denim weave, lush floral botanical prints, sparkling rhinestone maps,
  * plaid, polka dot, and leopard editorial prints.
  */
+/**
+ * Removes bright uniform studio/paper white backgrounds from uploaded illustrations/drawings
+ * so the artwork prints cleanly onto any fabric color like real DTG / screenprint ink.
+ */
+function drawArtworkWithAutoBgRemoval(
+  targetCtx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  cx: number,
+  cy: number,
+  boxSize: number,
+) {
+  const natW = img.naturalWidth || img.width || 1;
+  const natH = img.naturalHeight || img.height || 1;
+  const aspect = natW / natH;
+  const drawW = aspect >= 1 ? boxSize : boxSize * aspect;
+  const drawH = aspect >= 1 ? boxSize / aspect : boxSize;
+
+  const off = document.createElement('canvas');
+  const pxW = Math.max(32, Math.round(drawW * 2));
+  const pxH = Math.max(32, Math.round(drawH * 2));
+  off.width = pxW;
+  off.height = pxH;
+  const oCtx = off.getContext('2d');
+  if (!oCtx) {
+    targetCtx.drawImage(img, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+    return;
+  }
+  oCtx.drawImage(img, 0, 0, pxW, pxH);
+  try {
+    const imgData = oCtx.getImageData(0, 0, pxW, pxH);
+    const d = imgData.data;
+    // Check if corners are near-white paper/studio background
+    const corners = [
+      0,
+      (pxW - 1) * 4,
+      (pxH - 1) * pxW * 4,
+      ((pxH - 1) * pxW + (pxW - 1)) * 4,
+    ];
+    let whiteCorners = 0;
+    for (const idx of corners) {
+      const r = d[idx] ?? 0;
+      const g = d[idx + 1] ?? 0;
+      const b = d[idx + 2] ?? 0;
+      const a = d[idx + 3] ?? 255;
+      if (a < 200 || (r > 232 && g > 232 && b > 232)) whiteCorners++;
+    }
+    if (whiteCorners >= 3) {
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i]!;
+        const g = d[i + 1]!;
+        const b = d[i + 2]!;
+        const minC = Math.min(r, g, b);
+        const maxC = Math.max(r, g, b);
+        const sat = maxC - minC;
+        if (minC > 240 && sat < 18) {
+          d[i + 3] = 0;
+        } else if (minC > 218 && sat < 24) {
+          // Smooth anti-aliased edge feathering
+          const keep = Math.max(0, Math.min(1, (242 - minC) / 24));
+          d[i + 3] = Math.round((d[i + 3] ?? 255) * keep);
+        }
+      }
+      oCtx.putImageData(imgData, 0, 0);
+    }
+  } catch {
+    // Tainted cross-origin image fallback: draw directly without pixel access
+  }
+  targetCtx.save();
+  targetCtx.drawImage(off, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+  targetCtx.restore();
+}
+
 export function buildFabricPbrMaps(
   fabric: FabricItem,
   details: CreateGarmentDetails,
   garmentType?: CreateGarmentType,
+  graphicImageUrl?: string | null,
+  onTextureUpdated?: () => void,
 ): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -384,13 +458,47 @@ export function buildFabricPbrMaps(
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = details.pattern === 'floral' || details.pattern === 'plaid' || details.pattern === 'polka_dot' || details.pattern === 'leopard' || details.pattern === 'rhinestones'
-    ? THREE.RepeatWrapping
-    : THREE.ClampToEdgeWrapping;
-  if (details.pattern === 'floral' || details.pattern === 'polka_dot' || details.pattern === 'leopard') {
+  const hasGraphic = Boolean(graphicImageUrl && details.graphicPlacement && details.graphicPlacement !== 'none');
+  map.wrapT =
+    !hasGraphic &&
+    (details.pattern === 'floral' || details.pattern === 'plaid' || details.pattern === 'polka_dot' || details.pattern === 'leopard' || details.pattern === 'rhinestones')
+      ? THREE.RepeatWrapping
+      : THREE.ClampToEdgeWrapping;
+  if (!hasGraphic && (details.pattern === 'floral' || details.pattern === 'polka_dot' || details.pattern === 'leopard')) {
     map.repeat.set(2, 2);
   }
   map.needsUpdate = true;
+
+  // Composite real user-uploaded artwork / kitten / logo directly onto the 3D garment albedo canvas!
+  if (hasGraphic && ctx && graphicImageUrl && typeof Image !== 'undefined') {
+    const placement = details.graphicPlacement!;
+    const artImg = new Image();
+    if (!graphicImageUrl.startsWith('data:')) {
+      artImg.crossOrigin = 'anonymous';
+    }
+    artImg.onload = () => {
+      // UV coordinates on buildContouredTorsoMesh:
+      // u = 0.5 (x = 256) is front center; u < 0.5 is viewer's LEFT (-X); u > 0.5 is viewer's RIGHT (+X)
+      // Canvas y = 0 is top collar, y = 512 is bottom hem
+      if (placement === 'bottom_left') {
+        drawArtworkWithAutoBgRemoval(ctx, artImg, 210, 395, 76);
+      } else if (placement === 'bottom_right') {
+        drawArtworkWithAutoBgRemoval(ctx, artImg, 302, 395, 76);
+      } else if (placement === 'left_chest') {
+        drawArtworkWithAutoBgRemoval(ctx, artImg, 218, 172, 62);
+      } else if (placement === 'right_chest') {
+        drawArtworkWithAutoBgRemoval(ctx, artImg, 294, 172, 62);
+      } else if (placement === 'back_center') {
+        drawArtworkWithAutoBgRemoval(ctx, artImg, 0, 195, 108);
+        drawArtworkWithAutoBgRemoval(ctx, artImg, 512, 195, 108);
+      } else {
+        drawArtworkWithAutoBgRemoval(ctx, artImg, 256, 196, 106);
+      }
+      map.needsUpdate = true;
+      onTextureUpdated?.();
+    };
+    artImg.src = graphicImageUrl;
+  }
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
@@ -1401,6 +1509,8 @@ export function buildShrinkwrappedGarment(
   env: BodyEnvelope,
   bodyType: 'female' | 'male' | 'neutral' = 'female',
   basewearOnly = false,
+  graphicImageUrl?: string | null,
+  onTextureUpdated?: () => void,
 ): {
   group: THREE.Group;
   textures: THREE.Texture[];
@@ -1410,7 +1520,7 @@ export function buildShrinkwrappedGarment(
   const group = new THREE.Group();
   const clothSims: VerletClothSimulation[] = [];
   const physicsProfile = getClothPhysicsProfile(fabric.materialType, fabric.texturePattern, fabric.weightGsm);
-  const { map, bumpMap } = buildFabricPbrMaps(fabric, details, garmentType);
+  const { map, bumpMap } = buildFabricPbrMaps(fabric, details, garmentType, graphicImageUrl, onTextureUpdated);
 
   const isSatin = fabric.texturePattern === 'satin';
   const isFleece = fabric.texturePattern === 'fleece' || fabric.texturePattern === 'boucle';

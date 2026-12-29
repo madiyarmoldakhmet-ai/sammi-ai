@@ -73,8 +73,13 @@ export function interpretDesignPrompt(
   const notes: string[] = [];
 
   let garmentType: CreateGarmentType | undefined;
+  let isSweater = false;
   if (/(пальто|тренч|coat|overcoat)/i.test(q)) garmentType = 'coat';
   else if (/(куртк|накидк|джинсовк|косух|ветровк|бомбер|жакет|пиджак|блейзер|кардиган|жилет|jacket|blazer|bomber|cardigan)/i.test(q)) garmentType = 'jacket';
+  else if (/(свитер|джемпер|пуловер|кофт|лонгслив|sweater|jumper|pullover|knitwear)/i.test(q)) {
+    garmentType = 'hoodie';
+    isSweater = true;
+  }
   else if (/(худи|свитшот|толстовк|hoodie)/i.test(q)) garmentType = 'hoodie';
   else if (/(рубашк|сорочк|блузк|shirt|blouse)/i.test(q)) garmentType = 'shirt';
   else if (/(футболк|майк|топик|кроп-?топ|t-?shirt|tee|tank\s*top)/i.test(q)) garmentType = 'tshirt';
@@ -246,8 +251,19 @@ export function interpretDesignPrompt(
     notes.push('Длина: миди');
   }
 
-  // If user asked for hoodie without specifying material, default to matte cotton fleece (not silk!)
-  if (garmentType === 'hoodie' && !materialType) {
+  // Sweater / pullover: cozy crewneck long-sleeve knit with ribbed cuffs, NO hood and NO kangaroo pocket!
+  if (isSweater) {
+    patch.hood = false;
+    patch.pockets = 'none';
+    patch.collar = 'crew';
+    patch.sleeves = 'long';
+    patch.cuffs = 'ribbed';
+    if (!patch.fit) patch.fit = 'relaxed';
+    if (!materialType) {
+      materialType = 'Хлопок';
+      notes.push('Свитер с круглым вырезом и длинными рукавами (без капюшона)');
+    }
+  } else if (garmentType === 'hoodie' && !materialType) {
     materialType = 'Хлопок';
     notes.push('Материал: плотный хлопковый футер');
   }
@@ -351,8 +367,34 @@ export function interpretDesignPrompt(
     notes.push(`Кружевная отделка: ${zoneLabels.join(', ')}`);
   }
 
+  // Graphic / uploaded image placement detection (e.g. "в левом нижнем углу", "кошка нарисована")
+  if (/(нарисов|рисун|картинк|иллюстрац|кошк|кот[её]н|собак|принт\s+с\s+фото|это\s+фото|в\s+(?:левом|правом)?\s*(?:нижнем|верхнем)?\s*угл|bottom\s+left|bottom\s+right|on\s+the\s+chest|graphic\s+print)/i.test(q)) {
+    if (/(лев\w*\s+нижн|нижн\w*\s+лев|снизу\s+слев|слева\s+сниз|bottom[\s-]*left|lower[\s-]*left)/i.test(q)) {
+      patch.graphicPlacement = 'bottom_left';
+      notes.push('Графический принт: левый нижний угол');
+    } else if (/(прав\w*\s+нижн|нижн\w*\s+прав|снизу\s+справ|справа\s+сниз|bottom[\s-]*right|lower[\s-]*right)/i.test(q)) {
+      patch.graphicPlacement = 'bottom_right';
+      notes.push('Графический принт: правый нижний угол');
+    } else if (/(на\s+спин|сзади|back\s+print|on\s+the\s+back)/i.test(q)) {
+      patch.graphicPlacement = 'back_center';
+      notes.push('Графический принт: на спине');
+    } else if (/(слева\s+на\s+груд|лев\w*\s+сторон\w*\s+груд|left\s+chest)/i.test(q)) {
+      patch.graphicPlacement = 'left_chest';
+      notes.push('Графический принт: слева на груди');
+    } else if (/(справа\s+на\s+груд|прав\w*\s+сторон\w*\s+груд|right\s+chest)/i.test(q)) {
+      patch.graphicPlacement = 'right_chest';
+      notes.push('Графический принт: справа на груди');
+    } else if (/(в\s+углу|угл\w*)/i.test(q)) {
+      patch.graphicPlacement = 'bottom_left';
+      notes.push('Графический принт: в нижнем углу');
+    } else {
+      patch.graphicPlacement = 'center_chest';
+      notes.push('Графический принт: по центру груди');
+    }
+  }
+
   const quotedPrint = /["«]([^"»]{2,24})["»]/.exec(prompt);
-  const unquotedPrint = /(?:с\s+надписью|надпись(?:ю)?|с\s+принтом)\s+([A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9\s_-]{1,20})/i.exec(prompt);
+  const unquotedPrint = /(?:с\s+надписью|надпись(?:ю)?)\s+([A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9\s_-]{1,20})/i.exec(prompt);
   if (quotedPrint?.[1]) {
     patch.printText = quotedPrint[1].trim();
     notes.push(`Надпись / принт: «${patch.printText}»`);

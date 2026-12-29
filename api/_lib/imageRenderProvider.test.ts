@@ -144,6 +144,28 @@ describe('imageRenderProvider', () => {
     expect(buildEditorialRenderPrompt(hoodie)).toContain('oversized boxy');
     expect(buildEditorialRenderPrompt(hoodie)).toContain('"SAMMI"');
     expect(buildEditorialRenderPrompt({ ...hoodie, angle: 'back' })).not.toContain('"SAMMI"');
+
+    // Hoodless crewneck sweater with uploaded kitten graphic in bottom-left corner
+    const catSweater = RenderRequestSchema.parse({
+      garmentType: 'hoodie',
+      fabricName: 'Футер Молочный',
+      fabricHex: '#F7F5F0',
+      fabricShade: 'Молочный',
+      fabricMaterial: 'Хлопок',
+      details: {
+        pockets: 'none', buttons: 'none', zipper: 'none', collar: 'crew',
+        sleeves: 'long', cuffs: 'ribbed', hood: false, length: 'regular',
+        fit: 'relaxed', pattern: 'solid', printText: '',
+        graphicPlacement: 'bottom_left',
+        graphicDescription: 'cute illustrated sitting kitten',
+      },
+      bodyType: 'female', heightCm: 168, weightKg: 54, angle: 'front',
+    });
+    const sweaterFront = buildEditorialRenderPrompt(catSweater);
+    expect(sweaterFront).toContain('knitted crewneck pullover sweater (no hood)');
+    expect(sweaterFront).toContain('cute illustrated sitting kitten');
+    expect(sweaterFront).toContain('lower-left front hem corner');
+    expect(buildEditorialRenderPrompt({ ...catSweater, angle: 'back' })).not.toContain('cute illustrated sitting kitten');
   });
 
   it('infers provider from API key prefix cleanly', () => {

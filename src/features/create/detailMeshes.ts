@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { PlacedDetailKind, PlacedGarmentDetail } from '@/features/platform/types';
+import type { SammiLang } from '@/shared/i18n/i18n';
 
 export type DetailCategoryId = 'all' | 'buttons' | 'bows' | 'pockets' | 'hardware' | 'decor';
 
@@ -98,6 +99,86 @@ export const PLACED_DETAIL_CATALOG: readonly DetailCatalogEntry[] = [
   { kind: 'epaulette_strap', category: 'decor', label: 'Погон / пата с пуговицей', shortLabel: 'Пата', icon: '▬', defaultColor: 'fabric', defaultScale: 1.0 },
 ];
 
+const DETAIL_CATEGORY_I18N: Record<DetailCategoryId, { kz: string; en: string }> = {
+  all: { kz: 'Барлығы', en: 'All' },
+  buttons: { kz: 'Түймелер', en: 'Buttons' },
+  bows: { kz: 'Банттар', en: 'Bows' },
+  pockets: { kz: 'Қалталар', en: 'Pockets' },
+  hardware: { kz: 'Фурнитура', en: 'Hardware' },
+  decor: { kz: 'Декор', en: 'Decor' },
+};
+
+const DETAIL_COLOR_I18N: Record<string, { kz: string; en: string }> = {
+  fabric: { kz: 'Мата түсінде', en: 'Match fabric' },
+  black: { kz: 'Қара', en: 'Black' },
+  ivory: { kz: 'Сүтті / інжу', en: 'Ivory / Pearl' },
+  gold: { kz: 'Алтын', en: 'Gold' },
+  silver: { kz: 'Күміс', en: 'Silver' },
+  rosegold: { kz: 'Қызғылт алтын', en: 'Rose Gold' },
+  purple: { kz: 'Күлгін', en: 'Purple' },
+  pink: { kz: 'Қызғылт', en: 'Pink' },
+  red: { kz: 'Қызыл', en: 'Red' },
+  burgundy: { kz: 'Бордо', en: 'Burgundy' },
+  emerald: { kz: 'Зүбәржат', en: 'Emerald' },
+  mint: { kz: 'Жалбыз', en: 'Mint' },
+  blue: { kz: 'Көк', en: 'Blue' },
+  sky: { kz: 'Көгілдір', en: 'Sky Blue' },
+  brown: { kz: 'Шоколад / ағаш', en: 'Brown / Wood' },
+  beige: { kz: 'Сарғыш', en: 'Beige' },
+};
+
+const DETAIL_KIND_I18N: Record<PlacedDetailKind, { kz: string; en: string }> = {
+  button_classic: { kz: 'Дөңгелек', en: 'Round' },
+  button_square: { kz: 'Шаршы', en: 'Square' },
+  button_diamond: { kz: 'Ромб', en: 'Diamond' },
+  button_oval: { kz: 'Сопақ', en: 'Oval' },
+  button_hex: { kz: 'Алтыбұрыш', en: 'Hexagon' },
+  button_flower: { kz: 'Гүл-түйме', en: 'Flower Btn' },
+  button_heart: { kz: 'Жүрек', en: 'Heart' },
+  button_pearl: { kz: 'Інжу', en: 'Pearl' },
+  button_gold: { kz: 'Алтын', en: 'Gold' },
+  button_wood: { kz: 'Ағаш', en: 'Wood' },
+  toggle_horn: { kz: 'Мүйіз ілгек', en: 'Horn Toggle' },
+  snap_button: { kz: 'Батырма', en: 'Snap' },
+  bow_ribbon: { kz: 'Классик бант', en: 'Classic Bow' },
+  bow_butterfly: { kz: 'Көбелек бант', en: 'Butterfly Bow' },
+  bow_minimal: { kz: 'Жіңішке бант', en: 'Slim Bow' },
+  bow_double: { kz: 'Қос бант', en: 'Double Bow' },
+  bow_long_tails: { kz: 'Ұзын таспа', en: 'Long Tails' },
+  bow_pearl: { kz: 'Інжулі бант', en: 'Pearl Bow' },
+  pocket_patch: { kz: 'Жапсырма', en: 'Patch Pocket' },
+  pocket_cargo: { kz: 'Карго', en: 'Cargo' },
+  pocket_welt: { kz: 'Тілік қалта', en: 'Welt Pocket' },
+  pocket_zip: { kz: 'Сыдырмалы', en: 'Zip Pocket' },
+  pocket_heart: { kz: 'Жүрек қалта', en: 'Heart Pocket' },
+  zipper_silver: { kz: 'Сыдырма', en: 'Zipper' },
+  belt_buckle: { kz: 'Тоға / белдік', en: 'Buckle' },
+  stud_metal: { kz: 'Тойтарма', en: 'Metal Stud' },
+  grommet_eyelet: { kz: 'Люверс', en: 'Eyelet' },
+  chain_accent: { kz: 'Шынжыр', en: 'Chain' },
+  safety_pin: { kz: 'Түйреуіш', en: 'Safety Pin' },
+  patch_sammi: { kz: 'Шеврон', en: 'Patch' },
+  rhinestone_star: { kz: 'Жұлдыз', en: 'Crystal Star' },
+  flower_rosette: { kz: 'Гүл-розетка', en: 'Rosette' },
+  ribbon_lace: { kz: 'Шнуровка', en: 'Corset Lace' },
+  epaulette_strap: { kz: 'Погон', en: 'Epaulette' },
+};
+
+export function getDetailCategoryLabel(id: DetailCategoryId, lang: SammiLang): string {
+  if (lang === 'ru') return DETAIL_CATEGORIES.find((c) => c.id === id)?.label ?? id;
+  return DETAIL_CATEGORY_I18N[id]?.[lang] ?? id;
+}
+
+export function getDetailColorLabel(id: string, lang: SammiLang): string {
+  if (lang === 'ru') return DETAIL_COLOR_SWATCHES.find((c) => c.id === id)?.label ?? id;
+  return DETAIL_COLOR_I18N[id]?.[lang] ?? id;
+}
+
+export function getDetailShortLabel(kind: PlacedDetailKind, lang: SammiLang): string {
+  if (lang === 'ru') return PLACED_DETAIL_CATALOG.find((c) => c.kind === kind)?.shortLabel ?? kind;
+  return DETAIL_KIND_I18N[kind]?.[lang] ?? kind;
+}
+
 function createHeartShape(scale: number): THREE.Shape {
   const s = new THREE.Shape();
   s.moveTo(0, -0.75 * scale);
@@ -188,16 +269,16 @@ export function buildPlacedDetailMesh(
       metalness: isGold ? 0.85 : isPearl ? 0.08 : isWood ? 0.02 : 0.15,
       clearcoat: isPearl ? 0.85 : isWood ? 0.05 : 0.2,
     });
-    const r = isWood ? 0.016 : 0.0145;
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.04, 0.006, 22), mat);
+    const r = isWood ? 0.013 : 0.0115;
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.04, 0.0048, 22), mat);
     disc.rotation.x = Math.PI / 2;
     group.add(disc);
 
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.88, 0.0022, 10, 22), mat);
-    rim.position.z = 0.003;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.88, 0.0018, 10, 22), mat);
+    rim.position.z = 0.0024;
     group.add(rim);
 
-    addThreadHoles(group, [[-0.0036, 0.0036], [0.0036, 0.0036], [-0.0036, -0.0036], [0.0036, -0.0036]], mainColor, 0.0034);
+    addThreadHoles(group, [[-0.0028, 0.0028], [0.0028, 0.0028], [-0.0028, -0.0028], [0.0028, -0.0028]], mainColor, 0.0028);
   } else if (detail.kind === 'button_square') {
     const mat = new THREE.MeshPhysicalMaterial({
       color: mainColor,
@@ -205,17 +286,17 @@ export function buildPlacedDetailMesh(
       metalness: 0.18,
       clearcoat: 0.35,
     });
-    const geom = new THREE.ExtrudeGeometry(createRoundedSquareShape(0.0145, 0.0032), {
-      depth: 0.0052,
+    const geom = new THREE.ExtrudeGeometry(createRoundedSquareShape(0.0115, 0.0026), {
+      depth: 0.0042,
       bevelEnabled: true,
-      bevelThickness: 0.0014,
-      bevelSize: 0.0012,
+      bevelThickness: 0.0011,
+      bevelSize: 0.0010,
       bevelSegments: 2,
     });
     const body = new THREE.Mesh(geom, mat);
-    body.position.z = 0.0005;
+    body.position.z = 0.0004;
     group.add(body);
-    addThreadHoles(group, [[-0.004, 0.004], [0.004, 0.004], [-0.004, -0.004], [0.004, -0.004]], mainColor, 0.0068);
+    addThreadHoles(group, [[-0.0032, 0.0032], [0.0032, 0.0032], [-0.0032, -0.0032], [0.0032, -0.0032]], mainColor, 0.0056);
   } else if (detail.kind === 'button_diamond') {
     const mat = new THREE.MeshPhysicalMaterial({
       color: mainColor,
@@ -631,7 +712,7 @@ export function buildPlacedDetailMesh(
   if (normal.lengthSq() < 0.0001) normal.set(0, 0, 1);
   normal.normalize();
 
-  group.position.set(detail.x, detail.y, detail.z).addScaledVector(normal, 0.003);
+  group.position.set(detail.x, detail.y, detail.z).addScaledVector(normal, 0.0016);
   group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
   group.scale.setScalar(detail.scale || 1);
 

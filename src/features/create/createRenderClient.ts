@@ -6,7 +6,7 @@ import type {
 } from '@/features/platform/types';
 import type { BodyType, ViewDirectionIndex } from './ThreeGarmentViewer';
 
-export type RenderProviderId = 'fal' | 'huggingface' | 'gemini' | 'flux_space' | 'aihorde';
+export type RenderProviderId = 'fal' | 'cloudflare' | 'huggingface' | 'gemini' | 'flux_space' | 'aihorde';
 
 export interface RenderStatus {
   configured: boolean;
@@ -296,7 +296,10 @@ export function buildClientPrompt(input: {
     const lapel = input.details.collar === 'lapel' ? ' with wide notched lapels' : '';
     garmentHero = `${len} ${fitAdj}${colorEn} ${patternAdj}${materialEn} overcoat${lapel}${sleevePhrase}`;
   } else if (input.garmentType === 'hoodie') {
-    garmentHero = `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} pullover hoodie with hood${sleevePhrase}`;
+    const isCrewSweater = !input.details.hood && input.details.collar !== 'hood';
+    garmentHero = isCrewSweater
+      ? `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} knitted crewneck pullover sweater (no hood)${sleevePhrase}`
+      : `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} pullover hoodie with hood${sleevePhrase}`;
   } else if (input.garmentType === 'shirt') {
     garmentHero = `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} button-down shirt with classic pointed collar${sleevePhrase}`;
   }
@@ -352,6 +355,22 @@ export function buildClientPrompt(input: {
   }
   if (!isBackAngle && input.details.printText.trim()) {
     detailBits.push(`crisp printed chest lettering "${input.details.printText.trim()}"`);
+  }
+  const gp = input.details.graphicPlacement;
+  if (gp && gp !== 'none') {
+    const showOnAngle = gp === 'back_center' ? isBackAngle : !isBackAngle;
+    if (showOnAngle) {
+      const locEn: Record<string, string> = {
+        center_chest: 'center chest',
+        left_chest: 'left chest',
+        right_chest: 'right chest',
+        bottom_left: 'lower-left front hem corner',
+        bottom_right: 'lower-right front hem corner',
+        back_center: 'center back',
+      };
+      const subject = input.details.graphicDescription?.trim() || 'custom illustrated graphic print';
+      detailBits.push(`printed artwork of ${subject} placed on the ${locEn[gp] ?? 'front'}`);
+    }
   }
 
   const isBottom = input.garmentType === 'jeans' || input.garmentType === 'trousers' || input.garmentType === 'skirt';
@@ -517,10 +536,10 @@ async function runBrowserFluxSpaceFallback(
         }),
       });
       if (!submitRes.ok) {
-        throw new Error('AI-студия сейчас перегружена. Повторите попытку через 5–10 секунд.');
+        throw new Error('STUDIO_OVERLOADED');
       }
       const { id } = (await submitRes.json()) as { id?: string };
-      if (!id) throw new Error('AI-студия сейчас перегружена. Повторите попытку через 5–10 секунд.');
+      if (!id) throw new Error('STUDIO_OVERLOADED');
       for (let i = 0; i < 16; i++) {
         await new Promise((r) => setTimeout(r, 2000));
         const chk = (await (await fetch(`https://aihorde.net/api/v2/generate/check/${encodeURIComponent(id)}`)).json()) as {
@@ -545,7 +564,7 @@ async function runBrowserFluxSpaceFallback(
           break;
         }
       }
-      throw new Error('AI-студия сейчас перегружена. Повторите попытку через 5–10 секунд.');
+      throw new Error('STUDIO_OVERLOADED');
     }
   }
 }

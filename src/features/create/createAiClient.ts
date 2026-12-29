@@ -33,7 +33,7 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
 Твоя задача: проанализировать текстовое описание пользователя и/или прикреплённое фото (фото одежды, референс из Pinterest или рисунок от руки), понять конструкцию изделия и вернуть СТРОГО валидный JSON без лишнего текста.
 
 Допустимые значения полей:
-- garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat" (джинсовая накидка / джинсовка / короткая куртка -> "jacket", materialType: "Деним", colorFamily: "blue"; пиджак / блейзер / жакет -> "jacket", collar: "lapel", materialType: "Шерсть", zipper: "none"; косуха / кожаная куртка -> "jacket", materialType: "Эко-кожа", zipper: "front_full")
+- garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat" (джинсовая накидка / джинсовка -> "jacket", materialType: "Деним"; пиджак / блейзер / жакет -> "jacket", collar: "lapel", materialType: "Шерсть", zipper: "none"; косуха -> "jacket", materialType: "Эко-кожа", zipper: "front_full"; свитер / джемпер / sweater -> "hoodie", hood: false, pockets: "none", collar: "crew", cuffs: "ribbed")
 - colorFamily: "purple" | "pink" | "red" | "burgundy" | "terracotta" | "yellow" | "beige" | "brown" | "milk" | "gray" | "black" | "emerald" | "mint" | "sky" | "blue" | "navy" (исправляй опечатки: "темро сини" -> "navy", "бардовый" -> "burgundy")
 - materialType: "Хлопок" | "Шерсть" | "Деним" | "Шёлк" | "Лён" | "Полиэстер" | "Кашемир" | "Вельвет" | "Эко-кожа" | "Твид"
 - detailsPatch (только изменяемые поля):
@@ -49,7 +49,9 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - waistRise: "low" | "mid" | "high" ("низкая посадка" -> "low", "высокая посадка / закрыть живот" -> "high")
   - legStyle: "straight" | "flare" | "wide" | "skinny" ("джинсы клёш / клеш" -> "flare", "широкие / трубы / палаццо" -> "wide", "скинни" -> "skinny")
   - fit: "slim" | "regular" | "relaxed" | "oversized"
-  - printText: string (до 24 символов, только если пользователь явно просит надпись)
+  - printText: string (до 24 символов, СТРОГО ТОЛЬКО текст буквами, НИКОГДА не название животного/рисунка!)
+  - graphicPlacement: "none" | "center_chest" | "left_chest" | "right_chest" | "bottom_left" | "bottom_right" | "back_center" (для прикреплённого рисунка/фото как принта на одежде!)
+  - graphicDescription: string (краткое английское описание рисунка)
   - pattern: "solid" | "rhinestones" | "floral" | "plaid" | "polka_dot" | "leopard" | "minimal_stripe" | "geometric" | "monogram"
   - laceZones: массив из ("hem" | "sleeves" | "neckline") (кружево внизу -> "hem", на рукавах -> "sleeves", около ключиц -> "neckline")
 
@@ -152,6 +154,7 @@ async function callGeminiDirectFromBrowser(
     imageDataUrl?: string | null;
     currentGarment: CreateGarmentType;
     currentFabricName?: string;
+    lang?: 'ru' | 'kz' | 'en';
     history?: { role: 'user' | 'assistant'; text: string }[];
   },
 ): Promise<GeminiChatReply> {
@@ -213,6 +216,7 @@ async function callGeminiViaFirebase(payload: {
   imageDataUrl?: string | null;
   currentGarment: CreateGarmentType;
   currentFabricName?: string;
+  lang?: 'ru' | 'kz' | 'en';
   history?: { role: 'user' | 'assistant'; text: string }[];
 }): Promise<GeminiChatReply> {
   const parts: Array<
@@ -259,6 +263,7 @@ export async function sendGeminiCreateChat(
     imageDataUrl?: string | null;
     currentGarment: CreateGarmentType;
     currentFabricName?: string;
+    lang?: 'ru' | 'kz' | 'en';
     history?: { role: 'user' | 'assistant'; text: string }[];
   },
   mode: 'server' | 'firebase' | 'browser_key' = 'server',

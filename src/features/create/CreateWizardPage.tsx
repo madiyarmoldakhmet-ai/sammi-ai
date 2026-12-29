@@ -14,11 +14,12 @@ import {
   type CustomDesignProject,
   type CustomMeasurements,
   type FabricMaterialType,
+  type GraphicPlacement,
   type PlacedDetailKind,
   type PlacedGarmentDetail,
   type SizeSelection,
 } from '@/features/platform/types';
-import { useT } from '@/shared/i18n/i18n';
+import { useI18nStore, useT } from '@/shared/i18n/i18n';
 import { uploadSammiImage } from '@/shared/lib/imageUpload';
 import { Notice } from '@/shared/ui/ui';
 import {
@@ -32,6 +33,9 @@ import {
   DETAIL_CATEGORIES,
   DETAIL_COLOR_SWATCHES,
   PLACED_DETAIL_CATALOG,
+  getDetailCategoryLabel,
+  getDetailColorLabel,
+  getDetailShortLabel,
   type DetailCategoryId,
 } from './detailMeshes';
 import { DetailStudioThumbnail } from './detailThumbnails';
@@ -74,10 +78,15 @@ const MATERIAL_FILTERS: readonly ('Все' | FabricMaterialType)[] = [
   'Полиэстер',
 ];
 
-const LOCKED_PREMIUM_DETAILS = [
-  { name: 'Объёмная 3D-вышивка', reason: 'Требуется расширенный доступ' },
-  { name: 'Корсетный / сложный драпированный крой', reason: 'В разработке' },
-  { name: 'Индивидуальная металлическая фурнитура с гравировкой', reason: 'Доступно для PRO-ателье' },
+const LOCKED_PREMIUM_KEYS = ['locked_embroidery', 'locked_corset', 'locked_engraved'] as const;
+
+const GRAPHIC_PLACEMENT_OPTIONS: readonly { id: GraphicPlacement; key: string }[] = [
+  { id: 'none', key: 'create_graphic_none' },
+  { id: 'center_chest', key: 'create_graphic_center_chest' },
+  { id: 'bottom_left', key: 'create_graphic_bottom_left' },
+  { id: 'bottom_right', key: 'create_graphic_bottom_right' },
+  { id: 'left_chest', key: 'create_graphic_left_chest' },
+  { id: 'back_center', key: 'create_graphic_back_center' },
 ];
 
 /**
@@ -146,6 +155,7 @@ async function extractColorFamilyFromImage(dataUrl: string): Promise<{ hex: stri
 
 export function CreateWizardPage() {
   const t = useT();
+  const lang = useI18nStore((s) => s.lang);
   const allFabrics = usePlatformStore((s) => s.fabrics);
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
   const registeredUser = usePlatformStore((s) => s.registeredUser);
@@ -398,15 +408,13 @@ export function CreateWizardPage() {
         <div className="space-y-6 border border-gray-200 bg-paper p-7 sm:p-8">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
-              SAMMI CREATE · Персональная мастерская
+              {t('create_reg_kicker')}
             </p>
             <h1 className="mt-2 font-display text-4xl font-bold">
-              {authMode === 'register' ? 'Регистрация для CREATE' : 'Вход в аккаунт'}
+              {authMode === 'register' ? t('create_reg_title_reg') : t('create_reg_title_login')}
             </h1>
             <p className="mt-2 text-sm text-gray-600">
-              {authMode === 'register'
-                ? 'Укажите пол, рост, вес и параметры тела — 3D-манекен и персональная модель строятся точно по вашим данным. Без заполнения параметров переход к CREATE невозможен.'
-                : 'Войдите, чтобы вернуться к 3D-манекену с вашими сохранёнными параметрами и дизайнами.'}
+              {authMode === 'register' ? t('create_reg_desc_reg') : t('create_reg_desc_login')}
             </p>
           </div>
 
@@ -416,14 +424,14 @@ export function CreateWizardPage() {
               onClick={() => { setAuthMode('register'); setRegError(null); }}
               className={`py-2.5 transition-colors ${authMode === 'register' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'}`}
             >
-              Регистрация
+              {t('create_reg_tab_reg')}
             </button>
             <button
               type="button"
               onClick={() => { setAuthMode('login'); setRegError(null); }}
               className={`py-2.5 transition-colors ${authMode === 'login' ? 'bg-ink text-paper' : 'text-gray-600 hover:text-ink'}`}
             >
-              Уже есть аккаунт
+              {t('create_reg_tab_login')}
             </button>
           </div>
 
@@ -588,8 +596,7 @@ export function CreateWizardPage() {
             </p>
             <h1 className="mt-2 font-display text-3xl font-bold">{t('create_reg_body_title')}</h1>
             <p className="mt-2 text-xs leading-relaxed text-gray-600">
-              Без указания пола, роста, веса и параметров тела переход к CREATE невозможен — 3D-манекен и персональная
-              модель строятся точно по вашим данным.
+              {t('create_reg_body_gate_desc')}
             </p>
           </div>
           {regError ? <Notice kind="error">{regError}</Notice> : null}
@@ -599,37 +606,37 @@ export function CreateWizardPage() {
               onClick={() => setRegGender('female')}
               className={`border py-2.5 text-xs font-semibold ${regGender === 'female' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
             >
-              Женская модель
+              {t('female_model')}
             </button>
             <button
               type="button"
               onClick={() => setRegGender('male')}
               className={`border py-2.5 text-xs font-semibold ${regGender === 'male' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
             >
-              Мужская модель
+              {t('male_model')}
             </button>
           </div>
           <div className="grid grid-cols-2 gap-3 text-xs">
             <label className="space-y-1">
-              <span className="font-semibold">Рост (см) *</span>
+              <span className="font-semibold">{t('height')} ({t('cm')}) *</span>
               <input type="number" required min={120} max={230} placeholder="168" value={regHeight} onChange={(e) => setRegHeight(e.target.value)} className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm" />
             </label>
             <label className="space-y-1">
-              <span className="font-semibold">Вес (кг) *</span>
+              <span className="font-semibold">{t('weight')} ({t('kg')}) *</span>
               <input type="number" required min={30} max={220} placeholder="56" value={regWeight} onChange={(e) => setRegWeight(e.target.value)} className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm" />
             </label>
           </div>
           <div className="grid grid-cols-3 gap-2.5 text-xs">
             <label className="space-y-1">
-              <span className="font-semibold">Грудь (см) *</span>
+              <span className="font-semibold">{t('chest')} ({t('cm')}) *</span>
               <input type="number" required min={50} max={180} placeholder="88" value={regChest} onChange={(e) => setRegChest(e.target.value)} className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm" />
             </label>
             <label className="space-y-1">
-              <span className="font-semibold">Талия (см) *</span>
+              <span className="font-semibold">{t('waist')} ({t('cm')}) *</span>
               <input type="number" required min={40} max={160} placeholder="64" value={regWaist} onChange={(e) => setRegWaist(e.target.value)} className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm" />
             </label>
             <label className="space-y-1">
-              <span className="font-semibold">Бёдра (см) *</span>
+              <span className="font-semibold">{t('hips')} ({t('cm')}) *</span>
               <input type="number" required min={55} max={190} placeholder="94" value={regHips} onChange={(e) => setRegHips(e.target.value)} className="w-full border border-gray-200 bg-milk px-3 py-2 text-sm" />
             </label>
           </div>
@@ -784,7 +791,8 @@ export function CreateWizardPage() {
     reader.readAsDataURL(file);
     void uploadSammiImage(file, 'references').then((cdnUrl) => {
       if (cdnUrl.startsWith('https://')) {
-        setReferenceImageUrl(cdnUrl);
+        // Keep data: URL in referenceImageUrl when present so 3D canvas auto-background-removal never hits CORS taint
+        setReferenceImageUrl((prev) => (prev?.startsWith('data:') ? prev : cdnUrl));
       }
     });
     e.target.value = '';
@@ -818,6 +826,7 @@ export function CreateWizardPage() {
             imageDataUrl: attached,
             currentGarment: garmentType,
             currentFabricName: selectedFabric.name,
+            lang,
             history: nextHistory.slice(-6).map((m) => ({
               role: m.sender === 'user' ? 'user' : 'assistant',
               text: m.text,
@@ -873,11 +882,44 @@ export function CreateWizardPage() {
           patchWithLength.collar = 'lapel';
           patchWithLength.zipper = 'none';
         }
-        if (!patchWithLength.printText) {
-          const qp = /["«]([^"»]{2,24})["»]/.exec(text);
-          const up = /(?:с\s+надписью|надпись(?:ю)?)\s+([A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9\s_-]{1,20})/i.exec(text);
-          if (qp?.[1]) patchWithLength.printText = qp[1].trim();
-          else if (up?.[1]) patchWithLength.printText = up[1].trim().split(/[,.!?;]/)[0]!.trim().slice(0, 24);
+        // Crewneck sweater guard (no hood, no kangaroo pocket!)
+        if (/(свитер|джемпер|пуловер|sweater|jumper|pullover)/i.test(text) && !/(капюшон|hood)/i.test(text)) {
+          patchWithLength.hood = false;
+          patchWithLength.pockets = 'none';
+          patchWithLength.collar = 'crew';
+          patchWithLength.cuffs = 'ribbed';
+        }
+        // Uploaded graphic/artwork print guard: NEVER turn an uploaded kitten/drawing into literal printText!
+        const hasRefPhoto = Boolean(attached || referenceImageUrl);
+        const wantsGraphicPrint =
+          /(нарисов|рисун|картинк|иллюстрац|кошк|кот[её]н|собак|принт\s+с\s+фото|это\s+фото|в\s+(?:левом|правом)?\s*(?:нижнем|верхнем)?\s*угл|bottom[\s-]*left|bottom[\s-]*right)/i.test(
+            text,
+          );
+        const explicitlyQuotedText = /["«]([^"»]{2,24})["»]/.exec(text);
+        const explicitlyNamedText = /(?:с\s+надписью|надпись(?:ю)?)\s+([A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9\s_-]{1,20})/i.exec(text);
+        if (hasRefPhoto && wantsGraphicPrint) {
+          if (!patchWithLength.graphicPlacement || patchWithLength.graphicPlacement === 'none') {
+            if (/(лев\w*\s+нижн|нижн\w*\s+лев|снизу\s+слев|слева\s+сниз|bottom[\s-]*left|lower[\s-]*left)/i.test(text)) {
+              patchWithLength.graphicPlacement = 'bottom_left';
+            } else if (/(прав\w*\s+нижн|нижн\w*\s+прав|снизу\s+справ|справа\s+сниз|bottom[\s-]*right|lower[\s-]*right)/i.test(text)) {
+              patchWithLength.graphicPlacement = 'bottom_right';
+            } else if (/(на\s+спин|сзади|back)/i.test(text)) {
+              patchWithLength.graphicPlacement = 'back_center';
+            } else if (/(слева\s+на\s+груд|left\s+chest)/i.test(text)) {
+              patchWithLength.graphicPlacement = 'left_chest';
+            } else if (/(в\s+углу|угл\w*)/i.test(text)) {
+              patchWithLength.graphicPlacement = 'bottom_left';
+            } else {
+              patchWithLength.graphicPlacement = 'center_chest';
+            }
+          }
+          // Strip accidental non-text object words (like "кошка" / "cat") that Gemini put into printText!
+          if (!explicitlyQuotedText && !explicitlyNamedText) {
+            patchWithLength.printText = '';
+          }
+        } else if (!patchWithLength.printText) {
+          if (explicitlyQuotedText?.[1]) patchWithLength.printText = explicitlyQuotedText[1].trim();
+          else if (explicitlyNamedText?.[1]) patchWithLength.printText = explicitlyNamedText[1].trim().split(/[,.!?;]/)[0]!.trim().slice(0, 24);
         }
         // Ensure requested lace zones (кружева внизу / на рукавах / около ключиц) ALWAYS apply
         if (!patchWithLength.laceZones && /(кружев|кружив|ажур|гипюр|lace)/i.test(text)) {
@@ -1072,13 +1114,13 @@ export function CreateWizardPage() {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-500">
-                  Добро пожаловать, {registeredUser.nickname}
+                  {t('welcome')}, {registeredUser.nickname}
                 </p>
                 <h2 id="size-modal-title" className="mt-1 font-display text-3xl font-bold">
-                  Точные мерки для пошива (см)
+                  {t('create_measurements')}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-gray-600">
-                  В CREATE ателье шьёт изделие точно по вашей фигуре — укажите реальные замеры груди, талии, бёдер и длины (а не примерные S/M/L). Можно пропустить сейчас и заполнить перед заказом.
+                  {t('create_size_modal_desc')}
                 </p>
               </div>
               <button
@@ -1133,7 +1175,7 @@ export function CreateWizardPage() {
                 }}
                 className="border border-gray-200 px-4 py-2.5 text-sm text-gray-600 hover:border-ink"
               >
-                Пропустить
+                {t('create_skip')}
               </button>
               <button
                 type="button"
@@ -1145,7 +1187,7 @@ export function CreateWizardPage() {
                 }}
                 className="bg-ink px-6 py-2.5 text-sm font-semibold text-paper hover:bg-brand-500"
               >
-                Сохранить мерки и перейти в CREATE
+                {t('create_save_and_open')}
               </button>
             </div>
           </div>
@@ -1184,7 +1226,7 @@ export function CreateWizardPage() {
                 &gt;
               </button>
               <span className="ml-1 hidden text-xs font-semibold text-gray-600 sm:inline">
-                Установлено: <strong className="text-ink">{placedDetails.length}</strong>
+                {t('create_installed')}: <strong className="text-ink">{placedDetails.length}</strong>
               </span>
             </div>
 
@@ -1310,14 +1352,14 @@ export function CreateWizardPage() {
 
               {placedDetails.length > 0 ? (
                 <span className="text-[11px] text-gray-600">
-                  На изделии: <strong>{placedDetails.length}</strong>
+                  {t('create_on_garment')}: <strong>{placedDetails.length}</strong>
                 </span>
               ) : null}
             </div>
 
             {detailsStudioTab === 'elements' ? (
               <div className="space-y-2.5">
-                {/* Category filter pills for all 24 3D details */}
+                {/* Category filter pills for all 34 3D details */}
                 <div className="flex flex-wrap items-center gap-1.5">
                   {DETAIL_CATEGORIES.map((cat) => {
                     const count =
@@ -1336,26 +1378,27 @@ export function CreateWizardPage() {
                             : 'border-gray-200 bg-milk text-ink hover:border-ink'
                         }`}
                       >
-                        {cat.label} ({count})
+                        {getDetailCategoryLabel(cat.id, lang)} ({count})
                       </button>
                     );
                   })}
                 </div>
 
-                {/* Live Detail Color Picker (16 curated swatches + В цвет ткани + custom RGB picker) */}
+                {/* Live Detail Color Picker (16 curated swatches + Match fabric + custom RGB picker) */}
                 <div className="flex flex-wrap items-center gap-1.5 border border-gray-200 bg-milk px-2.5 py-2">
-                  <span className="mr-1 text-[11px] font-semibold text-ink">Цвет детали:</span>
+                  <span className="mr-1 text-[11px] font-semibold text-ink">{t('create_detail_color')}:</span>
                   {DETAIL_COLOR_SWATCHES.map((sw) => {
                     const currentColor = draftDetail?.colorHex ?? selectedDetailColor;
                     const isActive = currentColor === sw.hex;
+                    const swLabel = getDetailColorLabel(sw.id, lang);
                     if (sw.hex === 'fabric') {
                       return (
                         <button
                           key={sw.id}
                           type="button"
                           onClick={() => handleSelectDetailColor('fabric')}
-                          title={sw.label}
-                          aria-label={sw.label}
+                          title={swLabel}
+                          aria-label={swLabel}
                           className={`inline-flex items-center gap-1 border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                             isActive
                               ? 'border-brand-500 bg-brand-50 text-brand-700 ring-1 ring-brand-500'
@@ -1366,7 +1409,7 @@ export function CreateWizardPage() {
                             className="h-2.5 w-2.5 rounded-full border border-black/20"
                             style={{ backgroundColor: selectedFabric.hex }}
                           />
-                          <span>В цвет ткани</span>
+                          <span>{swLabel}</span>
                         </button>
                       );
                     }
@@ -1375,8 +1418,8 @@ export function CreateWizardPage() {
                         key={sw.id}
                         type="button"
                         onClick={() => handleSelectDetailColor(sw.hex)}
-                        title={sw.label}
-                        aria-label={`Цвет детали: ${sw.label}`}
+                        title={swLabel}
+                        aria-label={`${t('create_detail_color')}: ${swLabel}`}
                         className={`h-6 w-6 rounded-full border transition-transform hover:scale-110 ${
                           isActive
                             ? 'scale-110 border-brand-600 ring-2 ring-brand-500 ring-offset-1'
@@ -1388,12 +1431,12 @@ export function CreateWizardPage() {
                   })}
                   <label
                     className="inline-flex cursor-pointer items-center gap-1 border border-gray-300 bg-paper px-2 py-0.5 text-[10px] font-semibold text-ink hover:border-ink"
-                    title="Выбрать любой произвольный цвет"
+                    title={t('create_detail_custom')}
                   >
-                    <span>🎨 Свой</span>
+                    <span>🎨 {t('create_detail_custom')}</span>
                     <input
                       type="color"
-                      aria-label="Выбрать произвольный цвет детали"
+                      aria-label={t('create_detail_custom')}
                       value={
                         (draftDetail?.colorHex && draftDetail.colorHex.startsWith('#')
                           ? draftDetail.colorHex
@@ -1421,12 +1464,13 @@ export function CreateWizardPage() {
                         : selectedDetailColor === 'fabric'
                           ? selectedFabric.hex
                           : selectedDetailColor;
+                    const shortLabel = getDetailShortLabel(item.kind, lang);
                     return (
                       <button
                         key={item.kind}
                         type="button"
                         onClick={() => handleStartDragDetail(item.kind)}
-                        title={item.label}
+                        title={shortLabel}
                         className={`flex flex-col items-center justify-center gap-1.5 border p-2 text-center transition-colors ${
                           isSelected
                             ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500'
@@ -1434,7 +1478,7 @@ export function CreateWizardPage() {
                         }`}
                       >
                         <DetailStudioThumbnail kind={item.kind} colorHex={dotColor} />
-                        <span className="text-[11px] font-semibold leading-tight text-ink">{item.shortLabel}</span>
+                        <span className="text-[11px] font-semibold leading-tight text-ink">{shortLabel}</span>
                       </button>
                     );
                   })}
@@ -1442,45 +1486,48 @@ export function CreateWizardPage() {
 
                 {placedDetails.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-1.5 border-t border-gray-100 pt-2">
-                    <span className="text-[11px] font-medium text-gray-600">Поставлено:</span>
-                    {placedDetails.map((pd, idx) => (
-                      <span
-                        key={pd.id}
-                        className="inline-flex items-center gap-1 border border-gray-200 bg-milk px-2 py-0.5 text-[11px] text-ink"
-                      >
+                    <span className="text-[11px] font-medium text-gray-600">{t('create_detail_placed')}:</span>
+                    {placedDetails.map((pd, idx) => {
+                      const pdLabel = getDetailShortLabel(pd.kind, lang);
+                      return (
                         <span
-                          className="h-2.5 w-2.5 rounded-full border border-black/20"
-                          style={{
-                            backgroundColor:
-                              !pd.colorHex || pd.colorHex === 'fabric' ? selectedFabric.hex : pd.colorHex,
-                          }}
-                          aria-hidden="true"
-                        />
-                        {pd.label} #{idx + 1}
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePlacedDetail(pd.id)}
-                          aria-label={`Удалить ${pd.label}`}
-                          className="ml-0.5 text-gray-500 hover:text-danger"
+                          key={pd.id}
+                          className="inline-flex items-center gap-1 border border-gray-200 bg-milk px-2 py-0.5 text-[11px] text-ink"
                         >
-                          ✕
-                        </button>
-                      </span>
-                    ))}
+                          <span
+                            className="h-2.5 w-2.5 rounded-full border border-black/20"
+                            style={{
+                              backgroundColor:
+                                !pd.colorHex || pd.colorHex === 'fabric' ? selectedFabric.hex : pd.colorHex,
+                            }}
+                            aria-hidden="true"
+                          />
+                          {pdLabel} #{idx + 1}
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePlacedDetail(pd.id)}
+                            aria-label={`${t('delete')} ${pdLabel}`}
+                            className="ml-0.5 text-gray-500 hover:text-danger"
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className="text-[11px] text-gray-600">
-                    Выберите цвет и деталь → перетащите её прямо по одежде → нажмите «Поставить».
+                    {t('create_detail_hint')}
                   </p>
                 )}
 
                 <div className="flex flex-wrap gap-1.5 border-t border-gray-100 pt-2">
-                  {LOCKED_PREMIUM_DETAILS.map((item) => (
+                  {LOCKED_PREMIUM_KEYS.map((key) => (
                     <span
-                      key={item.name}
+                      key={key}
                       className="inline-flex items-center gap-1 border border-dashed border-gray-200 bg-gray-50 px-2.5 py-1 text-[10px] text-gray-400"
                     >
-                      🔒 {item.name}
+                      🔒 {t(key)}
                     </span>
                   ))}
                 </div>
@@ -1497,35 +1544,35 @@ export function CreateWizardPage() {
                         garmentType === g.id ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk hover:border-ink'
                       }`}
                     >
-                      {g.label}
+                      {t(`g_${g.id}`)}
                     </button>
                   ))}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
                   <label className="space-y-0.5">
-                    <span className="font-semibold">Воротник</span>
+                    <span className="font-semibold">{t('create_collar')}</span>
                     <select value={details.collar} onChange={(e) => handleUpdateDetails({ collar: e.target.value as CreateGarmentDetails['collar'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
-                      <option value="crew">Круглый</option>
-                      <option value="classic">Классический</option>
-                      <option value="stand">Стойка</option>
-                      <option value="lapel">Лацканы</option>
-                      <option value="v_neck">V-вырез</option>
-                      <option value="hood">Капюшон</option>
+                      <option value="crew">{t('col_crew')}</option>
+                      <option value="classic">{t('col_classic')}</option>
+                      <option value="stand">{t('col_stand')}</option>
+                      <option value="lapel">{t('col_lapel')}</option>
+                      <option value="v_neck">{t('col_v_neck')}</option>
+                      <option value="hood">{t('col_hood')}</option>
                     </select>
                   </label>
                   <label className="space-y-0.5">
-                    <span className="font-semibold">Рукава</span>
+                    <span className="font-semibold">{t('create_sleeves')}</span>
                     <select value={details.sleeves} onChange={(e) => handleUpdateDetails({ sleeves: e.target.value as CreateGarmentDetails['sleeves'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
-                      <option value="short">Короткие</option>
-                      <option value="long">Длинные</option>
-                      <option value="dropped">Спущенное плечо</option>
-                      <option value="raglan">Реглан</option>
-                      <option value="sleeveless">Без рукавов</option>
+                      <option value="short">{t('slv_short')}</option>
+                      <option value="long">{t('slv_long')}</option>
+                      <option value="dropped">{t('slv_dropped')}</option>
+                      <option value="raglan">{t('slv_raglan')}</option>
+                      <option value="sleeveless">{t('slv_sleeveless')}</option>
                     </select>
                   </label>
                   <label className="space-y-0.5">
-                    <span className="font-semibold">Длина</span>
+                    <span className="font-semibold">{t('create_length')}</span>
                     <select
                       value={details.length}
                       onChange={(e) =>
@@ -1536,25 +1583,25 @@ export function CreateWizardPage() {
                       }
                       className="w-full border border-gray-200 bg-milk px-2 py-1.5"
                     >
-                      <option value="cropped">Мини / укороченная</option>
-                      <option value="regular">Выше колена / стандартная</option>
-                      <option value="elongated">По колено / удлинённая</option>
-                      <option value="midi">Миди</option>
-                      <option value="maxi">Макси (в пол)</option>
+                      <option value="cropped">{t('len_cropped')}</option>
+                      <option value="regular">{t('len_regular')}</option>
+                      <option value="elongated">{t('len_elongated')}</option>
+                      <option value="midi">{t('len_midi')}</option>
+                      <option value="maxi">{t('len_maxi')}</option>
                     </select>
                   </label>
                   <label className="space-y-0.5">
-                    <span className="font-semibold">Посадка</span>
+                    <span className="font-semibold">{t('create_fit')}</span>
                     <select value={details.fit} onChange={(e) => handleUpdateDetails({ fit: e.target.value as CreateGarmentDetails['fit'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
-                      <option value="slim">Приталенная</option>
-                      <option value="regular">Прямая</option>
-                      <option value="relaxed">Свободная</option>
-                      <option value="oversized">Oversized</option>
+                      <option value="slim">{t('fit_slim')}</option>
+                      <option value="regular">{t('fit_regular')}</option>
+                      <option value="relaxed">{t('fit_relaxed')}</option>
+                      <option value="oversized">{t('fit_oversized')}</option>
                     </select>
                   </label>
                   {garmentType === 'jeans' || garmentType === 'trousers' || garmentType === 'skirt' ? (
                     <label className="space-y-0.5">
-                      <span className="font-semibold">Высота талии (пояс)</span>
+                      <span className="font-semibold">{t('create_waist_rise')}</span>
                       <select
                         value={details.waistRise ?? 'mid'}
                         onChange={(e) =>
@@ -1564,9 +1611,9 @@ export function CreateWizardPage() {
                         }
                         className="w-full border border-gray-200 bg-milk px-2 py-1.5"
                       >
-                        <option value="low">Низкая посадка (на бёдрах)</option>
-                        <option value="mid">Средняя посадка</option>
-                        <option value="high">Высокая посадка</option>
+                        <option value="low">{t('rise_low')}</option>
+                        <option value="mid">{t('rise_mid')}</option>
+                        <option value="high">{t('rise_high')}</option>
                       </select>
                     </label>
                   ) : null}
@@ -1590,73 +1637,67 @@ export function CreateWizardPage() {
                     </label>
                   ) : null}
                   <label className="space-y-0.5">
-                    <span className="font-semibold">Карманы</span>
+                    <span className="font-semibold">{t('create_pockets')}</span>
                     <select value={details.pockets} onChange={(e) => handleUpdateDetails({ pockets: e.target.value as CreateGarmentDetails['pockets'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
-                      <option value="none">Без карманов</option>
-                      <option value="patch">Накладные</option>
-                      <option value="welt">Прорезные</option>
-                      <option value="kangaroo">Кенгуру</option>
-                      <option value="cargo">Карго</option>
+                      <option value="none">{t('pkt_none')}</option>
+                      <option value="patch">{t('pkt_patch')}</option>
+                      <option value="welt">{t('pkt_welt')}</option>
+                      <option value="kangaroo">{t('pkt_kangaroo')}</option>
+                      <option value="cargo">{t('pkt_cargo')}</option>
                     </select>
                   </label>
                   <label className="space-y-0.5">
-                    <span className="font-semibold">Пуговицы</span>
+                    <span className="font-semibold">{t('create_buttons')}</span>
                     <select value={details.buttons} onChange={(e) => handleUpdateDetails({ buttons: e.target.value as CreateGarmentDetails['buttons'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
-                      <option value="none">Без пуговиц</option>
-                      <option value="minimal">Минималистичные</option>
-                      <option value="horn">Роговые</option>
-                      <option value="metal">Металлические</option>
-                      <option value="concealed">Скрытая планка</option>
+                      <option value="none">{t('btn_none')}</option>
+                      <option value="minimal">{t('btn_minimal')}</option>
+                      <option value="horn">{t('btn_horn')}</option>
+                      <option value="metal">{t('btn_metal')}</option>
+                      <option value="concealed">{t('btn_concealed')}</option>
                     </select>
                   </label>
                   <label className="space-y-0.5">
-                    <span className="font-semibold">Молния</span>
+                    <span className="font-semibold">{t('create_zipper')}</span>
                     <select value={details.zipper} onChange={(e) => handleUpdateDetails({ zipper: e.target.value as CreateGarmentDetails['zipper'] })} className="w-full border border-gray-200 bg-milk px-2 py-1.5">
-                      <option value="none">Без молнии</option>
-                      <option value="front_full">Полная спереди</option>
-                      <option value="half_zip">Половинная</option>
-                      <option value="hidden_side">Потайная боковая</option>
+                      <option value="none">{t('zip_none')}</option>
+                      <option value="front_full">{t('zip_front_full')}</option>
+                      <option value="half_zip">{t('zip_half_zip')}</option>
+                      <option value="hidden_side">{t('zip_hidden_side')}</option>
                     </select>
                   </label>
                   <label className="space-y-0.5">
-                    <span className="font-semibold">Узор / декор ткани</span>
+                    <span className="font-semibold">{t('create_pattern')}</span>
                     <select
                       value={details.pattern}
                       onChange={(e) => handleUpdateDetails({ pattern: e.target.value as CreateGarmentDetails['pattern'] })}
                       className="w-full border border-gray-200 bg-milk px-2 py-1.5"
                     >
-                      <option value="solid">Однотонный</option>
-                      <option value="rhinestones">✨ Со стразами (3D)</option>
-                      <option value="floral">🌸 Ткань в цветы</option>
-                      <option value="plaid">Клетка / тартан</option>
-                      <option value="polka_dot">Горошек</option>
-                      <option value="leopard">Леопард</option>
-                      <option value="minimal_stripe">Полоска</option>
-                      <option value="geometric">Геометрия</option>
-                      <option value="monogram">Монограмма SAMMI</option>
+                      <option value="solid">{t('pat_solid')}</option>
+                      <option value="rhinestones">{t('pat_rhinestones')}</option>
+                      <option value="floral">{t('pat_floral')}</option>
+                      <option value="plaid">{t('pat_plaid')}</option>
+                      <option value="polka_dot">{t('pat_polka_dot')}</option>
+                      <option value="leopard">{t('pat_leopard')}</option>
+                      <option value="minimal_stripe">{t('pat_minimal_stripe')}</option>
+                      <option value="geometric">{t('pat_geometric')}</option>
+                      <option value="monogram">{t('pat_monogram')}</option>
                     </select>
                   </label>
                   <label className="space-y-0.5">
-                    <span className="font-semibold">Надпись / принт</span>
-                    <input value={details.printText} maxLength={22} placeholder="Текст" onChange={(e) => handleUpdateDetails({ printText: e.target.value })} className="w-full border border-gray-200 bg-milk px-2 py-1.5" />
+                    <span className="font-semibold">{t('create_print_text')}</span>
+                    <input value={details.printText} maxLength={22} placeholder={t('create_print_text_ph')} onChange={(e) => handleUpdateDetails({ printText: e.target.value })} className="w-full border border-gray-200 bg-milk px-2 py-1.5" />
                   </label>
                   <div className="col-span-2 flex flex-wrap items-center gap-2 border border-gray-200 bg-milk px-3 py-2 sm:col-span-4">
-                    <span className="text-xs font-semibold text-ink">Кружево:</span>
-                    {(
-                      [
-                        { id: 'neckline', label: 'Около ключиц' },
-                        { id: 'sleeves', label: 'На рукавах' },
-                        { id: 'hem', label: 'Внизу (подол)' },
-                      ] as const
-                    ).map((lz) => {
-                      const active = (details.laceZones ?? []).includes(lz.id);
+                    <span className="text-xs font-semibold text-ink">{t('create_lace_label')}:</span>
+                    {(['neckline', 'sleeves', 'hem'] as const).map((lzId) => {
+                      const active = (details.laceZones ?? []).includes(lzId);
                       return (
                         <button
-                          key={lz.id}
+                          key={lzId}
                           type="button"
                           onClick={() => {
                             const cur = details.laceZones ?? [];
-                            const next = active ? cur.filter((x) => x !== lz.id) : [...cur, lz.id];
+                            const next = active ? cur.filter((x) => x !== lzId) : [...cur, lzId];
                             handleUpdateDetails({ laceZones: next });
                           }}
                           className={`border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
@@ -1666,7 +1707,7 @@ export function CreateWizardPage() {
                           }`}
                         >
                           {active ? '✓ ' : '+ '}
-                          {lz.label}
+                          {t(`lace_${lzId}`)}
                         </button>
                       );
                     })}
@@ -1674,11 +1715,11 @@ export function CreateWizardPage() {
                   <div className="col-span-2 space-y-1.5 border border-gray-200 bg-milk px-3 py-2 sm:col-span-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-ink">
-                        Точная длина:{' '}
+                        {t('create_exact_len')}:{' '}
                         <span className="text-brand-600">
                           {(details.lengthAdjustCm ?? 0) === 0
-                            ? 'базовая'
-                            : `${(details.lengthAdjustCm ?? 0) > 0 ? '+' : ''}${details.lengthAdjustCm} см`}
+                            ? t('create_len_base')
+                            : `${(details.lengthAdjustCm ?? 0) > 0 ? '+' : ''}${details.lengthAdjustCm} ${t('cm')}`}
                         </span>
                       </span>
                       <div className="flex items-center gap-1">
@@ -1691,7 +1732,7 @@ export function CreateWizardPage() {
                           }
                           className="border border-gray-300 bg-paper px-2 py-0.5 text-[11px] font-semibold text-ink hover:border-ink"
                         >
-                          Короче −5 см
+                          {t('create_shorter_5')}
                         </button>
                         {(details.lengthAdjustCm ?? 0) !== 0 ? (
                           <button
@@ -1699,7 +1740,7 @@ export function CreateWizardPage() {
                             onClick={() => handleUpdateDetails({ lengthAdjustCm: 0 })}
                             className="border border-gray-300 bg-paper px-2 py-0.5 text-[11px] text-gray-600 hover:border-ink"
                           >
-                            Сброс
+                            {t('create_reset')}
                           </button>
                         ) : null}
                         <button
@@ -1711,13 +1752,13 @@ export function CreateWizardPage() {
                           }
                           className="border border-gray-300 bg-paper px-2 py-0.5 text-[11px] font-semibold text-ink hover:border-ink"
                         >
-                          Длиннее +5 см
+                          {t('create_longer_5')}
                         </button>
                       </div>
                     </div>
                     <input
                       type="range"
-                      aria-label="Точная корректировка длины изделия в сантиметрах"
+                      aria-label={t('create_exact_len')}
                       min={-20}
                       max={20}
                       step={1}
@@ -1815,20 +1856,43 @@ export function CreateWizardPage() {
             />
 
             {referenceImageUrl ? (
-              <div className="absolute left-3 top-14 z-10 w-24 border border-gray-300 bg-paper p-1 shadow-md sm:w-28">
-                <img src={referenceImageUrl} alt="Загруженный референс" className="aspect-[3/4] w-full object-cover" />
+              <div className="absolute left-3 top-14 z-10 w-28 border border-gray-300 bg-paper p-1.5 shadow-md sm:w-32">
+                <img src={referenceImageUrl} alt={t('create_ref_label')} className="aspect-[3/4] w-full object-cover" />
                 <div className="mt-1 flex items-center justify-between px-0.5 text-[10px] text-gray-600">
-                  <span>Референс</span>
+                  <span>{t('create_ref_label')}</span>
                   {extractedHex ? (
                     <span className="h-2.5 w-2.5 rounded-full border border-gray-300" style={{ backgroundColor: extractedHex }} />
                   ) : null}
                 </div>
+                <label className="mt-1 block">
+                  <span className="block text-[9px] font-semibold text-gray-500">{t('create_graphic_label')}:</span>
+                  <select
+                    value={details.graphicPlacement ?? 'none'}
+                    onChange={(e) => {
+                      const val = e.target.value as GraphicPlacement;
+                      handleUpdateDetails({ graphicPlacement: val });
+                    }}
+                    className="mt-0.5 w-full border border-gray-200 bg-milk px-1 py-0.5 text-[10px] font-medium text-ink"
+                  >
+                    {GRAPHIC_PLACEMENT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {t(opt.key)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <button
                   type="button"
-                  onClick={() => { setReferenceImageUrl(null); setExtractedHex(null); }}
+                  onClick={() => {
+                    setReferenceImageUrl(null);
+                    setExtractedHex(null);
+                    if (details.graphicPlacement && details.graphicPlacement !== 'none') {
+                      handleUpdateDetails({ graphicPlacement: 'none' });
+                    }
+                  }}
                   className="mt-1 w-full bg-gray-100 py-0.5 text-[10px] text-gray-600 hover:text-ink"
                 >
-                  Убрать
+                  {t('create_ref_remove')}
                 </button>
               </div>
             ) : null}
@@ -1849,7 +1913,7 @@ export function CreateWizardPage() {
                 </div>
 
                 <p className="text-xs text-gray-600">
-                  1. Выберите оттенок · 2. Сравните состав и фактуру · 3. Нажмите, чтобы применить к модели.
+                  {t('create_fabrics_rule')}
                 </p>
 
                 <div className="flex flex-wrap gap-1.5">
@@ -1858,7 +1922,7 @@ export function CreateWizardPage() {
                     onClick={() => setSelectedColorFamily('all')}
                     className={`border px-2.5 py-1 text-xs ${selectedColorFamily === 'all' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
                   >
-                    Все
+                    {t('all')}
                   </button>
                   {COLOR_FAMILIES.map((cf) => (
                     <button
@@ -1880,7 +1944,7 @@ export function CreateWizardPage() {
                     type="search"
                     value={fabricSearch}
                     onChange={(e) => setFabricSearch(e.target.value)}
-                    placeholder="Поиск по составу или названию…"
+                    placeholder={t('create_fabrics_search')}
                     className="w-full border border-gray-200 bg-milk px-3 py-2 text-xs"
                   />
                   <div className="flex flex-wrap gap-1">
@@ -1933,13 +1997,13 @@ export function CreateWizardPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">Тип фигуры</p>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">{t('create_body_type_label')}</p>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
-                        { id: 'female', label: '♀ Женский' },
-                        { id: 'male', label: '♂ Мужской' },
-                        { id: 'neutral', label: '○ Нейтральный' },
+                        { id: 'female', label: `♀ ${t('female')}` },
+                        { id: 'male', label: `♂ ${t('male')}` },
+                        { id: 'neutral', label: `○ ${t('neutral')}` },
                       ] as const
                     ).map((opt) => (
                       <button
@@ -1960,7 +2024,7 @@ export function CreateWizardPage() {
 
                 <div className="space-y-4 border-t border-gray-100 pt-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-gray-600">Основные размеры</span>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-gray-600">{t('create_basic_sizes')}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -1971,14 +2035,14 @@ export function CreateWizardPage() {
                       }}
                       className="text-xs text-brand-600 hover:underline"
                     >
-                      Сбросить
+                      {t('create_reset')}
                     </button>
                   </div>
 
                   <label className="block space-y-2">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-ink">Рост</span>
-                      <span className="font-mono text-sm font-bold text-ink">{heightCm.toFixed(1)} см</span>
+                      <span className="font-semibold text-ink">{t('height')}</span>
+                      <span className="font-mono text-sm font-bold text-ink">{heightCm.toFixed(1)} {t('cm')}</span>
                     </div>
                     <input
                       type="range"
@@ -1994,16 +2058,16 @@ export function CreateWizardPage() {
                       className="w-full accent-brand-500"
                     />
                     <div className="flex justify-between text-[10px] text-gray-500">
-                      <span>145 см</span>
-                      <span>175 см</span>
-                      <span>205 см</span>
+                      <span>145 {t('cm')}</span>
+                      <span>175 {t('cm')}</span>
+                      <span>205 {t('cm')}</span>
                     </div>
                   </label>
 
                   <label className="block space-y-2">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-ink">Вес</span>
-                      <span className="font-mono text-sm font-bold text-ink">{weightKg.toFixed(1)} кг</span>
+                      <span className="font-semibold text-ink">{t('weight')}</span>
+                      <span className="font-mono text-sm font-bold text-ink">{weightKg.toFixed(1)} {t('kg')}</span>
                     </div>
                     <input
                       type="range"
@@ -2015,9 +2079,9 @@ export function CreateWizardPage() {
                       className="w-full accent-brand-500"
                     />
                     <div className="flex justify-between text-[10px] text-gray-500">
-                      <span>40 кг</span>
-                      <span>85 кг</span>
-                      <span>130 кг</span>
+                      <span>40 {t('kg')}</span>
+                      <span>85 {t('kg')}</span>
+                      <span>130 {t('kg')}</span>
                     </div>
                   </label>
                 </div>
@@ -2025,17 +2089,17 @@ export function CreateWizardPage() {
                 <div className="space-y-3 border-t border-gray-100 pt-4">
                   <div className="flex items-center justify-between">
                     <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">
-                      Точные мерки для ателье (см)
+                      {t('create_tailor_measures_title')}
                     </p>
                     <span className="text-[11px] font-semibold text-brand-600">
-                      {filledMeasurementsCount}/8 заполнено
+                      {filledMeasurementsCount}/8 {t('create_filled')}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {TAILORING_MEASUREMENT_FIELDS.map((f) => (
                       <label key={f.key} className="space-y-0.5 text-[11px]">
                         <span className="font-medium text-ink">
-                          {f.shortLabel} (см){f.requiredForTailoring ? ' *' : ''}
+                          {f.shortLabel} ({t('cm')}){f.requiredForTailoring ? ' *' : ''}
                         </span>
                         <input
                           type="number"
@@ -2059,14 +2123,14 @@ export function CreateWizardPage() {
                         ...customMeasurements,
                         heightCm: customMeasurements.heightCm ?? Math.round(heightCm),
                       });
-                      setSavedNotice('Точные мерки (см) сохранены в профиле.');
+                      setSavedNotice(t('create_measures_saved_notice'));
                     }}
                     className="w-full border border-ink bg-milk py-2 text-xs font-semibold text-ink hover:bg-ink hover:text-paper"
                   >
-                    Сохранить точные мерки
+                    {t('create_save_measures_btn')}
                   </button>
                   <p className="text-[11px] text-gray-600">
-                    Для индивидуального пошива ателье использует именно ваши точные замеры в см — изделие сядет идеально.
+                    {t('create_tailor_measures_rule')}
                   </p>
                 </div>
               </div>
@@ -2129,13 +2193,13 @@ export function CreateWizardPage() {
                 ) : doneStep === 'saved' ? (
                   <div className="space-y-4 text-sm">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                      <h2 className="font-display text-2xl font-bold">Дизайн сохранён</h2>
+                      <h2 className="font-display text-2xl font-bold">{t('create_design_saved')}</h2>
                       <button type="button" onClick={() => setDoneStep('choice')} className="text-xs text-gray-600 hover:text-ink">
-                        ← Назад
+                        {t('back')}
                       </button>
                     </div>
                     <Notice kind="success">
-                      Дизайн <strong>«{projectTitle}»</strong> сохранён в вашем Личном кабинете и доступен только вам.
+                      <strong>«{projectTitle}»</strong> {t('create_saved_notice_private')}
                     </Notice>
                     <div className="flex flex-col gap-2">
                       <button
@@ -2143,20 +2207,20 @@ export function CreateWizardPage() {
                         onClick={() => setDoneStep('buy')}
                         className="w-full bg-brand-500 py-3 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600"
                       >
-                        Приобрести (индивидуальный пошив)
+                        {t('create_done_buy')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setDoneStep('personal_model')}
                         className="w-full border border-ink py-2.5 text-xs font-semibold"
                       >
-                        Посмотреть через генерацию
+                        {t('create_done_personal')}
                       </button>
                       <Link
                         to="/account?tab=designs"
                         className="block w-full border border-gray-300 py-2.5 text-center text-xs font-medium text-gray-700"
                       >
-                        Открыть сохранённые дизайны
+                        {t('create_open_saved_designs')}
                       </Link>
                     </div>
                   </div>
@@ -2255,10 +2319,10 @@ export function CreateWizardPage() {
         {/* Pending image preview */}
         {pendingPhotoUrl ? (
           <div className="flex items-center gap-3 border-t border-gray-100 bg-milk px-4 py-2 text-xs">
-            <img src={pendingPhotoUrl} alt="Превью фото" className="h-12 w-10 border border-gray-300 object-cover" />
-            <span className="text-gray-800">Референс прикреплён — нажмите «Отправить»</span>
+            <img src={pendingPhotoUrl} alt={t('create_ref_label')} className="h-12 w-10 border border-gray-300 object-cover" />
+            <span className="text-gray-800">{t('create_ref_attached')}</span>
             <button type="button" onClick={() => setPendingPhotoUrl(null)} className="ml-auto text-danger underline">
-              Удалить
+              {t('delete')}
             </button>
           </div>
         ) : null}

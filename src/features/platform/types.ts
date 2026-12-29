@@ -186,6 +186,15 @@ export type CreateGarmentType =
 
 export type LaceZone = 'hem' | 'sleeves' | 'neckline';
 
+export type GraphicPlacement =
+  | 'none'
+  | 'center_chest'
+  | 'left_chest'
+  | 'right_chest'
+  | 'bottom_left'
+  | 'bottom_right'
+  | 'back_center';
+
 export interface CreateGarmentDetails {
   pockets: 'none' | 'patch' | 'welt' | 'kangaroo' | 'cargo';
   buttons: 'none' | 'minimal' | 'horn' | 'metal' | 'concealed';
@@ -200,6 +209,10 @@ export interface CreateGarmentDetails {
   legStyle?: 'straight' | 'flare' | 'wide' | 'skinny'; // Силуэт штанин: прямые, клёш, широкие/трубы, скинни
   fit: 'slim' | 'regular' | 'relaxed' | 'oversized';
   printText: string;
+  /** Placement of user-uploaded artwork / photo print directly on the 3D garment texture */
+  graphicPlacement?: GraphicPlacement;
+  /** Concise English description of the uploaded artwork for AI studio rendering (e.g. "cute sitting kitten") */
+  graphicDescription?: string;
   pattern:
     | 'solid'
     | 'minimal_stripe'

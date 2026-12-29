@@ -8,14 +8,14 @@ import type {
   FabricItem,
   PlacedGarmentDetail,
 } from '@/features/platform/types';
-import { useT } from '@/shared/i18n/i18n';
+import { useI18nStore, useT } from '@/shared/i18n/i18n';
 import { type VerletClothSimulation } from './clothPhysics';
 import {
   fetchRenderStatus,
   generatePhotorealisticLookbook,
   type RenderStatus,
 } from './createRenderClient';
-import { buildPlacedDetailMesh } from './detailMeshes';
+import { buildPlacedDetailMesh, getDetailShortLabel } from './detailMeshes';
 import {
   buildShrinkwrappedGarment,
   poseAndExtractBodyEnvelope,
@@ -25,19 +25,6 @@ import { Software3DRenderer } from './software3DRenderer';
 
 export type ViewDirectionIndex = 0 | 1 | 2 | 3; // 0: Front, 1: Right, 2: Back, 3: Left
 export type BodyType = 'female' | 'male' | 'neutral';
-
-const DIRECTION_LABELS: readonly string[] = [
-  'Спереди (0°)',
-  'Справа (90°)',
-  'Сзади (180°)',
-  'Слева (270°)',
-];
-
-const BODY_TYPE_LABELS: Record<BodyType, string> = {
-  female: 'Женский',
-  male: 'Мужской',
-  neutral: 'Нейтральный',
-};
 
 export interface SurfaceHitPoint {
   x: number;
@@ -161,9 +148,11 @@ export function ThreeGarmentViewer({
   });
 
   const t = useT();
+  const lang = useI18nStore((s) => s.lang);
   const [renderEngine, setRenderEngine] = useState<'webgl' | 'software'>('webgl');
   const [viewMode, setViewMode] = useState<'3d' | 'photo'>('3d');
   const [bodyEnvelope, setBodyEnvelope] = useState<BodyEnvelope | null>(null);
+  const lastSnappedDraftIdRef = useRef<string | null>(null);
 
   // Photorealistic AI Lookbook state
   const [renderStatus, setRenderStatus] = useState<RenderStatus>({
@@ -494,6 +483,11 @@ export function ThreeGarmentViewer({
       bodyEnvelope,
       bodyType,
       basewearOnly,
+      referenceImageUrl,
+      () => {
+        softLastMoveRef.current = performance.now();
+        softHdDoneRef.current = false;
+      },
     );
     holder.add(group);
     clothSimsRef.current = clothSims;
@@ -506,7 +500,51 @@ export function ThreeGarmentViewer({
       disposeGroup(group);
       textures.forEach((t) => t.dispose());
     };
-  }, [garmentType, fabric, details, bodyEnvelope, bodyType, basewearOnly, viewMode, renderEngine, fullScreen]);
+  }, [garmentType, fabric, details, bodyEnvelope, bodyType, basewearOnly, referenceImageUrl, viewMode, renderEngine, fullScreen]);
+
+  // Auto-snap newly spawned draftDetail flush onto the real 3D garment mesh surface (NEVER floating 6cm in mid-air!)
+  useEffect(() => {
+    if (!draftDetail || !onMoveDraftDetail) {
+      lastSnappedDraftIdRef.current = null;
+      return;
+    }
+    if (lastSnappedDraftIdRef.current === draftDetail.id) return;
+    const garmentHolder = garmentHolderRef.current;
+    const figureRoot = figureRootRef.current;
+    if (!garmentHolder || !figureRoot || garmentHolder.children.length === 0) return;
+
+    lastSnappedDraftIdRef.current = draftDetail.id;
+    garmentHolder.updateMatrixWorld(true);
+    figureRoot.updateMatrixWorld(true);
+    const invFig = figureRoot.matrixWorld.clone().invert();
+    const angleRad = directionIndex * (Math.PI / 2);
+    const dirLocal = new THREE.Vector3(-Math.sin(angleRad), 0, -Math.cos(angleRad)).normalize();
+    const originLocal = new THREE.Vector3(Math.sin(angleRad) * 0.9, draftDetail.y, Math.cos(angleRad) * 0.9);
+    const originWorld = originLocal.clone().applyMatrix4(figureRoot.matrixWorld);
+    const dirWorld = dirLocal.clone().transformDirection(figureRoot.matrixWorld).normalize();
+
+    const rc = new THREE.Raycaster(originWorld, dirWorld, 0.05, 2.0);
+    const hits = rc.intersectObjects(garmentHolder.children, true);
+    if (hits.length > 0) {
+      const hit = hits[0]!;
+      const localPt = hit.point.clone().applyMatrix4(invFig);
+      let localNormal = new THREE.Vector3(Math.sin(angleRad), 0, Math.cos(angleRad));
+      if (hit.face) {
+        const wn = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+        localNormal = wn.transformDirection(invFig).normalize();
+        const radial = new THREE.Vector3(localPt.x, 0, localPt.z);
+        if (radial.lengthSq() > 0.0001 && localNormal.dot(radial) < 0) localNormal.negate();
+      }
+      onMoveDraftDetail({
+        x: localPt.x,
+        y: localPt.y,
+        z: localPt.z,
+        nx: localNormal.x,
+        ny: localNormal.y,
+        nz: localNormal.z,
+      });
+    }
+  }, [draftDetail, directionIndex, onMoveDraftDetail, bodyEnvelope]);
 
   // Render all placed 3D details + active draggable draft detail directly onto the garment!
   useEffect(() => {
@@ -614,9 +652,10 @@ export function ThreeGarmentViewer({
         referenceImageDataUrl: referenceImageUrl,
       });
       setAiPhotoUrl(res.imageDataUrl);
-      setAiPhotoMeta({ model: res.model, angleLabel: DIRECTION_LABELS[directionIndex] ?? 'Спереди' });
+      setAiPhotoMeta({ model: res.model, angleLabel: t(`create_dir_${directionIndex}`) });
     } catch (err) {
-      setAiPhotoError(err instanceof Error ? err.message : 'Не удалось сгенерировать фото.');
+      const rawMsg = err instanceof Error ? err.message : '';
+      setAiPhotoError(rawMsg === 'STUDIO_OVERLOADED' || !rawMsg ? t('pm_studio_busy') : rawMsg);
     } finally {
       setAiPhotoBusy(false);
     }
@@ -693,26 +732,12 @@ export function ThreeGarmentViewer({
             ) : null}
             {details.pattern !== 'solid' ? (
               <span className="border border-brand-500/40 bg-brand-50 px-2 py-1 text-[11px] font-semibold text-brand-700">
-                {details.pattern === 'rhinestones'
-                  ? '✨ Стразы 3D'
-                  : details.pattern === 'floral'
-                    ? '🌸 В цветы'
-                    : details.pattern === 'plaid'
-                      ? 'Клетка'
-                      : details.pattern === 'polka_dot'
-                        ? 'Горошек'
-                        : details.pattern === 'leopard'
-                          ? 'Леопард'
-                          : details.pattern === 'minimal_stripe'
-                            ? 'Полоска'
-                            : details.pattern === 'geometric'
-                              ? 'Геометрия'
-                              : 'Монограмма'}
+                {t(`pat_${details.pattern}`)}
               </span>
             ) : null}
             {details.laceZones && details.laceZones.length > 0 ? (
               <span className="border border-pink-400/50 bg-pink-50 px-2 py-1 text-[11px] font-semibold text-pink-700">
-                Кружево: {details.laceZones.map((z) => (z === 'hem' ? 'низ' : z === 'sleeves' ? 'рукава' : 'ключицы')).join(' · ')}
+                {t('create_lace_label')}: {details.laceZones.map((z) => t(`lace_${z}`)).join(' · ')}
               </span>
             ) : null}
             <span className="hidden border border-gray-200 bg-milk px-2.5 py-1 text-[11px] text-gray-600 sm:inline">
@@ -769,14 +794,14 @@ export function ThreeGarmentViewer({
                   onClick={() => void handleGenerateAiPhoto()}
                   className="flex-1 bg-brand-500 px-3 py-2 text-xs font-semibold text-paper hover:bg-brand-600 disabled:opacity-50"
                 >
-                  {aiPhotoBusy ? 'Генерация фото…' : `Перерендерить (${DIRECTION_LABELS[directionIndex]})`}
+                  {aiPhotoBusy ? t('pm_generating') : `${t('pm_regenerate')} (${t(`create_dir_${directionIndex}`)})`}
                 </button>
                 <a
                   href={aiPhotoUrl}
                   download={`sammi-${garmentType}-${directionIndex}.jpg`}
                   className="border border-gray-300 bg-paper px-3 py-2 text-xs font-semibold text-ink hover:border-ink"
                 >
-                  Скачать
+                  {t('download')}
                 </a>
               </div>
             </div>
@@ -784,14 +809,13 @@ export function ThreeGarmentViewer({
             <div className="w-full max-w-md space-y-4 border border-gray-200 bg-paper p-5 text-left">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-500">
-                  AI Lookbook · Фотореалистичная примерка
+                  {t('pm_kicker')}
                 </p>
                 <h3 className="mt-1 font-display text-2xl font-bold text-ink">
-                  Рендер на живой модели
+                  {t('pm_title')}
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-gray-600">
-                  Генерирует настоящее студийное фото с реальными складками ткани, светом и посадкой по вашим
-                  выбранным параметрам ({BODY_TYPE_LABELS[bodyType]}, {heightCm} см / {weightKg} кг, {fabric.name}, ракурс {DIRECTION_LABELS[directionIndex]}).
+                  {t('pm_desc')} ({t(bodyType)}, {heightCm} {t('cm')} / {weightKg} {t('kg')}, {fabric.name}, {t(`create_dir_${directionIndex}`)}).
                 </p>
               </div>
 
@@ -804,9 +828,9 @@ export function ThreeGarmentViewer({
               <div className="space-y-2.5 border-t border-gray-100 pt-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-emerald-700">
-                    ● AI-студия готова ({renderStatus.provider === 'fal' ? 'FLUX Pro' : 'FLUX.1'})
+                    ● {t('ai_studio_ready')} ({renderStatus.provider === 'fal' ? 'FLUX Pro' : 'FLUX.1'})
                   </span>
-                  <span className="text-[11px] text-gray-500">Без ключей и регистрации</span>
+                  <span className="text-[11px] text-gray-500">{t('ai_studio_nokey')}</span>
                 </div>
                 <button
                   type="button"
@@ -814,7 +838,7 @@ export function ThreeGarmentViewer({
                   onClick={() => void handleGenerateAiPhoto()}
                   className="w-full bg-brand-500 py-3 text-xs font-semibold uppercase tracking-wider text-paper transition-colors hover:bg-brand-600 disabled:opacity-50"
                 >
-                  {aiPhotoBusy ? 'Создаём студийное фото (5–15 сек)…' : '✨ Сгенерировать фото на живой модели'}
+                  {aiPhotoBusy ? t('pm_generating') : `✨ ${t('pm_generate')}`}
                 </button>
               </div>
             </div>
@@ -868,7 +892,7 @@ export function ThreeGarmentViewer({
           {/* Helper pill positioned cleanly at bottom-16 so it NEVER covers the mannequin's head! */}
           {fullScreen && draftDetail ? (
             <div className="pointer-events-none absolute bottom-16 left-1/2 z-20 max-w-[calc(100%-1.5rem)] -translate-x-1/2 border border-brand-500/40 bg-paper/95 px-3 py-1 text-center text-[11px] font-medium text-ink shadow-sm backdrop-blur-sm">
-              <strong>«{draftDetail.label}»</strong> → <strong>{t('create_place_btn')}</strong>
+              <strong>«{getDetailShortLabel(draftDetail.kind, lang)}»</strong> → <strong>{t('create_place_btn')}</strong>
             </div>
           ) : null}
         </div>

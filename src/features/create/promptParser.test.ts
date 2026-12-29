@@ -109,6 +109,15 @@ describe('interpretDesignPrompt', () => {
     expect(palazzo.detailsPatch.legStyle).toBe('wide');
     expect(palazzo.detailsPatch.waistRise).toBe('high');
 
+    // Sweater with kitten graphic in bottom-left corner (must NOT turn "кошка" into text printText!)
+    const catSweater = interpretDesignPrompt('сделай свитер в углу кошка нарисована в левом нижнем углу', 'tshirt');
+    expect(catSweater.garmentType).toBe('hoodie');
+    expect(catSweater.detailsPatch.hood).toBe(false);
+    expect(catSweater.detailsPatch.pockets).toBe('none');
+    expect(catSweater.detailsPatch.collar).toBe('crew');
+    expect(catSweater.detailsPatch.graphicPlacement).toBe('bottom_left');
+    expect(catSweater.detailsPatch.printText).toBeUndefined();
+
     // Unquoted print text on oversized hoodie
     const hoodieSammi = interpretDesignPrompt('объемное белое худи оверсайз с капюшоном и надписью SAMMI', 'tshirt');
     expect(hoodieSammi.garmentType).toBe('hoodie');

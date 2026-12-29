@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ApiError } from './errors.js';
 
-export type ImageRenderProviderId = 'fal' | 'huggingface' | 'gemini' | 'flux_space' | 'aihorde';
+export type ImageRenderProviderId = 'fal' | 'cloudflare' | 'huggingface' | 'gemini' | 'flux_space' | 'aihorde';
 
 export const RenderRequestSchema = z.object({
   garmentType: z.enum([
@@ -35,6 +35,8 @@ export const RenderRequestSchema = z.object({
     fit: z.string().max(40),
     pattern: z.string().max(40),
     printText: z.string().max(40),
+    graphicPlacement: z.enum(['none', 'center_chest', 'left_chest', 'right_chest', 'bottom_left', 'bottom_right', 'back_center']).optional(),
+    graphicDescription: z.string().max(120).optional(),
     laceZones: z.array(z.enum(['hem', 'sleeves', 'neckline'])).optional(),
   }),
   bodyType: z.enum(['female', 'male', 'neutral']).default('female'),
@@ -294,6 +296,10 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
     return `${len} ${fitAdj}${colorEn} ${patternAdj}${materialEn} overcoat${lapel}${sleevePhrase}`;
   }
   if (req.garmentType === 'hoodie') {
+    const isCrewSweater = !req.details.hood && req.details.collar !== 'hood';
+    if (isCrewSweater) {
+      return `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} knitted crewneck pullover sweater (no hood)${sleevePhrase}`;
+    }
     return `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} pullover hoodie with hood${sleevePhrase}`;
   }
   if (req.garmentType === 'shirt') {
@@ -403,6 +409,22 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   if (!isBackAngle && req.details.printText.trim()) {
     detailPhrases.push(`crisp printed chest lettering "${req.details.printText.trim()}"`);
   }
+  const gp = req.details.graphicPlacement;
+  if (gp && gp !== 'none') {
+    const showOnAngle = gp === 'back_center' ? isBackAngle : !isBackAngle;
+    if (showOnAngle) {
+      const locEn: Record<string, string> = {
+        center_chest: 'center chest',
+        left_chest: 'left chest',
+        right_chest: 'right chest',
+        bottom_left: 'lower-left front hem corner',
+        bottom_right: 'lower-right front hem corner',
+        back_center: 'center back',
+      };
+      const subject = req.details.graphicDescription?.trim() || 'custom illustrated graphic print';
+      detailPhrases.push(`printed artwork of ${subject} placed on the ${locEn[gp] ?? 'front'}`);
+    }
+  }
 
   const detailsSentence = detailPhrases.length > 0 ? ` Featuring ${detailPhrases.slice(0, 5).join(', ')}.` : '';
 
@@ -416,6 +438,10 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
 export function detectServerRenderProvider(): { provider: ImageRenderProviderId; key: string } {
   const fal = process.env.FAL_KEY?.trim();
   if (fal) return { provider: 'fal', key: fal };
+
+  const cfAcc = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const cfTok = process.env.CLOUDFLARE_API_TOKEN?.trim();
+  if (cfAcc && cfTok) return { provider: 'cloudflare', key: `${cfAcc}:${cfTok}` };
 
   const hf = process.env.HF_TOKEN?.trim();
   if (hf) return { provider: 'huggingface', key: hf };
@@ -431,6 +457,36 @@ export function inferProviderFromKey(rawKey: string, hint?: string): ImageRender
   if (rawKey.startsWith('hf_')) return 'huggingface';
   if (rawKey.startsWith('AIza') || rawKey.startsWith('AQ.')) return 'gemini';
   return 'fal';
+}
+
+async function runCloudflareRender(prompt: string, accountAndToken: string, seed: number): Promise<RenderResult> {
+  const sep = accountAndToken.indexOf(':');
+  const accountId = accountAndToken.slice(0, sep);
+  const token = accountAndToken.slice(sep + 1);
+  const res = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ prompt, steps: 4, seed }),
+    },
+  );
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    throw new ApiError(res.status === 401 || res.status === 403 ? 401 : 502, 'cf_render_error', `Cloudflare Workers AI HTTP ${res.status}: ${txt.slice(0, 160)}`);
+  }
+  const json = (await res.json()) as { result?: { image?: string } };
+  const b64 = json.result?.image;
+  if (!b64) throw new ApiError(502, 'cf_empty_image', 'Cloudflare AI не вернул изображение.');
+  return {
+    provider: 'cloudflare',
+    model: 'FLUX.1-schnell (Cloudflare)',
+    imageDataUrl: `data:image/jpeg;base64,${b64}`,
+    promptUsed: prompt,
+  };
 }
 
 async function runFalRender(prompt: string, key: string, seed: number): Promise<RenderResult> {
@@ -789,6 +845,7 @@ export async function runPhotorealisticRender(
   const prompt = buildEditorialRenderPrompt(req);
   const seed = computeDesignSeed(req);
   if (auth.provider === 'fal') return runFalRender(prompt, auth.key, seed);
+  if (auth.provider === 'cloudflare') return runCloudflareRender(prompt, auth.key, seed);
   if (auth.provider === 'huggingface') return runHuggingFaceRender(prompt, auth.key, seed);
   if (auth.provider === 'gemini') return runGeminiImageRender(req, prompt, auth.key);
 

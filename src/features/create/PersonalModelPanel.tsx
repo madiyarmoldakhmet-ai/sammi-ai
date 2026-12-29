@@ -7,9 +7,10 @@ import type {
   FabricItem,
   PlacedGarmentDetail,
 } from '@/features/platform/types';
-import { useT } from '@/shared/i18n/i18n';
+import { useI18nStore, useT } from '@/shared/i18n/i18n';
 import { Notice } from '@/shared/ui/ui';
 import { computeClientDesignSeed, generatePhotorealisticLookbook } from './createRenderClient';
+import { getDetailShortLabel } from './detailMeshes';
 import type { BodyType, ViewDirectionIndex } from './ThreeGarmentViewer';
 
 const ANGLES: Array<{ dir: ViewDirectionIndex; key: string }> = [
@@ -53,6 +54,7 @@ export function PersonalModelPanel({
 }) {
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
   const t = useT();
+  const lang = useI18nStore((s) => s.lang);
 
   const [generatingAll, setGeneratingAll] = useState(false);
   const [activeAngleIdx, setActiveAngleIdx] = useState<ViewDirectionIndex | null>(null);
@@ -102,10 +104,11 @@ export function PersonalModelPanel({
         setPhotos((prev) => ({ ...prev, [dir]: res.imageDataUrl }));
         setProviderLabel(res.model || res.provider || 'AI Render');
       } else {
-        setError('AI render unavailable. Try again in a moment.');
+        setError(t('pm_studio_busy'));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Render error.');
+      const msg = err instanceof Error ? err.message : '';
+      setError(msg === 'STUDIO_OVERLOADED' || !msg ? t('pm_studio_busy') : msg);
     } finally {
       setActiveAngleIdx(null);
     }
@@ -140,7 +143,8 @@ export function PersonalModelPanel({
           setProviderLabel(res.model || res.provider || 'AI Render');
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Render error on one angle.');
+        const msg = err instanceof Error ? err.message : '';
+        setError(msg === 'STUDIO_OVERLOADED' || !msg ? t('pm_studio_busy') : msg);
       }
     }
     setActiveAngleIdx(null);
@@ -194,7 +198,7 @@ export function PersonalModelPanel({
                   {d.colorHex ? (
                     <span className="h-2 w-2 rounded-full border border-gray-300" style={{ backgroundColor: d.colorHex }} />
                   ) : null}
-                  {d.label}
+                  {getDetailShortLabel(d.kind, lang)}
                 </span>
               ))}
             </div>
