@@ -45,6 +45,17 @@ export const RenderRequestSchema = z.object({
   userPrompt: z.string().max(600).optional(),
   referenceImageDataUrl: z.string().max(4_000_000).nullable().optional(),
   facePhotoUrl: z.string().max(4_000_000).nullable().optional(),
+  placedDetails: z
+    .array(
+      z.object({
+        kind: z.string().max(40),
+        label: z.string().max(80),
+        zone: z.string().max(80),
+        colorHex: z.string().max(16).optional(),
+      }),
+    )
+    .max(24)
+    .optional(),
 });
 
 export type RenderRequest = z.infer<typeof RenderRequestSchema>;
@@ -191,6 +202,47 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
     detailBits.push(laceBits.join(' and '));
   }
   if (req.details.printText.trim()) detailBits.push(`minimalist chest typography "${req.details.printText.trim()}"`);
+
+  // Translate every 3D detail placed by the user (bows, buttons, pockets, zippers, brooches, rhinestones, lace) into vivid fashion prompt phrases!
+  if (req.placedDetails && req.placedDetails.length > 0) {
+    const kindEnMap: Record<string, string> = {
+      button_round: 'round tailored button',
+      button_square: 'square tailored button',
+      button_pearl: 'luminous pearl button',
+      button_gold: 'polished gold metal button',
+      button_wood: 'natural wood button',
+      bow_satin: 'delicate satin ribbon bow',
+      bow_velvet: 'plush velvet bow',
+      bow_double: 'structured double-loop couture bow',
+      pocket_patch: 'stitched patch pocket',
+      pocket_flap: 'tailored flap pocket',
+      pocket_cargo: 'structured utility cargo pocket',
+      pocket_zip: 'sleek zippered pocket',
+      zipper_metal: 'exposed polished metallic zipper',
+      zipper_ring: 'statement O-ring pull zipper',
+      brooch_gem: 'sparkling crystal rhinestone brooch',
+      brooch_flower: '3D sculptural fabric rosette flower appliqué',
+      badge_shield: 'embroidered couture crest patch',
+      lace_strip: 'delicate scalloped guipure lace trim appliqué',
+      ruffle_trim: 'soft pleated fabric ruffle trim',
+    };
+    // Group identical (kind + zone + color) items so e.g. 3 pearl buttons become "3 luminous pearl buttons on the front chest"
+    const grouped = new Map<string, { count: number; desc: string; zone: string; color: string }>();
+    for (const d of req.placedDetails) {
+      const desc = kindEnMap[d.kind] ?? d.label;
+      const color = d.colorHex ? describeColorEn(d.colorHex, d.colorHex) : '';
+      const k = `${desc}|${d.zone}|${color}`;
+      const existing = grouped.get(k);
+      if (existing) existing.count += 1;
+      else grouped.set(k, { count: 1, desc, zone: d.zone, color });
+    }
+    const placedPhrases = Array.from(grouped.values()).map((g) => {
+      const colorPrefix = g.color ? `${g.color} ` : '';
+      const qty = g.count > 1 ? `${g.count}x ` : 'a clearly visible ';
+      return `${qty}${colorPrefix}${g.desc} attached on the ${g.zone}`;
+    });
+    detailBits.push(`CUSTOM ADDED GARMENT DETAILS (MUST BE CLEARLY VISIBLE ON THE GARMENT): ${placedPhrases.join('; ')}`);
+  }
 
   const extra = req.userPrompt?.trim() ? ` User design request: ${req.userPrompt.trim()}.` : '';
   const bodyProps = `${Math.round(req.heightCm)} cm tall, ${Math.round(req.weightKg)} kg build${req.measurementsText ? `, exact body measurements: ${req.measurementsText}` : ''}`;

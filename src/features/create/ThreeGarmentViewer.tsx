@@ -617,6 +617,7 @@ export function ThreeGarmentViewer({
         weightKg,
         directionIndex,
         userPrompt,
+        placedDetails,
         referenceImageDataUrl: referenceImageUrl,
       });
       setAiPhotoUrl(res.imageDataUrl);

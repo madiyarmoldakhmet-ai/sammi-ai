@@ -2106,6 +2106,7 @@ export function CreateWizardPage() {
                     garmentType={garmentType}
                     fabric={selectedFabric}
                     details={details}
+                    placedDetails={placedDetails}
                     bodyType={bodyType}
                     heightCm={heightCm}
                     weightKg={weightKg}
