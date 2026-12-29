@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -9,10 +9,7 @@ import type {
   PlacedGarmentDetail,
 } from '@/features/platform/types';
 import { useT } from '@/shared/i18n/i18n';
-import {
-  getClothPhysicsProfile,
-  type VerletClothSimulation,
-} from './clothPhysics';
+import { type VerletClothSimulation } from './clothPhysics';
 import {
   fetchRenderStatus,
   generatePhotorealisticLookbook,
@@ -167,10 +164,6 @@ export function ThreeGarmentViewer({
   const [renderEngine, setRenderEngine] = useState<'webgl' | 'software'>('webgl');
   const [viewMode, setViewMode] = useState<'3d' | 'photo'>('3d');
   const [bodyEnvelope, setBodyEnvelope] = useState<BodyEnvelope | null>(null);
-  const physicsProfile = useMemo(
-    () => getClothPhysicsProfile(fabric.materialType, fabric.texturePattern, fabric.weightGsm),
-    [fabric.materialType, fabric.texturePattern, fabric.weightGsm],
-  );
 
   // Photorealistic AI Lookbook state
   const [renderStatus, setRenderStatus] = useState<RenderStatus>({
@@ -723,7 +716,7 @@ export function ThreeGarmentViewer({
               </span>
             ) : null}
             <span className="hidden border border-gray-200 bg-milk px-2.5 py-1 text-[11px] text-gray-600 sm:inline">
-              {BODY_TYPE_LABELS[bodyType]} · {heightCm} см · {weightKg} кг
+              {t(bodyType)} · {heightCm} {t('cm')} · {weightKg} {t('kg')}
               {bodyEnvelope && effectiveMode === '3d' ? ' · Verlet 3D' : ''}
             </span>
           </div>
@@ -872,10 +865,10 @@ export function ThreeGarmentViewer({
             </button>
           ) : null}
 
-          {/* Helper pill during live full-screen drag-and-place */}
+          {/* Helper pill positioned cleanly at bottom-16 so it NEVER covers the mannequin's head! */}
           {fullScreen && draftDetail ? (
-            <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 border border-brand-500/40 bg-paper/95 px-3.5 py-1.5 text-center text-xs font-medium text-ink shadow-sm backdrop-blur-sm">
-              Тяните <strong>«{draftDetail.label}»</strong> пальцем по изделию и нажмите <strong>«Поставить»</strong>
+            <div className="pointer-events-none absolute bottom-16 left-1/2 z-20 max-w-[calc(100%-1.5rem)] -translate-x-1/2 border border-brand-500/40 bg-paper/95 px-3 py-1 text-center text-[11px] font-medium text-ink shadow-sm backdrop-blur-sm">
+              <strong>«{draftDetail.label}»</strong> → <strong>{t('create_place_btn')}</strong>
             </div>
           ) : null}
         </div>
@@ -884,9 +877,7 @@ export function ThreeGarmentViewer({
       {!fullScreen ? (
         <div className="z-10 flex w-full flex-wrap items-center justify-between gap-2 border-t border-gray-200/80 bg-paper/90 px-3 py-2.5 backdrop-blur-sm">
           <span className="text-[11px] text-gray-600">
-            {effectiveMode === '3d'
-              ? `Физика ткани: ${physicsProfile.label} · вращайте 360°`
-              : 'Меняйте ракурс (90°) и перерендеривайте фото с любой стороны'}
+            {effectiveMode === '3d' ? t('create_physics_hint') : t('create_photo_hint')}
           </span>
           <div className="flex items-center gap-1.5">
             {effectiveMode === '3d' ? (

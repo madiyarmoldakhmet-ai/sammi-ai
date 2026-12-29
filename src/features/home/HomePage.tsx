@@ -94,10 +94,10 @@ export function HomePage() {
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">BUY</p>
-                <h2 className="mt-2 font-display text-3xl font-bold sm:text-4xl">Готовая одежда</h2>
+                <h2 className="mt-2 font-display text-3xl font-bold sm:text-4xl">{t('ready_clothing')}</h2>
               </div>
               <Link to="/buy" className="text-sm font-medium underline underline-offset-4 hover:text-brand-500">
-                Смотреть весь каталог →
+                {t('view_all_catalog')}
               </Link>
             </div>
 
@@ -138,11 +138,11 @@ export function HomePage() {
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">Каталог BUY</p>
-            <h2 className="mt-2 font-display text-3xl font-bold sm:text-4xl">Категории одежды</h2>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">{t('catalog_buy_kicker')}</p>
+            <h2 className="mt-2 font-display text-3xl font-bold sm:text-4xl">{t('categories_title')}</h2>
           </div>
           <Link to="/buy" className="text-sm font-medium underline underline-offset-4 hover:text-brand-500">
-            Перейти в BUY →
+            {t('go_to_buy')}
           </Link>
         </div>
         <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
@@ -155,13 +155,13 @@ export function HomePage() {
               <div className="aspect-[4/5] overflow-hidden bg-gray-50">
                 <img
                   src={cat.image}
-                  alt={cat.name}
+                  alt={t(`cat_${cat.slug}`)}
                   loading="lazy"
                   className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                 />
               </div>
               <div className="p-3.5">
-                <h3 className="text-sm font-semibold text-ink group-hover:text-brand-500">{cat.name}</h3>
+                <h3 className="text-sm font-semibold text-ink group-hover:text-brand-500">{t(`cat_${cat.slug}`)}</h3>
               </div>
             </Link>
           ))}

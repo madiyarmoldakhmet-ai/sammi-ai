@@ -274,7 +274,7 @@ export function SammiAccountPage() {
         <section className="mt-6 border border-brand-500/40 bg-paper p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-500">Аккаунт SAMMI</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-500">{t('acc_brand_kicker')}</p>
               <h2 className="mt-1 font-display text-xl font-bold">
                 {authMode === 'login' ? t('acc_sign_in_title') : t('acc_register_title')}
               </h2>
@@ -302,7 +302,7 @@ export function SammiAccountPage() {
               required
               value={authContact}
               onChange={(e) => setAuthContact(e.target.value)}
-              placeholder="Email или телефон"
+              placeholder={t('acc_contact_ph')}
               className="border border-gray-200 bg-milk px-3 py-2 text-sm"
             />
             {authMode === 'register' ? (
@@ -310,7 +310,7 @@ export function SammiAccountPage() {
                 required
                 value={authNickname}
                 onChange={(e) => setAuthNickname(e.target.value)}
-                placeholder="Никнейм"
+                placeholder={t('acc_nick_ph')}
                 className="border border-gray-200 bg-milk px-3 py-2 text-sm"
               />
             ) : null}
@@ -320,7 +320,7 @@ export function SammiAccountPage() {
               minLength={6}
               value={authPassword}
               onChange={(e) => setAuthPassword(e.target.value)}
-              placeholder="Пароль (от 6 символов)"
+              placeholder={t('acc_pass_ph')}
               className="border border-gray-200 bg-milk px-3 py-2 text-sm"
             />
             <button
@@ -463,10 +463,10 @@ export function SammiAccountPage() {
 
           {/* Confirmed Orders (BUY + CREATE) */}
           <div className="space-y-4">
-            <h2 className="font-display text-2xl font-bold">История заказов ({orders.length})</h2>
+            <h2 className="font-display text-2xl font-bold">{t('acc_orders_history')} ({orders.length})</h2>
             {orders.length === 0 ? (
               <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
-                Подтверждённых заказов пока нет.
+                {t('acc_no_orders')}
               </div>
             ) : (
               orders.map((order) => {

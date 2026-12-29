@@ -1,15 +1,15 @@
-import { useState } from 'react';
-import { formatMeasurementsList } from '@/features/platform/measurementsHelper';
+import { useMemo, useState } from 'react';
 import { usePlatformStore } from '@/features/platform/platformStore';
 import type {
   CreateGarmentDetails,
   CreateGarmentType,
+  CustomMeasurements,
   FabricItem,
   PlacedGarmentDetail,
 } from '@/features/platform/types';
 import { useT } from '@/shared/i18n/i18n';
 import { Notice } from '@/shared/ui/ui';
-import { generatePhotorealisticLookbook } from './createRenderClient';
+import { computeClientDesignSeed, generatePhotorealisticLookbook } from './createRenderClient';
 import type { BodyType, ViewDirectionIndex } from './ThreeGarmentViewer';
 
 const ANGLES: Array<{ dir: ViewDirectionIndex; key: string }> = [
@@ -17,6 +17,16 @@ const ANGLES: Array<{ dir: ViewDirectionIndex; key: string }> = [
   { dir: 1, key: 'create_dir_1' },
   { dir: 2, key: 'create_dir_2' },
   { dir: 3, key: 'create_dir_3' },
+];
+
+const EXTRA_MEASURE_KEYS: Array<{ field: keyof CustomMeasurements; i18nKey: string }> = [
+  { field: 'chestCm', i18nKey: 'chest' },
+  { field: 'waistCm', i18nKey: 'waist' },
+  { field: 'hipsCm', i18nKey: 'hips' },
+  { field: 'shoulderWidthCm', i18nKey: 'shoulders' },
+  { field: 'sleeveLengthCm', i18nKey: 'sleeve_len' },
+  { field: 'garmentLengthCm', i18nKey: 'garment_len' },
+  { field: 'inseamCm', i18nKey: 'inseam' },
 ];
 
 export function PersonalModelPanel({
@@ -51,8 +61,17 @@ export function PersonalModelPanel({
   const [selectedZoom, setSelectedZoom] = useState<ViewDirectionIndex | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const mList = formatMeasurementsList(buyerProfile.savedMeasurements);
-  const measurementsText = mList.map((m) => `${m.label} ${m.value}`).join(', ');
+  const designSeed = useMemo(
+    () => computeClientDesignSeed({ garmentType, fabric, details, placedDetails }),
+    [garmentType, fabric, details, placedDetails],
+  );
+
+  const extraMeasurements = EXTRA_MEASURE_KEYS.filter(
+    (m) => typeof buyerProfile.savedMeasurements[m.field] === 'number',
+  );
+  const measurementsText = extraMeasurements
+    .map((m) => `${m.i18nKey} ${buyerProfile.savedMeasurements[m.field]}cm`)
+    .join(', ');
   const readyCount = ANGLES.filter((a) => Boolean(photos[a.dir])).length;
 
   async function renderSingleAngle(dir: ViewDirectionIndex) {
@@ -70,15 +89,16 @@ export function PersonalModelPanel({
         measurementsText,
         directionIndex: dir,
         userPrompt,
+        seed: designSeed,
       });
       if (res.imageDataUrl) {
         setPhotos((prev) => ({ ...prev, [dir]: res.imageDataUrl }));
         setProviderLabel(res.model || res.provider || 'AI Render');
       } else {
-        setError('Генерация временно недоступна. Попробуйте повторить через минуту.');
+        setError('AI render unavailable. Try again in a moment.');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка генерации визуализации.');
+      setError(err instanceof Error ? err.message : 'Render error.');
     } finally {
       setActiveAngleIdx(null);
     }
@@ -101,13 +121,14 @@ export function PersonalModelPanel({
           measurementsText,
           directionIndex: angle.dir,
           userPrompt,
+          seed: designSeed,
         });
         if (res.imageDataUrl) {
           setPhotos((prev) => ({ ...prev, [angle.dir]: res.imageDataUrl }));
           setProviderLabel(res.model || res.provider || 'AI Render');
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Ошибка при генерации одного из ракурсов.');
+        setError(err instanceof Error ? err.message : 'Render error on one angle.');
       }
     }
     setActiveAngleIdx(null);
@@ -143,13 +164,11 @@ export function PersonalModelPanel({
           <span className="border border-gray-200 bg-paper px-2 py-0.5">
             {t('weight')}: <strong>{buyerProfile.weightKg ?? Math.round(weightKg)} {t('kg')}</strong>
           </span>
-          {mList
-            .filter((m) => m.label !== 'Рост')
-            .map((m) => (
-              <span key={m.label} className="border border-gray-200 bg-paper px-2 py-0.5">
-                {m.label}: <strong>{m.value}</strong>
-              </span>
-            ))}
+          {extraMeasurements.map((m) => (
+            <span key={m.field} className="border border-gray-200 bg-paper px-2 py-0.5">
+              {t(m.i18nKey)}: <strong>{buyerProfile.savedMeasurements[m.field]} {t('cm')}</strong>
+            </span>
+          ))}
         </div>
 
         {placedDetails.length > 0 ? (
@@ -201,7 +220,7 @@ export function PersonalModelPanel({
                   onClick={() => void renderSingleAngle(angle.dir)}
                   className="text-[10px] font-semibold text-brand-600 hover:underline disabled:opacity-40"
                 >
-                  {isBusy ? '…' : url ? '↻' : 'Создать'}
+                  {isBusy ? '…' : url ? '↻' : t('pm_create_one')}
                 </button>
               </div>
               {url ? (
@@ -218,7 +237,7 @@ export function PersonalModelPanel({
                 </button>
               ) : (
                 <div className="flex aspect-[3/4] w-full items-center justify-center p-3 text-center text-[11px] text-gray-500">
-                  {isBusy ? 'Генерация…' : t(angle.key)}
+                  {isBusy ? t('pm_generating') : t(angle.key)}
                 </div>
               )}
             </div>

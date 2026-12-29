@@ -1,45 +1,88 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildEditorialRenderPrompt,
+  computeDesignSeed,
   inferProviderFromKey,
   RenderRequestSchema,
 } from './imageRenderProvider.js';
 
 describe('imageRenderProvider', () => {
-  it('builds a detailed photorealistic fashion studio prompt matching fabric, details, body, and angle', () => {
+  it('builds a concise English headless studio prompt for cropped denim jacket with placed bow and button', () => {
     const parsed = RenderRequestSchema.parse({
-      garmentType: 'tshirt',
-      fabricName: 'Хлопок-интерлок Amethyst',
-      fabricHex: '#7C3AED',
-      fabricShade: 'Аметист',
-      fabricMaterial: 'Хлопок',
-      fabricComposition: '100% органический хлопок',
+      garmentType: 'jacket',
+      fabricName: 'Японский селвидж-деним Raw Indigo',
+      fabricHex: '#2B4C7E',
+      fabricShade: 'Индиго',
+      fabricMaterial: 'Деним',
       details: {
-        pockets: 'none',
-        buttons: 'none',
+        pockets: 'patch',
+        buttons: 'metal',
         zipper: 'none',
-        collar: 'crew',
-        sleeves: 'short',
-        cuffs: 'none',
+        collar: 'classic',
+        sleeves: 'long',
+        cuffs: 'buttoned',
         hood: false,
-        length: 'regular',
-        fit: 'oversized',
+        length: 'cropped',
+        fit: 'slim',
         pattern: 'solid',
-        printText: 'SAMMI',
+        printText: '',
       },
       bodyType: 'female',
-      heightCm: 170,
-      weightKg: 55,
+      heightCm: 168,
+      weightKg: 54,
+      angle: 'front',
+      placedDetails: [
+        { kind: 'bow_ribbon', label: 'Бант классический', zone: 'front center chest', colorHex: '#18181B' },
+        { kind: 'button_classic', label: 'Круглая', zone: 'front center lower waistband hem', colorHex: '#D4AF37' },
+      ],
+    });
+
+    const prompt = buildEditorialRenderPrompt(parsed);
+    expect(prompt).toContain('cropped');
+    expect(prompt).toContain('denim jean trucker jacket');
+    expect(prompt).toContain('satin ribbon bow');
+    expect(prompt).toContain('round classic button');
+    expect(prompt).toContain('168cm');
+    expect(prompt).not.toContain('Деним');
+    expect(prompt.toLowerCase()).not.toContain('no head');
+    expect(prompt.toLowerCase()).not.toContain('no face');
+
+    // Deterministic seed is identical across all 4 angles of the same garment
+    const backParsed = RenderRequestSchema.parse({ ...parsed, angle: 'back' });
+    expect(computeDesignSeed(parsed)).toBe(computeDesignSeed(backParsed));
+  });
+
+  it('builds accurate flare low-rise jeans prompt', () => {
+    const parsed = RenderRequestSchema.parse({
+      garmentType: 'jeans',
+      fabricName: 'Деним Индиго',
+      fabricHex: '#2B4C7E',
+      fabricShade: 'Индиго',
+      fabricMaterial: 'Деним',
+      details: {
+        pockets: 'patch',
+        buttons: 'metal',
+        zipper: 'front_full',
+        collar: 'crew',
+        sleeves: 'sleeveless',
+        cuffs: 'raw',
+        hood: false,
+        length: 'regular',
+        waistRise: 'low',
+        legStyle: 'flare',
+        fit: 'slim',
+        pattern: 'solid',
+        printText: '',
+      },
+      bodyType: 'female',
+      heightCm: 168,
+      weightKg: 54,
       angle: 'front',
     });
 
     const prompt = buildEditorialRenderPrompt(parsed);
-    expect(prompt).toContain('tailored t-shirt');
-    expect(prompt).toContain('#7C3AED');
-    expect(prompt).toContain('oversized fit');
-    expect(prompt).toContain('SAMMI');
-    expect(prompt).toContain('170 cm');
-    expect(prompt).toContain('front full-body view');
+    expect(prompt).toContain('ultra low-rise');
+    expect(prompt).toContain('bell-bottom flare jeans');
   });
 
   it('infers provider from API key prefix cleanly', () => {

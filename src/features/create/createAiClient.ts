@@ -27,14 +27,14 @@ export interface GeminiChatReply {
 }
 
 const STORAGE_KEY = 'sammi-gemini-api-key';
-const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const DEFAULT_MODEL = 'gemini-2.5-flash-lite';
 
 const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-дизайнер одежды платформы SAMMI (Fashion-Tech, Казахстан).
 Твоя задача: проанализировать текстовое описание пользователя и/или прикреплённое фото (фото одежды, референс из Pinterest или рисунок от руки), понять конструкцию изделия и вернуть СТРОГО валидный JSON без лишнего текста.
 
 Допустимые значения полей:
-- garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat"
-- colorFamily: "purple" | "pink" | "red" | "burgundy" | "terracotta" | "yellow" | "beige" | "brown" | "milk" | "gray" | "black" | "emerald" | "mint" | "sky" | "blue" | "navy"
+- garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat" (джинсовая накидка / джинсовка / короткая куртка / бомбер / жакет -> "jacket", materialType: "Деним", colorFamily: "blue" если цвет не указан)
+- colorFamily: "purple" | "pink" | "red" | "burgundy" | "terracotta" | "yellow" | "beige" | "brown" | "milk" | "gray" | "black" | "emerald" | "mint" | "sky" | "blue" | "navy" (исправляй опечатки: "темро сини" -> "navy", "бардовый" -> "burgundy")
 - materialType: "Хлопок" | "Шерсть" | "Деним" | "Шёлк" | "Лён" | "Полиэстер" | "Кашемир" | "Вельвет" | "Эко-кожа" | "Твид"
 - detailsPatch (только изменяемые поля):
   - pockets: "none" | "patch" | "welt" | "kangaroo" | "cargo"
@@ -44,11 +44,14 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - sleeves: "short" | "long" | "dropped" | "sleeveless" | "raglan"
   - cuffs: "none" | "ribbed" | "buttoned" | "raw"
   - hood: boolean
-  - length: "cropped" | "regular" | "elongated" | "midi" | "maxi" ("cropped" = мини / укороченная, "regular" = выше колена / стандартная, "elongated" = по колено / удлинённая, "midi" = миди, "maxi" = макси в пол)
-  - lengthAdjustCm: число от -20 до +20 (точная корректировка длины в см; отрицательное значение делает изделие заметно короче — если пользователь пишет «короче», «ещё короче», «мини», «короткая юбка/платье/топ», ставь length: "cropped" и при запросе «ещё короче / ультра-мини» добавляй отрицательный lengthAdjustCm от -6 до -14)
+  - length: "cropped" | "regular" | "elongated" | "midi" | "maxi" ("cropped" = мини / укороченная / короткая)
+  - lengthAdjustCm: число от -20 до +20
+  - waistRise: "low" | "mid" | "high" ("низкая посадка" -> "low", "высокая посадка / закрыть живот" -> "high")
+  - legStyle: "straight" | "flare" | "wide" | "skinny" ("джинсы клёш / клеш" -> "flare", "широкие / трубы / палаццо" -> "wide", "скинни" -> "skinny")
   - fit: "slim" | "regular" | "relaxed" | "oversized"
   - printText: string (до 24 символов, только если пользователь явно просит надпись)
-  - pattern: "solid" | "rhinestones" | "floral" | "plaid" | "polka_dot" | "leopard" | "minimal_stripe" | "geometric" | "monogram" (стразы/кристаллы -> "rhinestones", ткань в цветы/цветочный принт -> "floral", клетка -> "plaid", горошек -> "polka_dot", леопард -> "leopard"; джинсы без другого цвета -> materialType: "Деним", colorFamily: "blue")
+  - pattern: "solid" | "rhinestones" | "floral" | "plaid" | "polka_dot" | "leopard" | "minimal_stripe" | "geometric" | "monogram"
+  - laceZones: массив из ("hem" | "sleeves" | "neckline") (кружево внизу -> "hem", на рукавах -> "sleeves", около ключиц -> "neckline")
 
 Верни JSON формата:
 {

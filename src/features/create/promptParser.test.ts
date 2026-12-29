@@ -86,5 +86,11 @@ describe('interpretDesignPrompt', () => {
     expect(flareJeans.garmentType).toBe('jeans');
     expect(flareJeans.detailsPatch.legStyle).toBe('flare');
     expect(flareJeans.detailsPatch.waistRise).toBe('low');
+
+    const croppedDenimWrap = interpretDesignPrompt('джинсовая накидка короткая', 'tshirt');
+    expect(croppedDenimWrap.garmentType).toBe('jacket');
+    expect(croppedDenimWrap.materialType).toBe('Деним');
+    expect(croppedDenimWrap.colorFamily).toBe('blue');
+    expect(croppedDenimWrap.detailsPatch.length).toBe('cropped');
   });
 });

@@ -2,27 +2,15 @@ import { Link } from 'react-router-dom';
 import { SAMMI_OWNER_EMAIL } from '@/features/platform/types';
 import { useT } from '@/shared/i18n/i18n';
 
-const FAQ = [
-  {
-    q: 'Нужно ли регистрироваться, чтобы купить готовую одежду в BUY?',
-    a: 'Нет. В разделе BUY можно выбрать вещь (нажав 🤍 → ❤️), оформить доставку или самовывоз и оплатить без регистрации.',
-  },
-  {
-    q: 'Зачем указывать пол, рост, вес и параметры тела в CREATE?',
-    a: '3D-манекен и персональная модель строятся точно по вашим параметрам, а ателье-партнёры получают точные мерки в см для идеального пошива.',
-  },
-  {
-    q: 'Как работает выбор ателье при заказе пошива?',
-    a: 'Внутри CREATE после нажатия «Готово» → «Приобрести» вы выбираете город и до 3 партнёрских ателье. Они одновременно получают заявку и присылают свои предложения по цене и срокам (обычно за 10–15 минут), не видя предложений конкурентов. Вы выбираете лучший вариант и подтверждаете заказ.',
-  },
-  {
-    q: 'Как подтверждается оплата и как получить заказ?',
-    a: 'Заказ подтверждается только после реального подтверждения оплаты через подключённый способ (Kaspi QR / перевод). После подтверждения вы получаете уникальный номер заказа и QR-код для получения.',
-  },
-];
-
 export function SupportPage() {
   const t = useT();
+  const faq = [
+    { q: t('sup_faq_q1'), a: t('sup_faq_a1') },
+    { q: t('sup_faq_q2'), a: t('sup_faq_a2') },
+    { q: t('sup_faq_q3'), a: t('sup_faq_a3') },
+    { q: t('sup_faq_q4'), a: t('sup_faq_a4') },
+  ];
+
   return (
     <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
       <div className="border-b border-gray-200 pb-6">
@@ -62,7 +50,7 @@ export function SupportPage() {
       <section className="mt-10 space-y-4">
         <h2 className="font-display text-2xl font-bold">{t('sup_faq_title')}</h2>
         <div className="divide-y divide-gray-200 border border-gray-200 bg-paper">
-          {FAQ.map((item) => (
+          {faq.map((item) => (
             <details key={item.q} className="group p-5">
               <summary className="cursor-pointer list-none font-semibold text-ink flex items-center justify-between gap-4">
                 <span>{item.q}</span>

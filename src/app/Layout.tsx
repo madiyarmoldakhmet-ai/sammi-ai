@@ -192,19 +192,17 @@ export function Layout() {
             <Link to="/" className="font-display text-2xl font-bold tracking-[0.16em]">
               SAMMI
             </Link>
-            <p className="text-sm leading-relaxed text-gray-600">
-              CREATE + BUY. Ты придумываешь — SAMMI помогает воплотить.
-            </p>
+            <p className="text-sm leading-relaxed text-gray-600">{t('footer_tagline')}</p>
           </div>
 
           <div className="space-y-3 text-sm">
-            <h2 className="font-semibold uppercase tracking-[0.12em] text-ink">Навигация</h2>
+            <h2 className="font-semibold uppercase tracking-[0.12em] text-ink">{t('footer_nav')}</h2>
             <ul className="space-y-2 text-gray-600">
-              <li><Link to="/" className="hover:text-brand-500">Главная страница</Link></li>
-              <li><Link to="/create" className="hover:text-brand-500">CREATE — Создать одежду</Link></li>
-              <li><Link to="/buy" className="hover:text-brand-500">BUY — Готовая одежда</Link></li>
-              <li><Link to="/account" className="hover:text-brand-500">Личный кабинет</Link></li>
-              <li><Link to="/support" className="hover:text-brand-500">Поддержка</Link></li>
+              <li><Link to="/" className="hover:text-brand-500">{t('menu_home')}</Link></li>
+              <li><Link to="/create" className="hover:text-brand-500">{t('menu_create')}</Link></li>
+              <li><Link to="/buy" className="hover:text-brand-500">{t('menu_buy')}</Link></li>
+              <li><Link to="/account" className="hover:text-brand-500">{t('menu_account')}</Link></li>
+              <li><Link to="/support" className="hover:text-brand-500">{t('menu_support')}</Link></li>
             </ul>
           </div>
 
@@ -220,12 +218,12 @@ export function Layout() {
                   {SAMMI_OWNER_EMAIL}
                 </a>
               </li>
-              <li className="text-xs text-gray-500">Алматы, Казахстан · Магазины, бренды и ателье</li>
+              <li className="text-xs text-gray-500">{t('footer_location')}</li>
             </ul>
           </div>
         </div>
         <div className="border-t border-gray-100 px-4 py-5 text-center text-xs text-gray-600">
-          © {new Date().getFullYear()} SAMMI. Все права защищены.
+          © {new Date().getFullYear()} SAMMI. {t('footer_rights')}
         </div>
       </footer>
     </div>

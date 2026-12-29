@@ -74,14 +74,14 @@ export function interpretDesignPrompt(
 
   let garmentType: CreateGarmentType | undefined;
   if (/(пальто|тренч|coat|overcoat)/i.test(q)) garmentType = 'coat';
-  else if (/(куртк|бомбер|жакет|jacket)/i.test(q)) garmentType = 'jacket';
+  else if (/(куртк|накидк|джинсовк|косух|ветровк|бомбер|жакет|пиджак|блейзер|кардиган|жилет|jacket|blazer|bomber|cardigan)/i.test(q)) garmentType = 'jacket';
   else if (/(худи|свитшот|толстовк|hoodie)/i.test(q)) garmentType = 'hoodie';
-  else if (/(рубашк|сорочк|shirt)/i.test(q)) garmentType = 'shirt';
-  else if (/(футболк|t-?shirt|tee)/i.test(q)) garmentType = 'tshirt';
+  else if (/(рубашк|сорочк|блузк|shirt|blouse)/i.test(q)) garmentType = 'shirt';
+  else if (/(футболк|майк|топик|кроп-?топ|t-?shirt|tee|tank\s*top)/i.test(q)) garmentType = 'tshirt';
   else if (/(джинс|jeans)/i.test(q)) garmentType = 'jeans';
   else if (/(брюк|штан|trouser|pant)/i.test(q)) garmentType = 'trousers';
   else if (/(юбк|skirt)/i.test(q)) garmentType = 'skirt';
-  else if (/(плать|dress)/i.test(q)) garmentType = 'dress';
+  else if (/(плать|сарафан|dress)/i.test(q)) garmentType = 'dress';
 
   let colorFamily: ColorFamilyId | undefined;
   if (/(фиолет|пурпур|аметист|слив|лаванд|сирен|purple|violet|plum|lavender|lilac)/i.test(q)) {
@@ -147,15 +147,15 @@ export function interpretDesignPrompt(
   else if (/(хлоп|футер|трикотаж|cotton|fleece)/i.test(q)) materialType = 'Хлопок';
   if (materialType) notes.push(`Рекомендуемый материал: ${materialType}`);
 
-  // If the user asked for jeans without specifying another fabric/color, default to real blue denim
-  if (garmentType === 'jeans') {
+  // If the user asked for jeans OR denim jacket/garment without specifying another color, default to real blue/indigo denim!
+  if (garmentType === 'jeans' || materialType === 'Деним') {
     if (!materialType) {
       materialType = 'Деним';
-      notes.push('Материал: плотный 5-карманный деним');
+      notes.push('Материал: плотный деним');
     }
     if (!colorFamily) {
       colorFamily = 'blue';
-      notes.push('Оттенок денима: глубокий индиго');
+      notes.push('Оттенок денима: классический синий индиго');
     }
   }
 
@@ -193,8 +193,8 @@ export function interpretDesignPrompt(
     notes.push('Крой штанин: скинни (облегающие)');
   }
 
-  // Fit
-  if (/(оверсайз|oversize|объ[её]мн|широк)/i.test(q)) {
+  // Fit (do NOT let "широкие джинсы/брюки" falsely set fit="oversized" when legStyle="wide" already captured it)
+  if (/(оверсайз|oversize|объ[её]мн)/i.test(q) || (/(широк)/i.test(q) && patch.legStyle !== 'wide')) {
     patch.fit = 'oversized';
     notes.push('Посадка: свободный oversize');
   } else if (/(притален|облега|узк|slim)/i.test(q)) {
@@ -250,8 +250,8 @@ export function interpretDesignPrompt(
     patch.zipper = /(половин|half|на груди)/i.test(q) ? 'half_zip' : 'front_full';
     notes.push('Застёжка: металлическая молния');
   }
-  if (/(пуговиц|button)/i.test(q)) {
-    patch.buttons = /(скрыт|потайн)/i.test(q) ? 'concealed' : /(метал)/i.test(q) ? 'metal' : 'horn';
+  if (/(пуговиц|пуговк|кнопк|button)/i.test(q)) {
+    patch.buttons = /(скрыт|потайн)/i.test(q) ? 'concealed' : /(метал|кнопк)/i.test(q) ? 'metal' : 'horn';
     notes.push('Застёжка: акцентные пуговицы');
   }
   if (/(карман|pocket)/i.test(q)) {

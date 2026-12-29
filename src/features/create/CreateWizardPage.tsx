@@ -249,9 +249,10 @@ export function CreateWizardPage() {
   const [placedDetails, setPlacedDetails] = useState<PlacedGarmentDetail[]>([]);
   const [draftDetail, setDraftDetail] = useState<PlacedGarmentDetail | null>(null);
   const [history, setHistory] = useState<DesignHistoryEntry[]>([
-    { garmentType: 'coat', details: DEFAULT_GARMENT_DETAILS.coat, placedDetails: [] },
+    { garmentType: 'tshirt', details: DEFAULT_GARMENT_DETAILS.tshirt, placedDetails: [] },
   ]);
   const [historyIdx, setHistoryIdx] = useState(0);
+  const [activeDesignPrompt, setActiveDesignPrompt] = useState('');
   const [referenceImageUrl, setReferenceImageUrl] = useState<string | null>(null);
   const [extractedHex, setExtractedHex] = useState<string | null>(null);
 
@@ -697,6 +698,10 @@ export function CreateWizardPage() {
   }
 
   function handleUpdateDetails(patch: Partial<CreateGarmentDetails>) {
+    if (detailsLocked) {
+      setSavedNotice(t('create_locked_notice'));
+      return;
+    }
     const nextDetails = { ...details, ...patch };
     setHasCreatedGarment(true);
     setDetails(nextDetails);
@@ -709,6 +714,10 @@ export function CreateWizardPage() {
   }
 
   function handleStartDragDetail(kind: PlacedDetailKind) {
+    if (detailsLocked) {
+      setSavedNotice(t('create_locked_notice'));
+      return;
+    }
     const meta = PLACED_DETAIL_CATALOG.find((c) => c.kind === kind);
     if (!meta) return;
     const isBottom = garmentType === 'skirt' || garmentType === 'trousers' || garmentType === 'jeans';
@@ -741,13 +750,22 @@ export function CreateWizardPage() {
 
   function handleConfirmPlaceDetail() {
     if (!draftDetail) return;
+    if (detailsLocked) {
+      setSavedNotice(t('create_locked_notice'));
+      return;
+    }
     const nextPlaced = [...placedDetails, draftDetail];
+    setHasCreatedGarment(true);
     setPlacedDetails(nextPlaced);
     setDraftDetail(null);
     pushHistory(garmentType, details, nextPlaced);
   }
 
   function handleRemovePlacedDetail(id: string) {
+    if (detailsLocked) {
+      setSavedNotice(t('create_locked_notice'));
+      return;
+    }
     const nextPlaced = placedDetails.filter((item) => item.id !== id);
     setPlacedDetails(nextPlaced);
     pushHistory(garmentType, details, nextPlaced);
@@ -842,14 +860,21 @@ export function CreateWizardPage() {
           if (/(ключиц|вырез|горловин|декольте|сверху|плеч|neckline|collarbone)/i.test(text)) lz.push('neckline');
           patchWithLength.laceZones = lz.length > 0 ? lz : ['neckline', 'hem'];
         }
+        const nextDetailsFinal =
+          res.garmentType && res.garmentType !== garmentType
+            ? { ...DEFAULT_GARMENT_DETAILS[res.garmentType], ...patchWithLength }
+            : { ...details, ...patchWithLength };
         if (res.garmentType && res.garmentType !== garmentType) {
           setGarmentType(res.garmentType);
-          setDetails({ ...DEFAULT_GARMENT_DETAILS[res.garmentType], ...patchWithLength });
-        } else {
-          setDetails((prev) => ({ ...prev, ...patchWithLength }));
+          setActiveDesignPrompt(text);
+        } else if (text) {
+          setActiveDesignPrompt((prev) => (prev ? `${prev}. ${text}` : text));
         }
+        setDetails(nextDetailsFinal);
         setHasCreatedGarment(true);
-        const effectiveColor = res.colorFamily ?? (nextGarment === 'jeans' && selectedFabric.materialType !== 'Деним' ? 'blue' : undefined);
+        pushHistory(nextGarment, nextDetailsFinal, placedDetails);
+        const isDenimReq = res.materialType === 'Деним' || nextGarment === 'jeans';
+        const effectiveColor = res.colorFamily ?? (isDenimReq ? 'blue' : undefined);
         const effectiveMaterial = res.materialType ?? (nextGarment === 'jeans' && selectedFabric.materialType !== 'Деним' ? 'Деним' : undefined);
         if (effectiveColor) setSelectedColorFamily(effectiveColor);
         const matchedFabric = pickMatchingFabric(fabrics, effectiveColor, effectiveMaterial);
@@ -1129,22 +1154,22 @@ export function CreateWizardPage() {
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setDetailsLocked((v) => !v)}
-                className={`border px-3 py-2 text-xs font-semibold transition-colors ${
+                className={`whitespace-nowrap border px-2.5 py-2 text-xs font-semibold transition-colors ${
                   detailsLocked
                     ? 'border-brand-500 bg-brand-50 text-brand-600'
                     : 'border-gray-300 bg-milk text-ink hover:border-ink'
                 }`}
               >
-                {detailsLocked ? '🔒 Зафиксировано' : '🔓 Зафиксировать'}
+                {detailsLocked ? t('create_locked') : t('create_lock')}
               </button>
               <button
                 type="button"
                 onClick={handleRotateClockwise}
-                className="inline-flex items-center gap-1 border border-gray-300 bg-milk px-3 py-2 text-xs font-semibold text-ink hover:border-ink"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap border border-gray-300 bg-milk px-2.5 py-2 text-xs font-semibold text-ink hover:border-ink"
               >
                 <span aria-hidden="true">↻</span>
                 <span>90°</span>
@@ -1155,9 +1180,9 @@ export function CreateWizardPage() {
                   setDraftDetail(null);
                   setDetailsFullScreen(false);
                 }}
-                className="bg-ink px-4 py-2 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-500"
+                className="shrink-0 whitespace-nowrap bg-ink px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-500"
               >
-                Готово
+                {t('done')}
               </button>
             </div>
           </div>
@@ -1182,7 +1207,7 @@ export function CreateWizardPage() {
 
             {/* Floating "Поставить" bar when dragging a detail onto the garment */}
             {draftDetail ? (
-              <div className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 border border-gray-200 bg-paper/95 px-3 py-2 shadow-lg backdrop-blur-sm">
+              <div className="absolute bottom-3 left-1/2 z-30 flex max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-1.5 border border-gray-200 bg-paper/95 px-2.5 py-2 shadow-lg backdrop-blur-sm">
                 <button
                   type="button"
                   onClick={() =>
@@ -1206,16 +1231,16 @@ export function CreateWizardPage() {
                 <button
                   type="button"
                   onClick={handleConfirmPlaceDetail}
-                  className="bg-emerald-600 px-5 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-sm hover:bg-emerald-700"
+                  className="whitespace-nowrap bg-emerald-600 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-sm hover:bg-emerald-700"
                 >
-                  ✓ Поставить
+                  {t('create_place_btn')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setDraftDetail(null)}
-                  className="border border-gray-300 bg-milk px-3 py-2 text-xs font-medium text-gray-700 hover:border-ink"
+                  className="whitespace-nowrap border border-gray-300 bg-milk px-3 py-2 text-xs font-medium text-gray-700 hover:border-ink"
                 >
-                  Отмена
+                  {t('cancel')}
                 </button>
               </div>
             ) : null}
@@ -1223,8 +1248,8 @@ export function CreateWizardPage() {
 
           {/* Bottom Full-Screen Detail Palette Tray */}
           <div className="max-h-[40dvh] overflow-y-auto border-t border-gray-200 bg-paper px-3 py-3 sm:px-5">
-            <div className="mb-2.5 flex items-center justify-between gap-2">
-              <div className="flex gap-1.5">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => setDetailsStudioTab('elements')}
@@ -1234,7 +1259,7 @@ export function CreateWizardPage() {
                       : 'border-gray-200 bg-milk text-ink'
                   }`}
                 >
-                  Элементы (тащить на вещь)
+                  {t('create_studio_elements')}
                 </button>
                 <button
                   type="button"
@@ -1245,7 +1270,7 @@ export function CreateWizardPage() {
                       : 'border-gray-200 bg-milk text-ink'
                   }`}
                 >
-                  Фасон и крой
+                  {t('create_studio_cut')}
                 </button>
               </div>
 
@@ -2111,7 +2136,7 @@ export function CreateWizardPage() {
                     heightCm={heightCm}
                     weightKg={weightKg}
                     directionIndex={directionIndex}
-                    userPrompt={messages.filter((m) => m.sender === 'user').map((m) => m.text).join('. ')}
+                    userPrompt={activeDesignPrompt}
                     onBack={() => setDoneStep('choice')}
                   />
                 ) : (
@@ -2133,9 +2158,7 @@ export function CreateWizardPage() {
           <span className="font-semibold text-ink">{t('create_chat_title')}</span>
           <div className="flex flex-wrap items-center gap-2.5">
             <span className={aiStatus?.configured ? 'font-medium text-emerald-700' : 'text-gray-600'}>
-              {aiStatus?.configured
-                ? `● Gemini AI подключён (${aiStatus.model} · текст + фото)`
-                : 'Gemini AI не подключён'}
+              {aiStatus?.configured ? t('create_chat_connected') : t('create_chat_offline')}
             </span>
             {aiStatus?.mode !== 'server' && aiStatus?.mode !== 'firebase' ? (
               <button
@@ -2189,7 +2212,7 @@ export function CreateWizardPage() {
                 {m.imageUrl ? (
                   <img src={m.imageUrl} alt="Загруженный референс" className="max-h-28 border border-gray-300 object-cover" />
                 ) : null}
-                <p>{m.text}</p>
+                <p>{m.id === 'welcome' ? t('create_chat_welcome') : m.text}</p>
               </div>
             </div>
           ))}

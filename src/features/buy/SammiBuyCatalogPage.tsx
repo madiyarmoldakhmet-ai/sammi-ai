@@ -214,7 +214,7 @@ export function SammiBuyCatalogPage() {
   }
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+    <main className={`mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 ${cartCount > 0 ? 'pb-28' : ''}`}>
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-gray-200 pb-6">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-500">
@@ -237,7 +237,7 @@ export function SammiBuyCatalogPage() {
         ) : (
           <div className="flex max-w-md flex-col gap-2 border border-gray-200 bg-paper px-4 py-3 text-xs text-gray-600">
             <div>
-              Размещать товары могут партнёры SAMMI (магазины и ателье). Для подключения напишите на{' '}
+              {t('buy_partner_notice')}{' '}
               <a href={`mailto:${SAMMI_OWNER_EMAIL}`} className="font-semibold text-brand-600 underline">
                 {SAMMI_OWNER_EMAIL}
               </a>
@@ -249,7 +249,7 @@ export function SammiBuyCatalogPage() {
                 onClick={() => setShowPartnerLogin((v) => !v)}
                 className="w-fit bg-ink px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-paper hover:bg-brand-500"
               >
-                {showPartnerLogin ? 'Скрыть вход' : 'Вход для партнёров / продавцов'}
+                {showPartnerLogin ? t('buy_partner_login_hide') : t('buy_partner_login')}
               </button>
             ) : null}
           </div>
@@ -513,7 +513,7 @@ export function SammiBuyCatalogPage() {
                       selectedCategory === cat.slug ? 'font-semibold text-brand-600' : 'text-gray-800 hover:text-brand-500'
                     }`}
                   >
-                    <span>{cat.name}</span>
+                    <span>{t(`cat_${cat.slug}`)}</span>
                     <span className="text-xs text-gray-400">
                       {products.filter((p) => p.category === cat.slug).length}
                     </span>
@@ -542,8 +542,8 @@ export function SammiBuyCatalogPage() {
           <div className="border-t border-gray-100 pt-4">
             <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-600">{t('buy_price_filter')}</h2>
             <div className="mt-2 grid grid-cols-2 gap-2">
-              <input type="number" placeholder="От" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} className="border border-gray-200 bg-milk px-2 py-1.5 text-xs" />
-              <input type="number" placeholder="До" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} className="border border-gray-200 bg-milk px-2 py-1.5 text-xs" />
+              <input type="number" placeholder={t('from_price')} value={minPrice} onChange={(e) => setMinPrice(e.target.value)} className="border border-gray-200 bg-milk px-2 py-1.5 text-xs" />
+              <input type="number" placeholder={t('to_price')} value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} className="border border-gray-200 bg-milk px-2 py-1.5 text-xs" />
             </div>
           </div>
         </aside>
@@ -552,9 +552,7 @@ export function SammiBuyCatalogPage() {
           {products.length === 0 ? (
             <div className="border border-gray-200 bg-paper p-12 text-center">
               <h2 className="font-display text-3xl font-bold text-ink">{t('buy_empty_title')}</h2>
-              <p className="mx-auto mt-3 max-w-lg text-sm text-gray-600">
-                Мы не добавляем фальшивые товары и выдуманных продавцов. Подключённые бренды и ателье публикуют свои реальные изделия с фото, размерами XS–XXL и реквизитами Kaspi.
-              </p>
+              <p className="mx-auto mt-3 max-w-lg text-sm text-gray-600">{t('buy_empty_desc')}</p>
               {canPublish ? (
                 <button
                   type="button"
@@ -571,14 +569,14 @@ export function SammiBuyCatalogPage() {
                       onClick={() => setShowPartnerLogin(true)}
                       className="bg-ink px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-500"
                     >
-                      Вход для партнёров (разместить товары)
+                      {t('buy_partner_login')}
                     </button>
                   ) : null}
                   <Link
                     to="/create"
                     className="border border-brand-500 bg-brand-50 px-6 py-3 text-sm font-semibold text-brand-700"
                   >
-                    Создать одежду в CREATE →
+                    {t('buy_empty_create_cta')}
                   </Link>
                 </div>
               )}

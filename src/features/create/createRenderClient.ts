@@ -21,14 +21,91 @@ export interface PhotorealisticRenderResponse {
   promptUsed: string;
 }
 
-const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api').replace(/\/+$/, '');
-const FLUX_SPACE_URL = 'https://black-forest-labs-flux-1-schnell.hf.space';
-
 export interface RenderPlacedDetailPayload {
   kind: string;
   label: string;
   zone: string;
   colorHex?: string;
+}
+
+const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api').replace(/\/+$/, '');
+const FLUX_SPACE_URL = 'https://black-forest-labs-flux-1-schnell.hf.space';
+
+const MATERIAL_EN: Record<string, string> = {
+  Хлопок: 'cotton',
+  Шерсть: 'wool',
+  Деним: 'denim',
+  Шёлк: 'silk satin',
+  Лён: 'linen',
+  Полиэстер: 'matte technical fabric',
+  Кашемир: 'cashmere wool',
+  Вельвет: 'velvet',
+  'Эко-кожа': 'smooth leather',
+  Твид: 'textured tweed',
+};
+
+const PLACED_DETAIL_EN: Record<string, string> = {
+  button_classic: 'round classic button',
+  button_square: 'square tailored button',
+  button_diamond: 'diamond-shaped metallic button',
+  button_oval: 'oval tailored button',
+  button_hex: 'hexagonal metallic button',
+  button_flower: 'flower-shaped decorative button',
+  button_heart: 'heart-shaped decorative button',
+  button_pearl: 'luminous white pearl button',
+  button_gold: 'polished gold metal button',
+  button_wood: 'natural carved wood button',
+  toggle_horn: 'horn toggle button',
+  snap_button: 'metal snap button',
+  bow_ribbon: 'satin ribbon bow',
+  bow_butterfly: 'voluminous butterfly ribbon bow',
+  bow_minimal: 'thin balletcore ribbon bow',
+  bow_double: 'double-loop satin bow',
+  bow_long_tails: 'ribbon bow with long tails',
+  bow_pearl: 'ribbon bow with pearl center',
+  pocket_patch: 'stitched patch pocket',
+  pocket_cargo: 'cargo flap pocket',
+  pocket_welt: 'welt pocket',
+  pocket_zip: 'zippered pocket',
+  pocket_heart: 'heart-shaped patch pocket',
+  zipper_silver: 'exposed silver metal zipper',
+  belt_buckle: 'metal belt buckle strap',
+  stud_metal: 'metallic stud rivet',
+  grommet_eyelet: 'metal grommet eyelet',
+  chain_accent: 'silver decorative chain',
+  safety_pin: 'couture safety pin brooch',
+  patch_sammi: 'embroidered crest patch',
+  rhinestone_star: 'crystal star brooch',
+  flower_rosette: '3D fabric rose rosette appliqué',
+  ribbon_lace: 'corset ribbon lace-up detail',
+  epaulette_strap: 'buttoned shoulder epaulette tab',
+};
+
+function describeHexEn(hex: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return 'classic';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 510;
+  const s = max === min ? 0 : (max - min) / (l > 0.5 ? 510 - max - min : max + min);
+  if (l < 0.16) return 'black';
+  if (l > 0.88 && s < 0.25) return 'off-white';
+  if (s < 0.14) return l > 0.55 ? 'light gray' : 'charcoal gray';
+  let h = 0;
+  if (max === r) h = ((g - b) / (max - min)) * 60 + (g < b ? 360 : 0);
+  else if (max === g) h = ((b - r) / (max - min)) * 60 + 120;
+  else h = ((r - g) / (max - min)) * 60 + 240;
+  if (h >= 255 && h <= 305) return l < 0.35 ? 'deep plum' : 'violet purple';
+  if (h > 305 && h <= 345) return l > 0.65 ? 'soft pink' : 'bright pink';
+  if (h > 345 || h < 14) return l < 0.32 ? 'deep burgundy' : 'crimson red';
+  if (h >= 14 && h < 38) return l < 0.35 ? 'espresso brown' : 'camel beige';
+  if (h >= 38 && h < 66) return l > 0.65 ? 'cream beige' : 'gold yellow';
+  if (h >= 66 && h < 165) return l > 0.62 ? 'mint green' : 'emerald green';
+  if (h >= 165 && h < 210) return 'sky blue';
+  return l < 0.28 ? 'dark indigo blue' : 'classic blue';
 }
 
 export function summarizePlacedDetailsForRender(
@@ -46,12 +123,7 @@ export function summarizePlacedDetailsForRender(
           : d.nx >= 0
             ? 'left side'
             : 'right side';
-    const lr =
-      Math.abs(d.x) < 0.045
-        ? 'center'
-        : d.x > 0
-          ? 'left'
-          : 'right';
+    const lr = Math.abs(d.x) < 0.045 ? 'center' : d.x > 0 ? 'left' : 'right';
     const vert = isBottom
       ? d.y > 0.86
         ? 'waistband/hip'
@@ -59,10 +131,10 @@ export function summarizePlacedDetailsForRender(
           ? 'upper thigh'
           : 'lower leg/hem'
       : d.y > 1.24
-        ? 'upper chest/neckline'
+        ? 'upper chest'
         : d.y > 1.04
-          ? 'mid torso'
-          : 'lower waist/hem';
+          ? 'chest/mid-torso'
+          : 'lower waistband hem';
     const zone = face === 'front' || face === 'back' ? `${face} ${lr} ${vert}` : `${face} ${vert}`;
     return {
       kind: d.kind,
@@ -71,6 +143,27 @@ export function summarizePlacedDetailsForRender(
       colorHex: d.colorHex,
     };
   });
+}
+
+export function computeClientDesignSeed(input: {
+  garmentType: CreateGarmentType;
+  fabric: FabricItem;
+  details: CreateGarmentDetails;
+  placedDetails?: PlacedGarmentDetail[];
+}): number {
+  const sig = JSON.stringify({
+    g: input.garmentType,
+    h: input.fabric.hex,
+    m: input.fabric.materialType,
+    d: input.details,
+    p: (input.placedDetails ?? []).map((x) => `${x.kind}:${x.colorHex ?? ''}`),
+  });
+  let hash = 2166136261;
+  for (let i = 0; i < sig.length; i++) {
+    hash ^= sig.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ((hash >>> 0) % 900_000) + 10_000;
 }
 
 function directionToAngle(dir: ViewDirectionIndex): 'front' | 'right' | 'back' | 'left' {
@@ -87,101 +180,65 @@ function buildClientPrompt(input: {
   bodyType: BodyType;
   heightCm: number;
   weightKg: number;
-  measurementsText?: string;
-  faceReferenceNote?: boolean;
   placedDetails?: PlacedGarmentDetail[];
   directionIndex: ViewDirectionIndex;
-  userPrompt?: string;
 }): string {
-  const garmentMap: Record<CreateGarmentType, string> = {
-    tshirt: 'tailored t-shirt',
-    hoodie: 'heavyweight designer hoodie',
-    shirt: 'tailored button-down shirt',
-    trousers: 'tailored high-waisted trousers',
-    jeans: 'structured 5-pocket designer denim jeans with contrast ochre topstitching, belt loops, brass button, and copper rivets',
-    skirt: 'tailored A-line skirt',
-    dress: 'structured contemporary fashion dress',
-    jacket: 'tailored outerwear jacket',
-    coat: 'tailored wool-style overcoat',
-  };
-  const bodyMap: Record<BodyType, string> = {
-    female: 'female fashion editorial model',
-    male: 'male fashion editorial model',
-    neutral: 'androgynous fashion editorial model',
-  };
+  const colorEn = describeHexEn(input.fabric.hex);
+  const materialEn = MATERIAL_EN[input.fabric.materialType] ?? 'woven fabric';
+  const isDenim = input.fabric.materialType === 'Деним';
+  const isCropped = input.details.length === 'cropped';
+  const isLowRise = input.details.waistRise === 'low';
+  const isFlare = input.details.legStyle === 'flare';
   const angleMap: Record<ViewDirectionIndex, string> = {
-    0: 'straight-on front full-body view facing the camera',
-    1: 'clean right-side profile full-body view',
-    2: 'straight-on full-body back view',
-    3: 'clean left-side profile full-body view',
+    0: 'straight-on front view facing the camera',
+    1: 'right-side profile view (body turned 90 degrees facing right)',
+    2: 'straight-on back view from behind',
+    3: 'left-side profile view (body turned 90 degrees facing left)',
   };
-  const isBottom = input.garmentType === 'trousers' || input.garmentType === 'jeans' || input.garmentType === 'skirt';
-  const companion = isBottom
-    ? 'paired with a fitted black ribbed tank top and minimalist black studio shoes'
-    : 'paired with fitted black basic shorts and clean black studio shoes';
 
-  const extras: string[] = [];
-  if (input.details.fit && input.details.fit !== 'regular') extras.push(`${input.details.fit} tailored fit`);
-  if (isBottom && input.details.waistRise === 'low') {
-    extras.push('very low-rise waistband sitting low on the hip bones below the navel');
-  } else if (isBottom && input.details.waistRise === 'high') {
-    extras.push('high-waisted rise above natural waist');
+  let garmentHero = `${colorEn} ${materialEn} ${input.garmentType}`;
+  if (input.garmentType === 'jacket' && isDenim) {
+    garmentHero = isCropped
+      ? `very short waist-length cropped ${colorEn} denim jean trucker jacket ending above the belly button with ochre denim stitching`
+      : `${colorEn} denim jean trucker jacket with ochre denim stitching`;
+  } else if (input.garmentType === 'jeans') {
+    garmentHero = `${isLowRise ? 'ultra low-rise ' : ''}${colorEn} ${isFlare ? 'dramatic bell-bottom flare jeans fitted to the knee and wide flared to the floor' : 'denim jeans'}`;
+  } else if (isCropped) {
+    garmentHero = `short cropped ${colorEn} ${materialEn} ${input.garmentType}`;
   }
-  if ((input.garmentType === 'jeans' || input.garmentType === 'trousers') && input.details.legStyle === 'flare') {
-    extras.push('dramatic flared bell-bottom legs, fitted tightly through hips and knees with wide flared hem from knee to floor');
-  } else if ((input.garmentType === 'jeans' || input.garmentType === 'trousers') && input.details.legStyle === 'wide') {
-    extras.push('wide-leg palazzo silhouette');
-  } else if ((input.garmentType === 'jeans' || input.garmentType === 'trousers') && input.details.legStyle === 'skinny') {
-    extras.push('skinny fitted leg silhouette');
-  }
-  if (input.details.length === 'cropped') {
-    extras.push(input.garmentType === 'skirt' || input.garmentType === 'dress' ? 'mini mid-thigh length' : 'cropped length');
-  } else if (input.details.length && input.details.length !== 'regular') {
-    extras.push(`${input.details.length} length`);
-  }
-  if (input.details.pattern === 'rhinestones') extras.push('adorned with sparkling crystal rhinestones scattered across the fabric');
-  else if (input.details.pattern === 'floral') extras.push('vibrant botanical floral flower-print fabric');
-  else if (input.details.pattern === 'plaid') extras.push('classic tartan plaid check pattern');
-  else if (input.details.pattern === 'polka_dot') extras.push('classic polka-dot pattern');
-  else if (input.details.pattern === 'leopard') extras.push('editorial leopard print');
-  if (input.details.laceZones && input.details.laceZones.length > 0) {
-    extras.push(
-      input.details.laceZones
-        .map((z) =>
-          z === 'hem'
-            ? 'delicate scalloped lace border along the bottom hem'
-            : z === 'sleeves'
-              ? 'delicate scalloped lace cuffs on sleeves'
-              : 'delicate scalloped lace trim along collarbone neckline',
-        )
-        .join(' and '),
-    );
-  }
-  if (input.details.printText.trim()) extras.push(`minimalist chest text "${input.details.printText.trim()}"`);
+
   const placedSummary = summarizePlacedDetailsForRender(input.placedDetails, input.garmentType);
-  if (placedSummary.length > 0) {
-    extras.push(
-      `custom added details clearly visible on garment: ${placedSummary.map((p) => `${p.label} on ${p.zone}`).join(', ')}`,
-    );
-  }
+  const detailBits: string[] = placedSummary.slice(0, 4).map((p) => {
+    const en = PLACED_DETAIL_EN[p.kind] ?? 'decorative detail';
+    const col = p.colorHex && p.colorHex !== 'fabric' ? `${describeHexEn(p.colorHex)} ` : '';
+    return `a clearly visible ${col}${en} on the ${p.zone}`;
+  });
+  if (input.details.buttons === 'metal') detailBits.push('silver metal buttons down the front');
+  if (input.details.pattern === 'rhinestones') detailBits.push('sparkling crystal rhinestones');
+  else if (input.details.pattern === 'floral') detailBits.push('botanical floral print');
+
+  const isBottom = input.garmentType === 'jeans' || input.garmentType === 'trousers' || input.garmentType === 'skirt';
+  const companion = isBottom ? 'paired with a fitted black tank top and minimalist black shoes' : 'paired with short fitted black athletic shorts';
+  const frameBounds =
+    input.directionIndex === 2
+      ? 'cropped tightly from the nape of the neck to knees (upper frame edge cuts below the occiput)'
+      : 'cropped tightly from the collarbone to knees (upper frame edge cuts right below the chin)';
 
   return [
-    `HEADLESS E-COMMERCE FASHION LOOKBOOK STUDIO PHOTOGRAPH (CROPPED CLEANLY AT THE NECK/COLLARBONE — DO NOT SHOW HEAD OR FACE, SHOW ONLY NECK TO SHOES AND FULL OUTFIT), ${angleMap[input.directionIndex]}.`,
-    `A real ${bodyMap[input.bodyType]} (${Math.round(input.heightCm)} cm tall, ${Math.round(input.weightKg)} kg build${input.measurementsText ? `, exact body proportions: ${input.measurementsText}` : ''}) standing naturally from neck to shoes on a seamless warm off-white studio cyclorama.`,
-    `Wearing a bespoke ${garmentMap[input.garmentType]} crafted from ${input.fabric.shadeName} (${input.fabric.hex}) ${input.fabric.materialType} (${input.fabric.name}), ${companion}.`,
-    extras.length > 0 ? `Details: ${extras.join(', ')}.` : '',
-    `Photorealistic real-world fabric physics, natural gravity folds, crisp stitching, soft diffused studio softbox lighting, neck-to-shoes e-commerce framing like Zara Studio / Massimo Dutti, no head, no face, no text watermarks.`,
-    input.userPrompt?.trim() ? `Additional styling note: ${input.userPrompt.trim()}.` : '',
+    `E-commerce fashion lookbook studio photograph, ${angleMap[input.directionIndex]}, ${frameBounds}.`,
+    `A ${input.bodyType === 'male' ? 'athletic male' : 'slim female'} body (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing a ${garmentHero}.`,
+    detailBits.length > 0 ? `Featuring ${detailBits.join(', ')}.` : '',
+    `${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, soft diffused lighting.`,
   ]
     .filter(Boolean)
     .join(' ');
 }
 
-async function runBrowserFluxSpaceFallback(prompt: string): Promise<PhotorealisticRenderResponse> {
+async function runBrowserFluxSpaceFallback(prompt: string, seed: number): Promise<PhotorealisticRenderResponse> {
   const startRes = await fetch(`${FLUX_SPACE_URL}/gradio_api/call/infer`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: [prompt, 0, true, 768, 1024, 4] }),
+    body: JSON.stringify({ data: [prompt, seed, false, 768, 1024, 4] }),
   });
   if (!startRes.ok) {
     throw new Error(`AI-студия временно занята (HTTP ${startRes.status}). Попробуйте ещё раз через пару секунд.`);
@@ -239,8 +296,10 @@ export async function generatePhotorealisticLookbook(input: {
   directionIndex: ViewDirectionIndex;
   userPrompt?: string;
   referenceImageDataUrl?: string | null;
+  seed?: number;
 }): Promise<PhotorealisticRenderResponse> {
   const placedSummary = summarizePlacedDetailsForRender(input.placedDetails, input.garmentType);
+  const designSeed = input.seed ?? computeClientDesignSeed(input);
   try {
     const res = await fetch(`${API_BASE}/ai/render`, {
       method: 'POST',
@@ -261,6 +320,7 @@ export async function generatePhotorealisticLookbook(input: {
         userPrompt: input.userPrompt,
         referenceImageDataUrl: input.referenceImageDataUrl ?? null,
         facePhotoUrl: input.facePhotoUrl ?? null,
+        seed: designSeed,
         placedDetails: placedSummary.length > 0 ? placedSummary : undefined,
       }),
     });
@@ -273,5 +333,5 @@ export async function generatePhotorealisticLookbook(input: {
   }
 
   const prompt = buildClientPrompt(input);
-  return runBrowserFluxSpaceFallback(prompt);
+  return runBrowserFluxSpaceFallback(prompt, designSeed);
 }

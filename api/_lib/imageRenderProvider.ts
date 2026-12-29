@@ -45,6 +45,7 @@ export const RenderRequestSchema = z.object({
   userPrompt: z.string().max(600).optional(),
   referenceImageDataUrl: z.string().max(4_000_000).nullable().optional(),
   facePhotoUrl: z.string().max(4_000_000).nullable().optional(),
+  seed: z.number().int().min(1).max(2_147_483_647).optional(),
   placedDetails: z
     .array(
       z.object({
@@ -67,32 +68,76 @@ export interface RenderResult {
   promptUsed: string;
 }
 
-const GARMENT_EN: Record<RenderRequest['garmentType'], string> = {
-  tshirt: 'tailored t-shirt',
-  hoodie: 'heavyweight designer hoodie',
-  shirt: 'tailored button-down shirt',
-  trousers: 'tailored high-waisted trousers',
-  jeans: 'structured 5-pocket designer denim jeans with golden-ochre contrast topstitching, belt loops, brass waist button, and copper pocket rivets',
-  skirt: 'tailored A-line skirt',
-  dress: 'structured contemporary fashion dress',
-  jacket: 'tailored outerwear jacket',
-  coat: 'tailored wool-style overcoat',
+const MATERIAL_EN: Record<string, string> = {
+  Хлопок: 'cotton',
+  Шерсть: 'wool',
+  Деним: 'denim',
+  Шёлк: 'silk satin',
+  Лён: 'linen',
+  Полиэстер: 'matte technical fabric',
+  Кашемир: 'cashmere wool',
+  Вельвет: 'velvet',
+  'Эко-кожа': 'smooth leather',
+  Твид: 'textured tweed',
+};
+
+/** Exact 1:1 English descriptions for all 34 kinds in PLACED_DETAIL_CATALOG */
+export const PLACED_DETAIL_EN: Record<string, string> = {
+  // Buttons (12)
+  button_classic: 'round classic button',
+  button_round: 'round classic button',
+  button_square: 'square tailored button',
+  button_diamond: 'diamond-shaped metallic button',
+  button_oval: 'oval tailored button',
+  button_hex: 'hexagonal metallic button',
+  button_flower: 'flower-shaped decorative button',
+  button_heart: 'heart-shaped decorative button',
+  button_pearl: 'luminous white pearl button',
+  button_gold: 'polished gold metal button',
+  button_wood: 'natural carved wood button',
+  toggle_horn: 'duffle-coat horn toggle button',
+  snap_button: 'polished metal snap fastener button',
+  // Bows (6)
+  bow_ribbon: 'satin ribbon bow',
+  bow_satin: 'satin ribbon bow',
+  bow_velvet: 'plush velvet ribbon bow',
+  bow_butterfly: 'voluminous butterfly ribbon bow',
+  bow_minimal: 'delicate thin balletcore ribbon bow',
+  bow_double: 'layered double-loop satin bow',
+  bow_long_tails: 'ribbon bow with long flowing streamer tails',
+  bow_pearl: 'ribbon bow with pearl centerpiece',
+  // Pockets (5)
+  pocket_patch: 'stitched patch pocket',
+  pocket_flap: 'flap pocket',
+  pocket_cargo: 'cargo flap pocket',
+  pocket_welt: 'clean welt pocket',
+  pocket_zip: 'zippered pocket',
+  pocket_heart: 'heart-shaped stitched patch pocket',
+  // Hardware (6)
+  zipper_silver: 'exposed silver metal zipper',
+  zipper_metal: 'exposed metal zipper',
+  zipper_ring: 'O-ring pull zipper',
+  belt_buckle: 'metal belt buckle strap',
+  stud_metal: 'metallic pyramid stud rivet',
+  grommet_eyelet: 'metal grommet eyelet',
+  chain_accent: 'draped silver decorative chain',
+  safety_pin: 'oversized couture safety pin brooch',
+  // Decor (5)
+  patch_sammi: 'embroidered crest patch',
+  rhinestone_star: 'sparkling crystal star brooch',
+  flower_rosette: '3D fabric rose rosette appliqué',
+  ribbon_lace: 'corset ribbon lace-up detail',
+  epaulette_strap: 'buttoned shoulder epaulette tab',
 };
 
 const ANGLE_EN: Record<RenderRequest['angle'], string> = {
-  front: 'straight-on front full-body view facing the camera',
-  right: 'clean right-side profile full-body view',
-  back: 'straight-on full-body back view showing rear tailoring and seams',
-  left: 'clean left-side profile full-body view',
+  front: 'straight-on front view facing the camera',
+  right: 'right-side profile view (body turned 90 degrees facing right)',
+  back: 'straight-on back view from behind (showing rear back and shoulders)',
+  left: 'left-side profile view (body turned 90 degrees facing left)',
 };
 
-const BODY_EN: Record<RenderRequest['bodyType'], string> = {
-  female: 'female fashion editorial model',
-  male: 'male fashion editorial model',
-  neutral: 'androgynous fashion editorial model',
-};
-
-function describeColorEn(hex: string, shadeRu: string): string {
+function describeColorEn(hex: string, fallback = 'classic'): string {
   const clean = hex.replace('#', '');
   if (clean.length === 6) {
     const r = parseInt(clean.slice(0, 2), 16);
@@ -102,160 +147,190 @@ function describeColorEn(hex: string, shadeRu: string): string {
     const min = Math.min(r, g, b);
     const l = (max + min) / 510;
     const s = max === min ? 0 : (max - min) / (l > 0.5 ? 510 - max - min : max + min);
-    if (l < 0.16) return 'jet black';
-    if (l > 0.88 && s < 0.25) return 'crisp milky off-white';
-    if (s < 0.14) return l > 0.55 ? 'light dove gray' : 'charcoal gray';
+    if (l < 0.16) return 'black';
+    if (l > 0.88 && s < 0.25) return 'off-white';
+    if (s < 0.14) return l > 0.55 ? 'light gray' : 'charcoal gray';
     let h = 0;
     if (max === r) h = ((g - b) / (max - min)) * 60 + (g < b ? 360 : 0);
     else if (max === g) h = ((b - r) / (max - min)) * 60 + 120;
     else h = ((r - g) / (max - min)) * 60 + 240;
-    if (h >= 255 && h <= 305) return l < 0.35 ? 'deep plum purple' : 'rich royal violet purple';
-    if (h > 305 && h <= 345) return l > 0.65 ? 'soft blush pink' : 'vibrant magenta pink';
-    if (h > 345 || h < 14) return l < 0.32 ? 'deep wine burgundy' : 'rich crimson red';
-    if (h >= 14 && h < 38) return l < 0.35 ? 'rich espresso chocolate brown' : s < 0.45 ? 'warm camel beige' : 'terracotta rust orange';
-    if (h >= 38 && h < 66) return l > 0.65 ? 'warm sandy cream beige' : 'mustard ochre yellow';
-    if (h >= 66 && h < 165) return l > 0.62 ? 'soft sage mint green' : 'deep emerald green';
-    if (h >= 165 && h < 210) return 'soft sky blue';
-    if (h >= 210 && h < 255) return l < 0.28 ? 'deep midnight navy indigo blue' : 'classic denim blue';
+    if (h >= 255 && h <= 305) return l < 0.35 ? 'deep plum' : 'violet purple';
+    if (h > 305 && h <= 345) return l > 0.65 ? 'soft pink' : 'bright pink';
+    if (h > 345 || h < 14) return l < 0.32 ? 'deep burgundy' : 'crimson red';
+    if (h >= 14 && h < 38) return l < 0.35 ? 'espresso brown' : s < 0.45 ? 'camel beige' : 'terracotta';
+    if (h >= 38 && h < 66) return l > 0.65 ? 'cream beige' : 'gold yellow';
+    if (h >= 66 && h < 165) return l > 0.62 ? 'mint green' : 'emerald green';
+    if (h >= 165 && h < 210) return 'sky blue';
+    if (h >= 210 && h < 255) return l < 0.28 ? 'dark indigo blue' : 'classic blue';
   }
-  return shadeRu;
+  return fallback;
 }
 
-export function buildEditorialRenderPrompt(req: RenderRequest): string {
+/** Deterministic seed so Front/Right/Back/Left share the exact same latent garment aesthetic */
+export function computeDesignSeed(req: RenderRequest): number {
+  if (req.seed && Number.isFinite(req.seed)) return req.seed;
+  const sig = JSON.stringify({
+    g: req.garmentType,
+    h: req.fabricHex,
+    m: req.fabricMaterial,
+    d: req.details,
+    p: (req.placedDetails ?? []).map((x) => `${x.kind}:${x.colorHex ?? ''}`),
+  });
+  let hash = 2166136261;
+  for (let i = 0; i < sig.length; i++) {
+    hash ^= sig.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ((hash >>> 0) % 900_000) + 10_000;
+}
+
+function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn: string): string {
+  const isDenim = req.fabricMaterial === 'Деним' || /деним|джинс|denim/i.test(req.fabricName);
+  const isCropped = req.details.length === 'cropped';
+  const isMaxi = req.details.length === 'maxi';
+  const isMidi = req.details.length === 'midi';
+  const isElongated = req.details.length === 'elongated';
   const isFlare = req.details.legStyle === 'flare' || /кл[её]ш|flare|bell[- ]?bottom/i.test(req.userPrompt ?? '');
   const isWide = req.details.legStyle === 'wide' || /труб|палаццо|широк|wide[- ]?leg/i.test(req.userPrompt ?? '');
+  const isSkinny = req.details.legStyle === 'skinny';
   const isLowRise = req.details.waistRise === 'low' || /низк\w*\s+посадк|low[- ]?rise/i.test(req.userPrompt ?? '');
   const isHighRise = req.details.waistRise === 'high' || /высок\w*\s+посадк|high[- ]?rise/i.test(req.userPrompt ?? '');
 
-  let garment = GARMENT_EN[req.garmentType];
-  if (req.garmentType === 'jeans' && isFlare) {
-    garment = isLowRise
-      ? 'Y2K ULTRA LOW-RISE DRAMATIC BELL-BOTTOM FLARE JEANS (tightly fitted through hips, thighs, and knees, then flaring out dramatically wide from knee to floor-grazing hem; very low-rise waistband sitting low on the hip bones below the navel)'
-      : 'DRAMATIC BELL-BOTTOM FLARE JEANS (tightly fitted through hips, thighs, and knees, then flaring out dramatically wide from knee to floor-grazing hem)';
-  } else if (req.garmentType === 'jeans' && isLowRise) {
-    garment = 'ultra low-rise designer denim jeans with waistband sitting low on the hip bones below the belly button';
-  } else if (req.garmentType === 'trousers' && isFlare) {
-    garment = 'tailored dramatic flare bell-bottom trousers fitted to the knee and wide flared to the floor';
-  } else if ((req.garmentType === 'jeans' || req.garmentType === 'trousers') && isWide) {
-    garment = `wide-leg palazzo ${req.garmentType}`;
+  if (req.garmentType === 'jacket') {
+    if (isDenim) {
+      return isCropped
+        ? `very short waist-length cropped ${colorEn} denim jean trucker jacket ending above the belly button with contrast ochre denim stitching`
+        : `${colorEn} denim jean trucker jacket with contrast ochre denim stitching`;
+    }
+    return isCropped
+      ? `very short waist-length cropped ${colorEn} ${materialEn} jacket ending above the belly button`
+      : `${isElongated ? 'longline ' : ''}${colorEn} ${materialEn} casual jacket`;
   }
+  if (req.garmentType === 'jeans') {
+    const rise = isLowRise
+      ? 'ultra low-rise (waistband sitting low on the hip bones exposing bare midriff/navel)'
+      : isHighRise
+        ? 'high-waisted'
+        : 'mid-rise';
+    const cut = isFlare
+      ? 'dramatic wide bell-bottom flare jeans fitted to the knee and flaring wide to the floor'
+      : isWide
+        ? 'wide-leg palazzo denim jeans'
+        : isSkinny
+          ? 'skinny fitted denim jeans'
+          : 'straight-leg denim jeans';
+    return `${rise} ${colorEn} ${cut}`;
+  }
+  if (req.garmentType === 'trousers') {
+    const rise = isLowRise ? 'low-rise ' : isHighRise ? 'high-waisted ' : '';
+    const cut = isFlare ? 'flared bell-bottom trousers' : isWide ? 'wide-leg palazzo trousers' : 'tailored trousers';
+    return `${rise}${colorEn} ${materialEn} ${cut}`;
+  }
+  if (req.garmentType === 'skirt') {
+    const rise = isLowRise ? 'low-rise ' : isHighRise ? 'high-waisted ' : '';
+    const len = isCropped ? 'short mini' : isMidi ? 'midi' : isMaxi ? 'floor-length maxi' : 'above-knee';
+    return `${rise}${len} ${colorEn} ${materialEn} skirt`;
+  }
+  if (req.garmentType === 'dress') {
+    const len = isCropped ? 'short mini' : isMidi ? 'midi' : isMaxi ? 'floor-length maxi' : 'knee-length';
+    return `${len} fitted ${colorEn} ${materialEn} dress`;
+  }
+  if (req.garmentType === 'coat') {
+    const len = isCropped ? 'short cropped' : isMaxi ? 'ankle-length maxi' : 'long tailored';
+    return `${len} ${colorEn} ${materialEn} overcoat`;
+  }
+  if (req.garmentType === 'hoodie') {
+    return `${isCropped ? 'cropped waist-length ' : ''}${colorEn} ${materialEn} pullover hoodie with hood`;
+  }
+  if (req.garmentType === 'shirt') {
+    return `${isCropped ? 'cropped waist-length ' : ''}${colorEn} ${materialEn} button-down shirt`;
+  }
+  return `${isCropped ? 'cropped waist-length ' : ''}${colorEn} ${materialEn} fitted t-shirt`;
+}
 
-  const body = BODY_EN[req.bodyType];
+/**
+ * Concise, high-priority English prompt (<85 words) engineered specifically for FLUX's 77-token CLIP window:
+ * 1. Positive collarbone-to-knees/shoes headless framing (ZERO negative words like "no head/no face" that trigger faces!)
+ * 2. Exact garment silhouette + cropped/flare/low-rise + material in the FIRST 30 tokens
+ * 3. Every placed 3D detail (bows, buttons, pockets, brooches) translated to vivid English RIGHT AFTER the garment
+ */
+export function buildEditorialRenderPrompt(req: RenderRequest): string {
+  const colorEn = describeColorEn(req.fabricHex, 'classic');
+  const materialEn = MATERIAL_EN[req.fabricMaterial] ?? 'woven fabric';
+  const garmentHero = buildGarmentHeroPhrase(req, colorEn, materialEn);
   const angle = ANGLE_EN[req.angle];
-  const colorEn = describeColorEn(req.fabricHex, req.fabricShade);
 
   const isBottom = req.garmentType === 'trousers' || req.garmentType === 'jeans' || req.garmentType === 'skirt';
+  const isFullLengthBottom = req.garmentType === 'jeans' || req.garmentType === 'trousers' || req.details.length === 'maxi' || req.details.length === 'midi';
+  const frameBounds =
+    req.angle === 'back'
+      ? isFullLengthBottom
+        ? 'cropped tightly from the nape of the neck to shoes (upper frame edge cuts below the chin/occiput)'
+        : 'cropped tightly from the nape of the neck to mid-thigh (upper frame edge cuts below the occiput)'
+      : isFullLengthBottom
+        ? 'cropped tightly from the collarbone to shoes (upper frame edge cuts right below the chin)'
+        : 'cropped tightly from the collarbone to knees (upper frame edge cuts right below the chin)';
+
+  const bodyPhrase =
+    req.bodyType === 'male'
+      ? `athletic male body (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`
+      : `slim female body (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`;
+
+  const isLowRise = req.details.waistRise === 'low';
   const companion = isBottom
-    ? isLowRise
-      ? 'paired with a fitted black cropped ribbed tank top showing the bare midriff and navel above the low-rise waistband, and minimalist black shoes'
-      : 'paired with a fitted black ribbed tank top and minimalist black leather shoes'
-    : 'paired with fitted black shorts and clean black studio shoes';
+    ? req.bodyType === 'male'
+      ? 'bare torso and minimalist black shoes'
+      : isLowRise
+        ? 'paired with a fitted black cropped ribbed tank top showing bare waist above the low waistband and minimalist black shoes'
+        : 'paired with a fitted black tank top and minimalist black shoes'
+    : req.garmentType === 'dress'
+      ? 'paired with minimalist black shoes'
+      : 'paired with short fitted black athletic shorts';
 
-  const detailBits: string[] = [];
-  if (req.details.fit && req.details.fit !== 'regular') detailBits.push(`${req.details.fit} fit`);
-  if (isBottom && isLowRise) detailBits.push('very low-rise waist sitting low on the hip bones 8cm below the navel');
-  else if (isBottom && isHighRise) detailBits.push('high-waisted rise above natural waist');
-  if ((req.garmentType === 'jeans' || req.garmentType === 'trousers') && isFlare) {
-    detailBits.push('extreme wide flared bell-bottom cuffs from knee to floor, NOT straight-leg, NOT skinny');
-  }
-  if (req.details.length === 'cropped') {
-    detailBits.push(
-      req.garmentType === 'skirt' || req.garmentType === 'dress'
-        ? (req.details.lengthAdjustCm ?? 0) <= -6
-          ? 'short mini length above mid-thigh'
-          : 'mini mid-thigh length'
-        : 'cropped waist length',
-    );
-  } else if (req.details.length && req.details.length !== 'regular') {
-    detailBits.push(`${req.details.length} length`);
-  }
-  if (!isBottom) {
-    if (req.details.collar && req.details.collar !== 'crew') detailBits.push(`${req.details.collar} collar`);
-    if (req.details.hood) detailBits.push('attached hood');
-    if (req.details.sleeves) detailBits.push(`${req.details.sleeves} sleeves`);
-    if (req.details.cuffs && req.details.cuffs !== 'none') detailBits.push(`${req.details.cuffs} cuffs`);
-  }
-  if (req.details.pockets && req.details.pockets !== 'none') detailBits.push(`${req.details.pockets} pockets`);
-  if (req.details.buttons && req.details.buttons !== 'none') detailBits.push(`${req.details.buttons} buttons`);
-  if (req.details.zipper && req.details.zipper !== 'none') detailBits.push(`${req.details.zipper} zipper`);
-  if (req.details.pattern === 'rhinestones') {
-    detailBits.push('adorned with sparkling faceted crystal rhinestones scattered across the fabric');
-  } else if (req.details.pattern === 'floral') {
-    detailBits.push('vibrant botanical floral flower-print fabric');
-  } else if (req.details.pattern === 'plaid') {
-    detailBits.push('classic tailored tartan plaid check pattern');
-  } else if (req.details.pattern === 'polka_dot') {
-    detailBits.push('classic polka-dot print pattern');
-  } else if (req.details.pattern === 'leopard') {
-    detailBits.push('editorial leopard animal print fabric');
-  } else if (req.details.pattern && req.details.pattern !== 'solid') {
-    detailBits.push(`${req.details.pattern} subtle pattern`);
-  }
-  if (req.details.laceZones && req.details.laceZones.length > 0) {
-    const laceBits = req.details.laceZones.map((z) =>
-      z === 'hem'
-        ? 'delicate scalloped guipure lace border along the bottom hem'
-        : z === 'sleeves'
-          ? 'delicate scalloped lace trim at the sleeve cuffs'
-          : 'delicate scalloped lace trim along the collarbone neckline',
-    );
-    detailBits.push(laceBits.join(' and '));
-  }
-  if (req.details.printText.trim()) detailBits.push(`minimalist chest typography "${req.details.printText.trim()}"`);
-
-  // Translate every 3D detail placed by the user (bows, buttons, pockets, zippers, brooches, rhinestones, lace) into vivid fashion prompt phrases!
+  // Build crisp, high-visibility placed detail phrases FIRST (front-loaded so FLUX always renders them!)
+  const detailPhrases: string[] = [];
   if (req.placedDetails && req.placedDetails.length > 0) {
-    const kindEnMap: Record<string, string> = {
-      button_round: 'round tailored button',
-      button_square: 'square tailored button',
-      button_pearl: 'luminous pearl button',
-      button_gold: 'polished gold metal button',
-      button_wood: 'natural wood button',
-      bow_satin: 'delicate satin ribbon bow',
-      bow_velvet: 'plush velvet bow',
-      bow_double: 'structured double-loop couture bow',
-      pocket_patch: 'stitched patch pocket',
-      pocket_flap: 'tailored flap pocket',
-      pocket_cargo: 'structured utility cargo pocket',
-      pocket_zip: 'sleek zippered pocket',
-      zipper_metal: 'exposed polished metallic zipper',
-      zipper_ring: 'statement O-ring pull zipper',
-      brooch_gem: 'sparkling crystal rhinestone brooch',
-      brooch_flower: '3D sculptural fabric rosette flower appliqué',
-      badge_shield: 'embroidered couture crest patch',
-      lace_strip: 'delicate scalloped guipure lace trim appliqué',
-      ruffle_trim: 'soft pleated fabric ruffle trim',
-    };
-    // Group identical (kind + zone + color) items so e.g. 3 pearl buttons become "3 luminous pearl buttons on the front chest"
     const grouped = new Map<string, { count: number; desc: string; zone: string; color: string }>();
     for (const d of req.placedDetails) {
-      const desc = kindEnMap[d.kind] ?? d.label;
-      const color = d.colorHex ? describeColorEn(d.colorHex, d.colorHex) : '';
+      const desc = PLACED_DETAIL_EN[d.kind] ?? 'decorative couture detail';
+      const color = d.colorHex && d.colorHex !== 'fabric' ? describeColorEn(d.colorHex, '') : '';
       const k = `${desc}|${d.zone}|${color}`;
       const existing = grouped.get(k);
       if (existing) existing.count += 1;
       else grouped.set(k, { count: 1, desc, zone: d.zone, color });
     }
-    const placedPhrases = Array.from(grouped.values()).map((g) => {
+    for (const g of grouped.values()) {
       const colorPrefix = g.color ? `${g.color} ` : '';
-      const qty = g.count > 1 ? `${g.count}x ` : 'a clearly visible ';
-      return `${qty}${colorPrefix}${g.desc} attached on the ${g.zone}`;
-    });
-    detailBits.push(`CUSTOM ADDED GARMENT DETAILS (MUST BE CLEARLY VISIBLE ON THE GARMENT): ${placedPhrases.join('; ')}`);
+      const qty = g.count > 1 ? `${g.count} ` : 'a clearly visible ';
+      detailPhrases.push(`${qty}${colorPrefix}${g.desc} on the ${g.zone}`);
+    }
   }
 
-  const extra = req.userPrompt?.trim() ? ` User design request: ${req.userPrompt.trim()}.` : '';
-  const bodyProps = `${Math.round(req.heightCm)} cm tall, ${Math.round(req.weightKg)} kg build${req.measurementsText ? `, exact body measurements: ${req.measurementsText}` : ''}`;
+  // Structural details (buttons, lace, patterns, pockets)
+  if (req.details.buttons === 'metal') detailPhrases.push('polished silver metal buttons down the front');
+  else if (req.details.buttons === 'horn') detailPhrases.push('horn buttons down the front');
+  else if (req.details.buttons === 'minimal') detailPhrases.push('minimalist front buttons');
+  if (req.details.zipper === 'front_full' && req.details.buttons === 'none') detailPhrases.push('metallic front zipper');
+  if (req.details.pattern === 'rhinestones') detailPhrases.push('sparkling crystal rhinestones scattered over the fabric');
+  else if (req.details.pattern === 'floral') detailPhrases.push('botanical floral flower-print fabric');
+  else if (req.details.pattern === 'plaid') detailPhrases.push('tartan plaid check pattern');
+  else if (req.details.pattern === 'polka_dot') detailPhrases.push('polka-dot pattern');
+  else if (req.details.pattern === 'leopard') detailPhrases.push('leopard print');
+  if (req.details.laceZones && req.details.laceZones.length > 0) {
+    const lz = req.details.laceZones.map((z) =>
+      z === 'hem' ? 'scalloped lace border at bottom hem' : z === 'sleeves' ? 'lace sleeve cuffs' : 'scalloped lace neckline trim',
+    );
+    detailPhrases.push(lz.join(' and '));
+  }
+  if (req.details.printText.trim()) detailPhrases.push(`chest text "${req.details.printText.trim()}"`);
+
+  const detailsSentence = detailPhrases.length > 0 ? ` Featuring ${detailPhrases.slice(0, 5).join(', ')}.` : '';
 
   return [
-    `HEADLESS E-COMMERCE FASHION LOOKBOOK STUDIO PHOTOGRAPH (CROPPED CLEANLY AT THE NECK/COLLARBONE — DO NOT SHOW HEAD OR FACE, SHOW ONLY NECK TO SHOES AND FULL OUTFIT), ${angle}.`,
-    `A real ${body} (${bodyProps}) standing naturally from neck to shoes on a seamless warm off-white studio cyclorama, head cropped out of frame above the collarbone like Zara / Massimo Dutti e-commerce product photography.`,
-    `Wearing bespoke ${colorEn} ${garment} crafted from ${colorEn} (${req.fabricHex}) ${req.fabricMaterial} (${req.fabricName}${req.fabricComposition ? `, ${req.fabricComposition}` : ''}), ${companion}.`,
-    detailBits.length > 0 ? `Tailoring details: ${detailBits.join(', ')}.` : '',
-    `Photorealistic real-world fabric physics, natural gravity folds, crisp stitching, authentic textile weave texture, soft diffused fashion softbox lighting, full-length neck-to-shoes framing showing full trousers/hems and shoes clearly, no head, no face, no text watermarks.${extra}`,
-  ]
-    .filter(Boolean)
-    .join(' ');
+    `E-commerce fashion lookbook studio photograph, ${angle}, ${frameBounds}.`,
+    `A ${bodyPhrase} wearing a ${garmentHero}.${detailsSentence}`,
+    `${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, realistic tailored seams, soft diffused studio lighting.`,
+  ].join(' ');
 }
 
 export function detectServerRenderProvider(): { provider: ImageRenderProviderId; key: string } {
@@ -268,7 +343,6 @@ export function detectServerRenderProvider(): { provider: ImageRenderProviderId;
   const gemImg = process.env.GEMINI_IMAGE_API_KEY?.trim();
   if (gemImg) return { provider: 'gemini', key: gemImg };
 
-  // Built-in keyless FLUX.1-schnell studio renderer (with AI Horde automatic fallback)
   return { provider: 'flux_space', key: '' };
 }
 
@@ -279,7 +353,7 @@ export function inferProviderFromKey(rawKey: string, hint?: string): ImageRender
   return 'fal';
 }
 
-async function runFalRender(prompt: string, key: string): Promise<RenderResult> {
+async function runFalRender(prompt: string, key: string, seed: number): Promise<RenderResult> {
   const res = await fetch('https://fal.run/fal-ai/flux/schnell', {
     method: 'POST',
     headers: {
@@ -288,6 +362,7 @@ async function runFalRender(prompt: string, key: string): Promise<RenderResult> 
     },
     body: JSON.stringify({
       prompt,
+      seed,
       image_size: 'portrait_4_3',
       num_inference_steps: 4,
       num_images: 1,
@@ -306,7 +381,6 @@ async function runFalRender(prompt: string, key: string): Promise<RenderResult> 
     throw new ApiError(502, 'fal_empty_image', 'Fal.ai не вернул изображение.');
   }
 
-  // Fetch and convert to data URL so image renders cleanly without CORS / expiry issues
   const imgRes = await fetch(imgUrl);
   const buf = Buffer.from(await imgRes.arrayBuffer());
   const mime = imgRes.headers.get('content-type') || 'image/jpeg';
@@ -318,7 +392,7 @@ async function runFalRender(prompt: string, key: string): Promise<RenderResult> 
   };
 }
 
-async function runHuggingFaceRender(prompt: string, token: string): Promise<RenderResult> {
+async function runHuggingFaceRender(prompt: string, token: string, seed: number): Promise<RenderResult> {
   const res = await fetch(
     'https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell',
     {
@@ -330,7 +404,7 @@ async function runHuggingFaceRender(prompt: string, token: string): Promise<Rend
       },
       body: JSON.stringify({
         inputs: prompt,
-        parameters: { width: 768, height: 1024, num_inference_steps: 4 },
+        parameters: { width: 768, height: 1024, num_inference_steps: 4, seed },
       }),
     },
   );
@@ -382,15 +456,12 @@ async function runGeminiImageRender(req: RenderRequest, prompt: string, key: str
   const model = process.env.GEMINI_IMAGE_MODEL?.trim() || 'gemini-2.5-flash-image';
   const parts: Array<Record<string, unknown>> = [];
 
-  const faceSource = req.facePhotoUrl || req.referenceImageDataUrl;
-  const faceInline = faceSource ? await resolveImageToInline(faceSource) : null;
-  if (faceInline) {
-    parts.push({ inline_data: faceInline });
+  const refSource = req.referenceImageDataUrl;
+  const refInline = refSource ? await resolveImageToInline(refSource) : null;
+  if (refInline) {
+    parts.push({ inline_data: refInline });
   }
-  const finalPrompt = req.facePhotoUrl && faceInline
-    ? `CRITICAL IDENTITY PRESERVATION: The attached image is the user's real face photo. Generate a full-body head-to-toe studio fashion photograph of THIS EXACT PERSON — preserve their exact face, eyes, nose, lips, hairstyle, skin tone, and likeness 100% faithfully, while strictly matching the body height/weight/measurements specified below. ${prompt}`
-    : prompt;
-  parts.push({ text: finalPrompt });
+  parts.push({ text: prompt });
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
@@ -410,7 +481,7 @@ async function runGeminiImageRender(req: RenderRequest, prompt: string, key: str
       res.status === 429 ? 429 : res.status === 401 || res.status === 403 ? 401 : 502,
       'gemini_image_error',
       res.status === 429
-        ? 'На этом ключе Google AI Studio квота на генерацию фото = 0 (нужен включённый биллинг) или используйте бесплатный токен Hugging Face (hf_...).'
+        ? 'На этом ключе Google AI Studio квота на генерацию фото = 0.'
         : `Gemini Image вернул HTTP ${res.status}: ${errText.slice(0, 180)}`,
     );
   }
@@ -429,19 +500,27 @@ async function runGeminiImageRender(req: RenderRequest, prompt: string, key: str
     provider: 'gemini',
     model,
     imageDataUrl: `data:${inline.mimeType || 'image/png'};base64,${inline.data}`,
-    promptUsed: finalPrompt,
+    promptUsed: prompt,
   };
 }
 
-async function runFluxSpaceRender(prompt: string): Promise<RenderResult> {
-  const baseUrl = 'https://black-forest-labs-flux-1-schnell.hf.space';
+async function runFluxSpaceRender(prompt: string, seed: number, variant: 'schnell' | 'dev' = 'schnell'): Promise<RenderResult> {
+  const baseUrl =
+    variant === 'dev'
+      ? 'https://black-forest-labs-flux-1-dev.hf.space'
+      : 'https://black-forest-labs-flux-1-schnell.hf.space';
+  const payload =
+    variant === 'dev'
+      ? [prompt, seed, false, 768, 1024, 3.5, 16]
+      : [prompt, seed, false, 768, 1024, 4];
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30_000);
   try {
     const startRes = await fetch(`${baseUrl}/gradio_api/call/infer`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: [prompt, 0, true, 768, 1024, 4] }),
+      body: JSON.stringify({ data: payload }),
       signal: controller.signal,
     });
     if (!startRes.ok) {
@@ -481,7 +560,7 @@ async function runFluxSpaceRender(prompt: string): Promise<RenderResult> {
     const mime = imgRes.headers.get('content-type') || 'image/webp';
     return {
       provider: 'flux_space',
-      model: 'FLUX.1-schnell',
+      model: variant === 'dev' ? 'FLUX.1-dev' : 'FLUX.1-schnell',
       imageDataUrl: `data:${mime};base64,${buf.toString('base64')}`,
       promptUsed: prompt,
     };
@@ -490,7 +569,8 @@ async function runFluxSpaceRender(prompt: string): Promise<RenderResult> {
   }
 }
 
-async function runAiHordeRender(prompt: string): Promise<RenderResult> {
+async function runAiHordeRender(prompt: string, seed: number, isCropped: boolean): Promise<RenderResult> {
+  const negExtra = isCropped ? ', long coat, hip-length blazer, suit jacket, trench coat' : '';
   const submitRes = await fetch('https://aihorde.net/api/v2/generate/async', {
     method: 'POST',
     headers: {
@@ -499,12 +579,13 @@ async function runAiHordeRender(prompt: string): Promise<RenderResult> {
       'Client-Agent': 'SAMMI-FashionTech:1.0:studio',
     },
     body: JSON.stringify({
-      prompt: `${prompt} ### blurry, deformed, cartoon, watermark, text, low quality, nsfw`,
+      prompt: `${prompt} ### head, face, eyes, lips, hair, portrait, full head, skull, chin${negExtra}, blurry, deformed, cartoon, watermark, text, low quality, nsfw`,
       params: {
         sampler_name: 'k_euler_a',
-        cfg_scale: 7,
-        width: 512,
-        height: 704,
+        cfg_scale: 6.5,
+        seed: String(seed),
+        width: 576,
+        height: 768,
         steps: 20,
         n: 1,
       },
@@ -513,7 +594,7 @@ async function runAiHordeRender(prompt: string): Promise<RenderResult> {
       trusted_workers: false,
       slow_workers: true,
       r2: true,
-      models: ['majicMIX realistic', 'AlbedoBase XL (SDXL)', 'Juggernaut XL', 'Deliberate'],
+      models: ['Flux.1-Schnell fp8 (Compact)', 'AlbedoBase XL 3.1', 'AlbedoBase XL (SDXL)', 'Juggernaut XL'],
     }),
   });
   if (!submitRes.ok) {
@@ -522,7 +603,7 @@ async function runAiHordeRender(prompt: string): Promise<RenderResult> {
   const { id } = (await submitRes.json()) as { id?: string };
   if (!id) throw new ApiError(502, 'aihorde_no_id', 'Резервный рендер не вернул ID задачи.');
 
-  for (let attempt = 0; attempt < 14; attempt++) {
+  for (let attempt = 0; attempt < 15; attempt++) {
     await new Promise((r) => setTimeout(r, 2000));
     const checkRes = await fetch(`https://aihorde.net/api/v2/generate/check/${encodeURIComponent(id)}`, {
       headers: { 'Client-Agent': 'SAMMI-FashionTech:1.0:studio' },
@@ -545,14 +626,14 @@ async function runAiHordeRender(prompt: string): Promise<RenderResult> {
         const mime = imgRes.headers.get('content-type') || 'image/webp';
         return {
           provider: 'aihorde',
-          model: gen.model || 'SAMMI Lookbook SD',
+          model: gen.model || 'FLUX.1-Schnell',
           imageDataUrl: `data:${mime};base64,${buf.toString('base64')}`,
           promptUsed: prompt,
         };
       }
       return {
         provider: 'aihorde',
-        model: gen.model || 'SAMMI Lookbook SD',
+        model: gen.model || 'FLUX.1-Schnell',
         imageDataUrl: `data:image/webp;base64,${gen.img}`,
         promptUsed: prompt,
       };
@@ -566,14 +647,19 @@ export async function runPhotorealisticRender(
   auth: { provider: ImageRenderProviderId; key: string },
 ): Promise<RenderResult> {
   const prompt = buildEditorialRenderPrompt(req);
-  if (auth.provider === 'fal') return runFalRender(prompt, auth.key);
-  if (auth.provider === 'huggingface') return runHuggingFaceRender(prompt, auth.key);
+  const seed = computeDesignSeed(req);
+  if (auth.provider === 'fal') return runFalRender(prompt, auth.key, seed);
+  if (auth.provider === 'huggingface') return runHuggingFaceRender(prompt, auth.key, seed);
   if (auth.provider === 'gemini') return runGeminiImageRender(req, prompt, auth.key);
 
-  // Built-in keyless FLUX.1-schnell with automatic AI Horde backup
+  // Consistent FLUX-family chain with deterministic seed: FLUX.1-schnell -> FLUX.1-dev -> AI Horde FLUX/SDXL (with strict headless negative prompt)
   try {
-    return await runFluxSpaceRender(prompt);
+    return await runFluxSpaceRender(prompt, seed, 'schnell');
   } catch {
-    return await runAiHordeRender(prompt);
+    try {
+      return await runFluxSpaceRender(prompt, seed, 'dev');
+    } catch {
+      return await runAiHordeRender(prompt, seed, req.details.length === 'cropped');
+    }
   }
 }

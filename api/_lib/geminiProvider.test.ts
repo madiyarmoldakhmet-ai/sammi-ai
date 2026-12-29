@@ -12,10 +12,10 @@ describe('Gemini multimodal AI provider', () => {
     expect(readGeminiConfig({})).toBeNull();
   });
 
-  it('reads key and defaults model to gemini-3.5-flash-lite', () => {
+  it('reads key and defaults model to gemini-2.5-flash-lite', () => {
     const cfg = readGeminiConfig({ GEMINI_API_KEY: 'AIza-test-key' });
     expect(cfg?.apiKey).toBe('AIza-test-key');
-    expect(cfg?.model).toBe('gemini-3.5-flash-lite');
+    expect(cfg?.model).toBe('gemini-2.5-flash-lite');
   });
 
   it('parses valid base64 image data URLs and rejects invalid ones', () => {

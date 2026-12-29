@@ -308,7 +308,12 @@ export function TailoringBiddingPanel({
             </p>
             <p className="text-lg font-bold text-brand-500">{formatKzt(confirmedOrder.totalKzt)}</p>
             {confirmedOrder.paymentStatus === 'paid' ? (
-              <OrderQrBadge orderNumber={confirmedOrder.orderNumber} subtitle="Оплата подтверждена" />
+              <OrderQrBadge
+                orderNumber={confirmedOrder.orderNumber}
+                publicOrderCode={confirmedOrder.publicOrderCode}
+                qrToken={confirmedOrder.qrToken}
+                subtitle={t('payment_confirmed')}
+              />
             ) : (
               <>
                 {confirmedOrder.kaspiQrDataUrl ? (
