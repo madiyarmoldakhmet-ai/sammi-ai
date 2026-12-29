@@ -1920,7 +1920,7 @@ export function buildShrinkwrappedGarment(
     return new THREE.Mesh(geom, mat);
   };
 
-  // Builds a crisp, smooth 3D rolled collar / waistband / hem rib directly aligned to the contoured ring
+  // Builds a crisp, smooth 3D rolled collar / waistband / hem rib directly aligned to the contoured ring (with UVs so textured fabricMat never renders white!)
   const buildTrimBand = (
     sampleR: (y: number, theta: number) => number,
     yTopBack: number,
@@ -1931,6 +1931,7 @@ export function buildShrinkwrappedGarment(
     mat: THREE.Material,
   ): THREE.Mesh => {
     const positions: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
     const subRings = 4;
 
@@ -1952,6 +1953,7 @@ export function buildShrinkwrappedGarment(
         const r = row[j % segs]!;
         const y = yRow[j % segs]!;
         positions.push(Math.sin(theta) * r, y, Math.cos(theta) * r);
+        uvs.push(j / segs, f);
       }
     }
 
@@ -1969,6 +1971,7 @@ export function buildShrinkwrappedGarment(
 
     const geom = new THREE.BufferGeometry();
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.setIndex(indices);
     geom.computeVertexNormals();
     return new THREE.Mesh(geom, mat);
@@ -2916,16 +2919,18 @@ export function buildShrinkwrappedGarment(
     group.add(buildNecklineLaceBand(sampleCollar, 0.062, 64, laceMat));
   }
 
-  // Crisp stitched hem / waistband finish (tailored blazers & denim jackets get clean flat hems, not bulky elastic ribs!)
+  // Crisp stitched hem / waistband finish (tailored blazers have clean straight hem without a protruding waistband rib!)
   if (isHoodie) {
     group.add(buildTrimBand(sampleR, yBottom + 0.052, 0, 0.056, 0.001, 64, trimMat));
   } else if (isJacket) {
     const isDenimJacket = fabric.materialType === 'Деним';
     const isBlazerJacket = details.collar === 'lapel' && !isDenimJacket;
-    const hemH = isBlazerJacket ? 0.018 : isDenimJacket ? 0.026 : 0.036;
-    group.add(buildTrimBand(sampleR, yBottom + hemH, 0, hemH + 0.002, 0.0012, 64, isDenimJacket || isBlazerJacket ? fabricMat : trimMat));
+    if (!isBlazerJacket) {
+      const hemH = isDenimJacket ? 0.026 : 0.036;
+      group.add(buildTrimBand(sampleR, yBottom + hemH, 0, hemH + 0.002, 0.0012, 64, isDenimJacket ? fabricMat : trimMat));
+    }
   } else if (isTshirt || isShirt) {
-    // Clean thin folded bottom hem band so T-shirt hem looks tailored and razor straight!
+    // Clean thin folded bottom hem band so T-shirt/shirt hem looks tailored and razor straight!
     group.add(buildTrimBand(sampleR, yBottom + 0.018, 0, 0.020, 0.0015, 64, fabricMat));
   }
 

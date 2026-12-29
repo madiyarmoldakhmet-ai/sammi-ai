@@ -324,15 +324,15 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const frameBounds =
     req.angle === 'back'
       ? isBottom
-        ? 'cropped tightly from the upper back below the shoulders down to the ankle hem'
+        ? 'tightly cropped from the upper back below the shoulders down to the ankle hem'
         : isFullLengthBottom
-          ? 'cropped tightly from the nape of the neck to the ankle hem (top edge slices below the shoulders/neck)'
-          : 'cropped tightly from the nape of the neck to mid-thigh (top edge slices right across the base of the neck)'
+          ? 'headless cropped from the shoulders down to the ankle hem (upper frame edge cuts across the shoulder line)'
+          : 'headless torso-only crop from the shoulders down to mid-thigh (upper frame edge cuts across the shoulder line)'
       : isBottom
-        ? 'cropped tightly from the upper chest below the collarbone down to the ankle hem (waist-and-legs fashion catalog crop)'
+        ? 'tightly cropped from the upper chest below the collarbone down to the ankle hem (waist-and-legs fashion catalog crop)'
         : isFullLengthBottom
-          ? 'cropped tightly from the collarbone down to the ankle hem (top edge slices right across the collarbone)'
-          : 'cropped tightly from the collarbone to knees (top edge slices right below the chin)';
+          ? 'headless cropped from the collarbone down to the ankle hem (upper frame edge cuts right across the collarbone)'
+          : 'headless torso-only crop from the collarbone down to mid-thigh (upper frame edge cuts straight across the collarbone)';
 
   const bodyPhrase =
     req.bodyType === 'male'
@@ -407,7 +407,7 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const detailsSentence = detailPhrases.length > 0 ? ` Featuring ${detailPhrases.slice(0, 5).join(', ')}.` : '';
 
   return [
-    `E-commerce fashion lookbook studio photograph, ${angle}, ${frameBounds}.`,
+    `Headless e-commerce fashion lookbook studio photograph, ${angle}, ${frameBounds}.`,
     `A ${bodyPhrase} wearing a ${garmentHero}.${detailsSentence}`,
     `${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, realistic tailored seams, soft diffused studio lighting.`,
   ].join(' ');
