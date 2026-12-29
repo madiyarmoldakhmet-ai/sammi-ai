@@ -2485,22 +2485,22 @@ export function buildShrinkwrappedGarment(
         }),
       );
 
-      // 2. Smooth fitted hourglass midriff bridge (yBottom .. 1.215) so the fabric drapes cleanly over xbot's
-      // recessed waist gap into the shorts waistband with a natural tailored athletic silhouette (ZERO wasp pinch!)
-      if (yBottom < 1.195) {
-        const yTopBridge = 1.215;
+      // 2. Smooth fitted hourglass midriff bridge (yBottom .. 1.198) so the fabric drapes cleanly over xbot's
+      // recessed waist gap into the shorts waistband with a natural tailored athletic silhouette (ZERO wasp pinch, ZERO side spikes!)
+      if (yBottom < 1.190) {
+        const yTopBridge = 1.198;
         const rings = 18;
         const segs = 48;
         const pos: number[] = [];
         const idx: number[] = [];
         for (let i = 0; i <= rings; i++) {
-          const f = i / rings; // 0 = bottom waist hem (yBottom), 1 = lower ribcage (1.215)
+          const f = i / rings; // 0 = bottom waist hem (yBottom), 1 = lower ribcage (1.198)
           const y = THREE.MathUtils.lerp(yBottom, yTopBridge, f);
-          // Natural slender hourglass curve: snug at waist (~f=0.45), blending seamlessly into ribcage & hip waistband
+          // Natural slender hourglass curve: snug at waist (~f=0.48), seamlessly meeting ribcage (0.104m) & pelvis waistband (0.130m)
           const waistIndent = Math.sin(f * Math.PI);
-          const rx = THREE.MathUtils.lerp(0.130, 0.106, f) - waistIndent * 0.015;
-          const rzFront = THREE.MathUtils.lerp(0.098, 0.118, f) - waistIndent * 0.010;
-          const rzBack = THREE.MathUtils.lerp(0.130, 0.118, f) - waistIndent * 0.012;
+          const rx = THREE.MathUtils.lerp(0.130, 0.104, f) - waistIndent * 0.016;
+          const rzFront = THREE.MathUtils.lerp(0.100, 0.120, f) - waistIndent * 0.012;
+          const rzBack = THREE.MathUtils.lerp(0.132, 0.118, f) - waistIndent * 0.014;
           const cz = THREE.MathUtils.lerp(-0.016, 0.000, f);
 
           for (let j = 0; j <= segs; j++) {
@@ -2508,16 +2508,8 @@ export function buildShrinkwrappedGarment(
             const sinT = Math.sin(theta);
             const cosT = Math.cos(theta);
             const rz = cosT >= 0 ? rzFront : rzBack;
-            let px = sinT * rx;
-            let pz = cz + cosT * rz;
-            // Ensure bridge never dips inside the real body envelope at any angle
-            const bodyR = sampleTorsoBodyR(env, y, Math.atan2(px, pz)) + 0.0045;
-            const curR = Math.hypot(px, pz);
-            if (curR < bodyR && curR > 0.01) {
-              const s = bodyR / curR;
-              px *= s;
-              pz *= s;
-            }
+            const px = sinT * rx;
+            const pz = cz + cosT * rz;
             pos.push(px, y, pz);
           }
         }
