@@ -185,26 +185,72 @@ export function computeDesignSeed(req: RenderRequest): number {
 }
 
 function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn: string): string {
+  const promptTxt = req.userPrompt ?? '';
   const isDenim = req.fabricMaterial === 'Деним' || /деним|джинс|denim/i.test(req.fabricName);
+  const isLeather = req.fabricMaterial === 'Эко-кожа' || /косух|кожан|leather|biker|moto/i.test(promptTxt);
+  const isBlazer =
+    req.garmentType === 'jacket' &&
+    !isDenim &&
+    !isLeather &&
+    (req.details.collar === 'lapel' || /пиджак|блейзер|жакет|blazer|suit/i.test(promptTxt));
+
   const isCropped = req.details.length === 'cropped';
   const isMaxi = req.details.length === 'maxi';
   const isMidi = req.details.length === 'midi';
   const isElongated = req.details.length === 'elongated';
-  const isFlare = req.details.legStyle === 'flare' || /кл[её]ш|flare|bell[- ]?bottom/i.test(req.userPrompt ?? '');
-  const isWide = req.details.legStyle === 'wide' || /труб|палаццо|широк|wide[- ]?leg/i.test(req.userPrompt ?? '');
+  const isFlare = req.details.legStyle === 'flare' || /кл[её]ш|flare|bell[- ]?bottom/i.test(promptTxt);
+  const isWide = req.details.legStyle === 'wide' || /труб|палаццо|широк|wide[- ]?leg/i.test(promptTxt);
   const isSkinny = req.details.legStyle === 'skinny';
-  const isLowRise = req.details.waistRise === 'low' || /низк\w*\s+посадк|low[- ]?rise/i.test(req.userPrompt ?? '');
-  const isHighRise = req.details.waistRise === 'high' || /высок\w*\s+посадк|high[- ]?rise/i.test(req.userPrompt ?? '');
+  const isLowRise = req.details.waistRise === 'low' || /низк\w*\s+посадк|low[- ]?rise/i.test(promptTxt);
+  const isHighRise = req.details.waistRise === 'high' || /высок\w*\s+посадк|high[- ]?rise/i.test(promptTxt);
+
+  const fitAdj =
+    req.details.fit === 'oversized'
+      ? 'oversized boxy '
+      : req.details.fit === 'slim'
+        ? 'slim fitted '
+        : req.details.fit === 'relaxed'
+          ? 'relaxed '
+          : '';
+
+  const patternAdj =
+    req.details.pattern === 'plaid'
+      ? 'tartan plaid check '
+      : req.details.pattern === 'floral'
+        ? 'botanical floral-print '
+        : req.details.pattern === 'polka_dot'
+          ? 'polka-dot '
+          : req.details.pattern === 'leopard'
+            ? 'leopard-print '
+            : req.details.pattern === 'minimal_stripe'
+              ? 'pinstripe '
+              : '';
+
+  const sleevePhrase =
+    req.details.sleeves === 'sleeveless'
+      ? ', sleeveless'
+      : req.details.sleeves === 'short'
+        ? ' with short sleeves'
+        : req.details.sleeves === 'long' || req.details.sleeves === 'dropped' || req.details.sleeves === 'raglan'
+          ? ' with long sleeves'
+          : '';
 
   if (req.garmentType === 'jacket') {
+    if (isBlazer) {
+      const blazerMat = materialEn === 'matte technical fabric' ? 'wool suiting' : materialEn;
+      return `${isCropped ? 'cropped waist-length ' : isElongated ? 'longline ' : ''}${fitAdj}tailored structured ${colorEn} ${patternAdj}${blazerMat} blazer suit jacket with crisp notched lapels${sleevePhrase}`;
+    }
+    if (isLeather) {
+      return `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}structured ${colorEn} smooth leather moto biker jacket${sleevePhrase}`;
+    }
     if (isDenim) {
       return isCropped
-        ? `very short waist-length cropped ${colorEn} denim jean trucker jacket ending above the belly button with contrast ochre denim stitching`
-        : `${colorEn} denim jean trucker jacket with contrast ochre denim stitching`;
+        ? `very short waist-length cropped ${colorEn} denim jean trucker jacket ending above the belly button with contrast ochre denim stitching${sleevePhrase}`
+        : `${fitAdj}${colorEn} denim jean trucker jacket with contrast ochre denim stitching${sleevePhrase}`;
     }
     return isCropped
-      ? `very short waist-length cropped ${colorEn} ${materialEn} jacket ending above the belly button`
-      : `${isElongated ? 'longline ' : ''}${colorEn} ${materialEn} casual jacket`;
+      ? `very short waist-length cropped ${colorEn} ${patternAdj}${materialEn} jacket ending above the belly button${sleevePhrase}`
+      : `${isElongated ? 'longline ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} jacket${sleevePhrase}`;
   }
   if (req.garmentType === 'jeans') {
     const rise = isLowRise
@@ -219,33 +265,41 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
         : isSkinny
           ? 'skinny fitted denim jeans'
           : 'straight-leg denim jeans';
-    return `${rise} ${colorEn} ${cut}`;
+    return `${rise} ${colorEn} ${patternAdj}${cut}`;
   }
   if (req.garmentType === 'trousers') {
     const rise = isLowRise ? 'low-rise ' : isHighRise ? 'high-waisted ' : '';
-    const cut = isFlare ? 'flared bell-bottom trousers' : isWide ? 'wide-leg palazzo trousers' : 'tailored trousers';
-    return `${rise}${colorEn} ${materialEn} ${cut}`;
+    const cut = isFlare
+      ? 'flared bell-bottom trousers'
+      : isWide
+        ? 'dramatic wide-leg palazzo trousers flowing to the floor'
+        : isSkinny
+          ? 'slim tapered tailored trousers'
+          : 'tailored straight-leg trousers';
+    return `${rise}${colorEn} ${patternAdj}${materialEn} ${cut}`;
   }
   if (req.garmentType === 'skirt') {
     const rise = isLowRise ? 'low-rise ' : isHighRise ? 'high-waisted ' : '';
     const len = isCropped ? 'short mini' : isMidi ? 'midi' : isMaxi ? 'floor-length maxi' : 'above-knee';
-    return `${rise}${len} ${colorEn} ${materialEn} skirt`;
+    return `${rise}${len} ${colorEn} ${patternAdj}${materialEn} skirt`;
   }
   if (req.garmentType === 'dress') {
     const len = isCropped ? 'short mini' : isMidi ? 'midi' : isMaxi ? 'floor-length maxi' : 'knee-length';
-    return `${len} fitted ${colorEn} ${materialEn} dress`;
+    const neck = req.details.collar === 'v_neck' ? ' with V-neckline' : '';
+    return `${len} ${fitAdj || 'tailored '}${colorEn} ${patternAdj}${materialEn} dress${neck}${sleevePhrase}`;
   }
   if (req.garmentType === 'coat') {
     const len = isCropped ? 'short cropped' : isMaxi ? 'ankle-length maxi' : 'long tailored';
-    return `${len} ${colorEn} ${materialEn} overcoat`;
+    const lapel = req.details.collar === 'lapel' ? ' with wide notched lapels' : '';
+    return `${len} ${fitAdj}${colorEn} ${patternAdj}${materialEn} overcoat${lapel}${sleevePhrase}`;
   }
   if (req.garmentType === 'hoodie') {
-    return `${isCropped ? 'cropped waist-length ' : ''}${colorEn} ${materialEn} pullover hoodie with hood`;
+    return `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} pullover hoodie with hood${sleevePhrase}`;
   }
   if (req.garmentType === 'shirt') {
-    return `${isCropped ? 'cropped waist-length ' : ''}${colorEn} ${materialEn} button-down shirt`;
+    return `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} button-down shirt with classic pointed collar${sleevePhrase}`;
   }
-  return `${isCropped ? 'cropped waist-length ' : ''}${colorEn} ${materialEn} fitted t-shirt`;
+  return `${isCropped ? 'cropped waist-length ' : ''}${fitAdj || 'fitted '}${colorEn} ${patternAdj}${materialEn} t-shirt${sleevePhrase}`;
 }
 
 /**
@@ -261,7 +315,12 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const angle = ANGLE_EN[req.angle];
 
   const isBottom = req.garmentType === 'trousers' || req.garmentType === 'jeans' || req.garmentType === 'skirt';
-  const isFullLengthBottom = req.garmentType === 'jeans' || req.garmentType === 'trousers' || req.details.length === 'maxi' || req.details.length === 'midi';
+  const isFullLengthBottom =
+    req.garmentType === 'jeans' ||
+    req.garmentType === 'trousers' ||
+    req.garmentType === 'coat' ||
+    req.details.length === 'maxi' ||
+    req.details.length === 'midi';
   const frameBounds =
     req.angle === 'back'
       ? isFullLengthBottom
@@ -312,23 +371,34 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
     }
   }
 
-  // Structural details (buttons, lace, patterns, pockets)
-  if (req.details.buttons === 'metal') detailPhrases.push('polished silver metal buttons down the front');
-  else if (req.details.buttons === 'horn') detailPhrases.push('horn buttons down the front');
-  else if (req.details.buttons === 'minimal') detailPhrases.push('minimalist front buttons');
-  if (req.details.zipper === 'front_full' && req.details.buttons === 'none') detailPhrases.push('metallic front zipper');
+  // Structural details (buttons, lace, patterns, pockets) — front-only hardware excluded on back angle!
+  const isBackAngle = req.angle === 'back';
+  const wantsGoldButtons = /золот|gold|латун|brass/i.test(req.userPrompt ?? '');
+  if (!isBackAngle) {
+    if (req.details.buttons === 'metal') {
+      detailPhrases.push(wantsGoldButtons ? 'polished gold metal buttons down the front' : 'polished silver metal buttons down the front');
+    } else if (req.details.buttons === 'horn') {
+      detailPhrases.push('horn buttons down the front');
+    } else if (req.details.buttons === 'minimal') {
+      detailPhrases.push('minimalist front buttons');
+    }
+    if (req.details.zipper === 'front_full' && req.details.buttons === 'none') {
+      detailPhrases.push('metallic front zipper');
+    }
+    if (req.details.pockets === 'kangaroo') {
+      detailPhrases.push('front kangaroo pocket');
+    }
+  }
   if (req.details.pattern === 'rhinestones') detailPhrases.push('sparkling crystal rhinestones scattered over the fabric');
-  else if (req.details.pattern === 'floral') detailPhrases.push('botanical floral flower-print fabric');
-  else if (req.details.pattern === 'plaid') detailPhrases.push('tartan plaid check pattern');
-  else if (req.details.pattern === 'polka_dot') detailPhrases.push('polka-dot pattern');
-  else if (req.details.pattern === 'leopard') detailPhrases.push('leopard print');
   if (req.details.laceZones && req.details.laceZones.length > 0) {
     const lz = req.details.laceZones.map((z) =>
-      z === 'hem' ? 'scalloped lace border at bottom hem' : z === 'sleeves' ? 'lace sleeve cuffs' : 'scalloped lace neckline trim',
+      z === 'hem' ? 'delicate scalloped lace trim along the bottom hem' : z === 'sleeves' ? 'delicate lace trim on the sleeve cuffs' : 'scalloped lace trim at the neckline',
     );
     detailPhrases.push(lz.join(' and '));
   }
-  if (req.details.printText.trim()) detailPhrases.push(`chest text "${req.details.printText.trim()}"`);
+  if (!isBackAngle && req.details.printText.trim()) {
+    detailPhrases.push(`crisp printed chest lettering "${req.details.printText.trim()}"`);
+  }
 
   const detailsSentence = detailPhrases.length > 0 ? ` Featuring ${detailPhrases.slice(0, 5).join(', ')}.` : '';
 
@@ -575,8 +645,64 @@ async function runFluxSpaceRender(prompt: string, seed: number, variant: 'schnel
   }
 }
 
-async function runAiHordeRender(prompt: string, seed: number, isCropped: boolean): Promise<RenderResult> {
-  const negExtra = isCropped ? ', long coat, hip-length blazer, suit jacket, trench coat' : '';
+async function runZImageSpaceRender(prompt: string, seed: number): Promise<RenderResult> {
+  const baseUrl = 'https://tongyi-mai-z-image-turbo.hf.space';
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 14_000);
+  try {
+    const startRes = await fetch(`${baseUrl}/gradio_api/call/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: [prompt, '768x1024 ( 3:4 )', seed, 8, 3, false, []] }),
+      signal: controller.signal,
+    });
+    if (!startRes.ok) {
+      throw new ApiError(502, 'zimage_init_error', `Z-Image HTTP ${startRes.status}`);
+    }
+    const { event_id: eventId } = (await startRes.json()) as { event_id?: string };
+    if (!eventId) throw new ApiError(502, 'zimage_no_event', 'Z-Image не вернул event_id.');
+
+    const sseRes = await fetch(`${baseUrl}/gradio_api/call/generate/${encodeURIComponent(eventId)}`, {
+      signal: controller.signal,
+    });
+    if (!sseRes.ok) throw new ApiError(502, 'zimage_stream_error', `Z-Image stream HTTP ${sseRes.status}`);
+    const sseText = await sseRes.text();
+    if (/event:\s*error/i.test(sseText)) {
+      throw new ApiError(503, 'zimage_quota', 'Z-Image временно занят.');
+    }
+    const dataMatch = /event:\s*complete[\s\S]*?data:\s*(\[[\s\S]*?\])(?:\r?\n|$)/i.exec(sseText);
+    if (!dataMatch?.[1]) throw new ApiError(502, 'zimage_parse_error', 'Z-Image не вернул ссылку.');
+    const parsed = JSON.parse(dataMatch[1]) as unknown[];
+    const first = parsed[0] as Array<{ image?: { url?: string; path?: string }; url?: string }> | { url?: string; path?: string } | undefined;
+    const item = Array.isArray(first) ? first[0] : first;
+    const imgUrl =
+      (item && 'image' in item ? item.image?.url || (item.image?.path ? `${baseUrl}/gradio_api/file=${item.image.path}` : '') : '') ||
+      (item && 'url' in item ? item.url || '' : '');
+    if (!imgUrl) throw new ApiError(502, 'zimage_empty_url', 'Z-Image вернул пустой URL.');
+
+    const imgRes = await fetch(imgUrl, { signal: controller.signal });
+    if (!imgRes.ok) throw new ApiError(502, 'zimage_download_error', `Z-Image download HTTP ${imgRes.status}`);
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    const mime = imgRes.headers.get('content-type') || 'image/webp';
+    return {
+      provider: 'flux_space',
+      model: 'Z-Image-Turbo',
+      imageDataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+      promptUsed: prompt,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function runAiHordeRender(
+  prompt: string,
+  seed: number,
+  opts: { isCropped: boolean; isBlazerOrCoat: boolean; hasPrintText: boolean },
+): Promise<RenderResult> {
+  const negExtra = opts.isCropped && !opts.isBlazerOrCoat ? ', long coat, hip-length blazer, suit jacket, trench coat' : '';
+  const negText = opts.hasPrintText ? '' : ', text';
+  // Flux.1-Schnell fp8 at 576x768, 4 steps, k_euler, cfg 1 costs only 5.0 kudos (avoids HTTP 403 KudosUpfront!)
   const submitRes = await fetch('https://aihorde.net/api/v2/generate/async', {
     method: 'POST',
     headers: {
@@ -585,14 +711,14 @@ async function runAiHordeRender(prompt: string, seed: number, isCropped: boolean
       'Client-Agent': 'SAMMI-FashionTech:1.0:studio',
     },
     body: JSON.stringify({
-      prompt: `${prompt} ### head, face, eyes, lips, hair, portrait, full head, skull, chin${negExtra}, blurry, deformed, cartoon, watermark, text, low quality, nsfw`,
+      prompt: `${prompt} ### head, face, eyes, lips, hair, portrait, full head, skull, chin${negExtra}, blurry, deformed, cartoon, watermark${negText}, low quality, nsfw`,
       params: {
-        sampler_name: 'k_euler_a',
-        cfg_scale: 6.5,
+        sampler_name: 'k_euler',
+        cfg_scale: 1,
         seed: String(seed),
         width: 576,
         height: 768,
-        steps: 20,
+        steps: 4,
         n: 1,
       },
       nsfw: false,
@@ -600,7 +726,7 @@ async function runAiHordeRender(prompt: string, seed: number, isCropped: boolean
       trusted_workers: false,
       slow_workers: true,
       r2: true,
-      models: ['Flux.1-Schnell fp8 (Compact)', 'AlbedoBase XL 3.1', 'AlbedoBase XL (SDXL)', 'Juggernaut XL'],
+      models: ['Flux.1-Schnell fp8 (Compact)'],
     }),
   });
   if (!submitRes.ok) {
@@ -609,14 +735,18 @@ async function runAiHordeRender(prompt: string, seed: number, isCropped: boolean
   const { id } = (await submitRes.json()) as { id?: string };
   if (!id) throw new ApiError(502, 'aihorde_no_id', 'Резервный рендер не вернул ID задачи.');
 
-  for (let attempt = 0; attempt < 15; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     await new Promise((r) => setTimeout(r, 2000));
     const checkRes = await fetch(`https://aihorde.net/api/v2/generate/check/${encodeURIComponent(id)}`, {
       headers: { 'Client-Agent': 'SAMMI-FashionTech:1.0:studio' },
     });
     if (!checkRes.ok) continue;
-    const chk = (await checkRes.json()) as { done?: boolean; faulted?: boolean };
+    const chk = (await checkRes.json()) as { done?: boolean; faulted?: boolean; wait_time?: number };
     if (chk.faulted) throw new ApiError(502, 'aihorde_faulted', 'Резервный рендер прерван.');
+    // Abort early if anonymous queue exceeds 120s so client can immediately fall back to user's own IP!
+    if (attempt >= 1 && typeof chk.wait_time === 'number' && chk.wait_time > 120) {
+      throw new ApiError(503, 'aihorde_queue_long', 'Очередь резервного рендера переполнена.');
+    }
     if (chk.done) {
       const statusRes = await fetch(`https://aihorde.net/api/v2/generate/status/${encodeURIComponent(id)}`, {
         headers: { 'Client-Agent': 'SAMMI-FashionTech:1.0:studio' },
@@ -658,15 +788,28 @@ export async function runPhotorealisticRender(
   if (auth.provider === 'huggingface') return runHuggingFaceRender(prompt, auth.key, seed);
   if (auth.provider === 'gemini') return runGeminiImageRender(req, prompt, auth.key);
 
-  // Consistent FLUX-family chain with deterministic seed (vercel.json configures maxDuration: 60s for api/ai/*.ts):
-  // FLUX.1-schnell Space -> FLUX.1-dev Space -> Server-side AI Horde (Flux.1-Schnell fp8 / AlbedoBase XL 3.1 with strict headless negative prompt)
+  const isBlazerOrCoat =
+    req.garmentType === 'coat' ||
+    (req.garmentType === 'jacket' &&
+      (req.details.collar === 'lapel' || /пиджак|блейзер|жакет|blazer/i.test(req.userPrompt ?? '')));
+
+  // Consistent FLUX/Z-Image chain with deterministic seed:
+  // FLUX.1-schnell Space -> FLUX.1-dev Space -> Z-Image-Turbo Space -> 5-kudos AI Horde Flux.1-Schnell fp8
   try {
     return await runFluxSpaceRender(prompt, seed, 'schnell');
   } catch {
     try {
       return await runFluxSpaceRender(prompt, seed, 'dev');
     } catch {
-      return await runAiHordeRender(prompt, seed, req.details.length === 'cropped');
+      try {
+        return await runZImageSpaceRender(prompt, seed);
+      } catch {
+        return await runAiHordeRender(prompt, seed, {
+          isCropped: req.details.length === 'cropped',
+          isBlazerOrCoat,
+          hasPrintText: req.details.printText.trim().length > 0,
+        });
+      }
     }
   }
 }

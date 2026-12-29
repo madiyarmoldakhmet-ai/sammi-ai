@@ -92,5 +92,28 @@ describe('interpretDesignPrompt', () => {
     expect(croppedDenimWrap.materialType).toBe('Деним');
     expect(croppedDenimWrap.colorFamily).toBe('blue');
     expect(croppedDenimWrap.detailsPatch.length).toBe('cropped');
+
+    // Black fitted blazer with gold buttons must stay BLACK (never hijacked to yellow by "золотыми пуговицами"!)
+    const blackBlazer = interpretDesignPrompt('черный приталенный пиджак с золотыми пуговицами', 'tshirt');
+    expect(blackBlazer.garmentType).toBe('jacket');
+    expect(blackBlazer.colorFamily).toBe('black');
+    expect(blackBlazer.materialType).toBe('Шерсть');
+    expect(blackBlazer.detailsPatch.collar).toBe('lapel');
+    expect(blackBlazer.detailsPatch.buttons).toBe('metal');
+    expect(blackBlazer.detailsPatch.fit).toBe('slim');
+
+    // Beige palazzo wide trousers (must resolve to beige, never red from "палаццо"!)
+    const palazzo = interpretDesignPrompt('бежевые широкие брюки палаццо с высокой посадкой', 'tshirt');
+    expect(palazzo.garmentType).toBe('trousers');
+    expect(palazzo.colorFamily).toBe('beige');
+    expect(palazzo.detailsPatch.legStyle).toBe('wide');
+    expect(palazzo.detailsPatch.waistRise).toBe('high');
+
+    // Unquoted print text on oversized hoodie
+    const hoodieSammi = interpretDesignPrompt('объемное белое худи оверсайз с капюшоном и надписью SAMMI', 'tshirt');
+    expect(hoodieSammi.garmentType).toBe('hoodie');
+    expect(hoodieSammi.colorFamily).toBe('milk');
+    expect(hoodieSammi.detailsPatch.fit).toBe('oversized');
+    expect(hoodieSammi.detailsPatch.printText).toBe('SAMMI');
   });
 });

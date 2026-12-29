@@ -852,6 +852,33 @@ export function CreateWizardPage() {
             patchWithLength.pattern = 'leopard';
           }
         }
+        // Ensure requested waistRise / legStyle / blazer lapel / printText ALWAYS apply even if Gemini omitted them
+        if (!patchWithLength.waistRise) {
+          if (/(низк[а-яё]*[\s-]*посад|занижен|на[\s-]*б[её]др|low[\s-]*rise)/i.test(text)) {
+            patchWithLength.waistRise = 'low';
+          } else if (/(высок[а-яё]*[\s-]*посад|завышен|high[\s-]*rise)/i.test(text)) {
+            patchWithLength.waistRise = 'high';
+          }
+        }
+        if (!patchWithLength.legStyle) {
+          if (/(кл[её]ш|раскл[её]ш|flare|bootcut|bell[\s-]*bottom)/i.test(text)) {
+            patchWithLength.legStyle = 'flare';
+          } else if (/(труб|палаццо|багги|baggy|wide[\s-]*leg|широк[а-яё]*[\s-]*(джинс|брюк|штан))/i.test(text)) {
+            patchWithLength.legStyle = 'wide';
+          } else if (/(скинни|skinny|в[\s-]*обтяжк)/i.test(text)) {
+            patchWithLength.legStyle = 'skinny';
+          }
+        }
+        if (nextGarment === 'jacket' && /(пиджак|блейзер|жакет|blazer)/i.test(text)) {
+          patchWithLength.collar = 'lapel';
+          patchWithLength.zipper = 'none';
+        }
+        if (!patchWithLength.printText) {
+          const qp = /["«]([^"»]{2,24})["»]/.exec(text);
+          const up = /(?:с\s+надписью|надпись(?:ю)?)\s+([A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9\s_-]{1,20})/i.exec(text);
+          if (qp?.[1]) patchWithLength.printText = qp[1].trim();
+          else if (up?.[1]) patchWithLength.printText = up[1].trim().split(/[,.!?;]/)[0]!.trim().slice(0, 24);
+        }
         // Ensure requested lace zones (кружева внизу / на рукавах / около ключиц) ALWAYS apply
         if (!patchWithLength.laceZones && /(кружев|кружив|ажур|гипюр|lace)/i.test(text)) {
           const lz: Array<'hem' | 'sleeves' | 'neckline'> = [];
@@ -894,13 +921,20 @@ export function CreateWizardPage() {
         // Honest fallback if Gemini upstream has a temporary 503/429 spike: still apply local keyword updates cleanly!
         const parsed = text ? interpretDesignPrompt(text, garmentType, details) : null;
         if (parsed) {
+          const nextGarmentFallback = parsed.garmentType ?? garmentType;
+          const nextDetailsFallback =
+            parsed.garmentType && parsed.garmentType !== garmentType
+              ? { ...DEFAULT_GARMENT_DETAILS[parsed.garmentType], ...parsed.detailsPatch }
+              : { ...details, ...parsed.detailsPatch };
           if (parsed.garmentType && parsed.garmentType !== garmentType) {
             setGarmentType(parsed.garmentType);
-            setDetails({ ...DEFAULT_GARMENT_DETAILS[parsed.garmentType], ...parsed.detailsPatch });
-          } else {
-            setDetails((prev) => ({ ...prev, ...parsed.detailsPatch }));
+            setActiveDesignPrompt(text);
+          } else if (text) {
+            setActiveDesignPrompt((prev) => (prev ? `${prev}. ${text}` : text));
           }
+          setDetails(nextDetailsFallback);
           setHasCreatedGarment(true);
+          pushHistory(nextGarmentFallback, nextDetailsFallback, placedDetails);
           if (parsed.colorFamily) setSelectedColorFamily(parsed.colorFamily);
           const matchedFabric = pickMatchingFabric(fabrics, parsed.colorFamily, parsed.materialType);
           if (matchedFabric) setFabricId(matchedFabric.id);

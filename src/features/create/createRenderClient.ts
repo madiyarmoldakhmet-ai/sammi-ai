@@ -31,6 +31,7 @@ export interface RenderPlacedDetailPayload {
 const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api').replace(/\/+$/, '');
 const FLUX_SCHNELL_URL = 'https://black-forest-labs-flux-1-schnell.hf.space';
 const FLUX_DEV_URL = 'https://black-forest-labs-flux-1-dev.hf.space';
+const ZIMAGE_URL = 'https://tongyi-mai-z-image-turbo.hf.space';
 
 const MATERIAL_EN: Record<string, string> = {
   Хлопок: 'cotton',
@@ -174,7 +175,7 @@ function directionToAngle(dir: ViewDirectionIndex): 'front' | 'right' | 'back' |
   return 'front';
 }
 
-function buildClientPrompt(input: {
+export function buildClientPrompt(input: {
   garmentType: CreateGarmentType;
   fabric: FabricItem;
   details: CreateGarmentDetails;
@@ -183,53 +184,206 @@ function buildClientPrompt(input: {
   weightKg: number;
   placedDetails?: PlacedGarmentDetail[];
   directionIndex: ViewDirectionIndex;
+  userPrompt?: string;
 }): string {
+  const promptTxt = input.userPrompt ?? '';
   const colorEn = describeHexEn(input.fabric.hex);
   const materialEn = MATERIAL_EN[input.fabric.materialType] ?? 'woven fabric';
-  const isDenim = input.fabric.materialType === 'Деним';
+  const isDenim = input.fabric.materialType === 'Деним' || /деним|джинс|denim/i.test(input.fabric.name);
+  const isLeather = input.fabric.materialType === 'Эко-кожа' || /косух|кожан|leather|biker|moto/i.test(promptTxt);
+  const isBlazer =
+    input.garmentType === 'jacket' &&
+    !isDenim &&
+    !isLeather &&
+    (input.details.collar === 'lapel' || /пиджак|блейзер|жакет|blazer|suit/i.test(promptTxt));
+
   const isCropped = input.details.length === 'cropped';
-  const isLowRise = input.details.waistRise === 'low';
-  const isFlare = input.details.legStyle === 'flare';
+  const isMaxi = input.details.length === 'maxi';
+  const isMidi = input.details.length === 'midi';
+  const isElongated = input.details.length === 'elongated';
+  const isLowRise = input.details.waistRise === 'low' || /низк\w*\s+посадк|low[- ]?rise/i.test(promptTxt);
+  const isHighRise = input.details.waistRise === 'high' || /высок\w*\s+посадк|high[- ]?rise/i.test(promptTxt);
+  const isFlare = input.details.legStyle === 'flare' || /кл[её]ш|flare|bell[- ]?bottom/i.test(promptTxt);
+  const isWide = input.details.legStyle === 'wide' || /труб|палаццо|широк|wide[- ]?leg/i.test(promptTxt);
+  const isSkinny = input.details.legStyle === 'skinny';
+
+  const fitAdj =
+    input.details.fit === 'oversized'
+      ? 'oversized boxy '
+      : input.details.fit === 'slim'
+        ? 'slim fitted '
+        : input.details.fit === 'relaxed'
+          ? 'relaxed '
+          : '';
+  const patternAdj =
+    input.details.pattern === 'plaid'
+      ? 'tartan plaid check '
+      : input.details.pattern === 'floral'
+        ? 'botanical floral-print '
+        : input.details.pattern === 'polka_dot'
+          ? 'polka-dot '
+          : input.details.pattern === 'leopard'
+            ? 'leopard-print '
+            : input.details.pattern === 'minimal_stripe'
+              ? 'pinstripe '
+              : '';
+  const sleevePhrase =
+    input.details.sleeves === 'sleeveless'
+      ? ', sleeveless'
+      : input.details.sleeves === 'short'
+        ? ' with short sleeves'
+        : input.details.sleeves === 'long' || input.details.sleeves === 'dropped' || input.details.sleeves === 'raglan'
+          ? ' with long sleeves'
+          : '';
+
   const angleMap: Record<ViewDirectionIndex, string> = {
     0: 'straight-on front view facing the camera',
     1: 'right-side profile view (body turned 90 degrees facing right)',
-    2: 'straight-on back view from behind',
+    2: 'straight-on back view from behind (showing rear back and shoulders)',
     3: 'left-side profile view (body turned 90 degrees facing left)',
   };
 
-  let garmentHero = `${colorEn} ${materialEn} ${input.garmentType}`;
-  if (input.garmentType === 'jacket' && isDenim) {
-    garmentHero = isCropped
-      ? `very short waist-length cropped ${colorEn} denim jean trucker jacket ending above the belly button with ochre denim stitching`
-      : `${colorEn} denim jean trucker jacket with ochre denim stitching`;
+  let garmentHero = `${isCropped ? 'cropped waist-length ' : ''}${fitAdj || 'fitted '}${colorEn} ${patternAdj}${materialEn} t-shirt${sleevePhrase}`;
+  if (input.garmentType === 'jacket') {
+    if (isBlazer) {
+      const blazerMat = materialEn === 'matte technical fabric' ? 'wool suiting' : materialEn;
+      garmentHero = `${isCropped ? 'cropped waist-length ' : isElongated ? 'longline ' : ''}${fitAdj}tailored structured ${colorEn} ${patternAdj}${blazerMat} blazer suit jacket with crisp notched lapels${sleevePhrase}`;
+    } else if (isLeather) {
+      garmentHero = `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}structured ${colorEn} smooth leather moto biker jacket${sleevePhrase}`;
+    } else if (isDenim) {
+      garmentHero = isCropped
+        ? `very short waist-length cropped ${colorEn} denim jean trucker jacket ending above the belly button with contrast ochre denim stitching${sleevePhrase}`
+        : `${fitAdj}${colorEn} denim jean trucker jacket with contrast ochre denim stitching${sleevePhrase}`;
+    } else {
+      garmentHero = isCropped
+        ? `very short waist-length cropped ${colorEn} ${patternAdj}${materialEn} jacket ending above the belly button${sleevePhrase}`
+        : `${isElongated ? 'longline ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} jacket${sleevePhrase}`;
+    }
   } else if (input.garmentType === 'jeans') {
-    garmentHero = `${isLowRise ? 'ultra low-rise ' : ''}${colorEn} ${isFlare ? 'dramatic bell-bottom flare jeans fitted to the knee and wide flared to the floor' : 'denim jeans'}`;
-  } else if (isCropped) {
-    garmentHero = `short cropped ${colorEn} ${materialEn} ${input.garmentType}`;
+    const rise = isLowRise
+      ? 'ultra low-rise (waistband sitting low on the hip bones exposing bare midriff/navel)'
+      : isHighRise
+        ? 'high-waisted'
+        : 'mid-rise';
+    const cut = isFlare
+      ? 'dramatic wide bell-bottom flare jeans fitted to the knee and flaring wide to the floor'
+      : isWide
+        ? 'wide-leg palazzo denim jeans'
+        : isSkinny
+          ? 'skinny fitted denim jeans'
+          : 'straight-leg denim jeans';
+    garmentHero = `${rise} ${colorEn} ${patternAdj}${cut}`;
+  } else if (input.garmentType === 'trousers') {
+    const rise = isLowRise ? 'low-rise ' : isHighRise ? 'high-waisted ' : '';
+    const cut = isFlare
+      ? 'flared bell-bottom trousers'
+      : isWide
+        ? 'dramatic wide-leg palazzo trousers flowing to the floor'
+        : isSkinny
+          ? 'slim tapered tailored trousers'
+          : 'tailored straight-leg trousers';
+    garmentHero = `${rise}${colorEn} ${patternAdj}${materialEn} ${cut}`;
+  } else if (input.garmentType === 'skirt') {
+    const rise = isLowRise ? 'low-rise ' : isHighRise ? 'high-waisted ' : '';
+    const len = isCropped ? 'short mini' : isMidi ? 'midi' : isMaxi ? 'floor-length maxi' : 'above-knee';
+    garmentHero = `${rise}${len} ${colorEn} ${patternAdj}${materialEn} skirt`;
+  } else if (input.garmentType === 'dress') {
+    const len = isCropped ? 'short mini' : isMidi ? 'midi' : isMaxi ? 'floor-length maxi' : 'knee-length';
+    const neck = input.details.collar === 'v_neck' ? ' with V-neckline' : '';
+    garmentHero = `${len} ${fitAdj || 'tailored '}${colorEn} ${patternAdj}${materialEn} dress${neck}${sleevePhrase}`;
+  } else if (input.garmentType === 'coat') {
+    const len = isCropped ? 'short cropped' : isMaxi ? 'ankle-length maxi' : 'long tailored';
+    const lapel = input.details.collar === 'lapel' ? ' with wide notched lapels' : '';
+    garmentHero = `${len} ${fitAdj}${colorEn} ${patternAdj}${materialEn} overcoat${lapel}${sleevePhrase}`;
+  } else if (input.garmentType === 'hoodie') {
+    garmentHero = `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} pullover hoodie with hood${sleevePhrase}`;
+  } else if (input.garmentType === 'shirt') {
+    garmentHero = `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} button-down shirt with classic pointed collar${sleevePhrase}`;
   }
 
-  const placedSummary = summarizePlacedDetailsForRender(input.placedDetails, input.garmentType);
-  const detailBits: string[] = placedSummary.slice(0, 4).map((p) => {
-    const en = PLACED_DETAIL_EN[p.kind] ?? 'decorative detail';
-    const col = p.colorHex && p.colorHex !== 'fabric' ? `${describeHexEn(p.colorHex)} ` : '';
-    return `a clearly visible ${col}${en} on the ${p.zone}`;
+  // Filter placed details strictly to the currently visible side (front vs back)!
+  const angleName = directionToAngle(input.directionIndex);
+  const placedSummary = summarizePlacedDetailsForRender(input.placedDetails, input.garmentType).filter((p) => {
+    const z = p.zone.toLowerCase();
+    if (angleName === 'front') return !z.startsWith('back');
+    if (angleName === 'back') return !z.startsWith('front');
+    return true;
   });
-  if (input.details.buttons === 'metal') detailBits.push('silver metal buttons down the front');
-  if (input.details.pattern === 'rhinestones') detailBits.push('sparkling crystal rhinestones');
-  else if (input.details.pattern === 'floral') detailBits.push('botanical floral print');
+
+  const detailBits: string[] = [];
+  const grouped = new Map<string, { count: number; desc: string; zone: string; col: string }>();
+  for (const p of placedSummary) {
+    const desc = PLACED_DETAIL_EN[p.kind] ?? 'decorative couture detail';
+    const col = p.colorHex && p.colorHex !== 'fabric' ? describeHexEn(p.colorHex) : '';
+    const key = `${desc}|${p.zone}|${col}`;
+    const ex = grouped.get(key);
+    if (ex) ex.count += 1;
+    else grouped.set(key, { count: 1, desc, zone: p.zone, col });
+  }
+  for (const g of grouped.values()) {
+    const colPrefix = g.col ? `${g.col} ` : '';
+    const qty = g.count > 1 ? `${g.count} ` : 'a clearly visible ';
+    detailBits.push(`${qty}${colPrefix}${g.desc} on the ${g.zone}`);
+  }
+
+  const isBackAngle = angleName === 'back';
+  const wantsGoldButtons = /золот|gold|латун|brass/i.test(promptTxt);
+  if (!isBackAngle) {
+    if (input.details.buttons === 'metal') {
+      detailBits.push(wantsGoldButtons ? 'polished gold metal buttons down the front' : 'polished silver metal buttons down the front');
+    } else if (input.details.buttons === 'horn') {
+      detailBits.push('horn buttons down the front');
+    } else if (input.details.buttons === 'minimal') {
+      detailBits.push('minimalist front buttons');
+    }
+    if (input.details.zipper === 'front_full' && input.details.buttons === 'none') {
+      detailBits.push('metallic front zipper');
+    }
+    if (input.details.pockets === 'kangaroo') {
+      detailBits.push('front kangaroo pocket');
+    }
+  }
+  if (input.details.pattern === 'rhinestones') detailBits.push('sparkling crystal rhinestones scattered over the fabric');
+  if (input.details.laceZones && input.details.laceZones.length > 0) {
+    const lz = input.details.laceZones.map((z) =>
+      z === 'hem' ? 'delicate scalloped lace trim along the bottom hem' : z === 'sleeves' ? 'delicate lace trim on the sleeve cuffs' : 'scalloped lace trim at the neckline',
+    );
+    detailBits.push(lz.join(' and '));
+  }
+  if (!isBackAngle && input.details.printText.trim()) {
+    detailBits.push(`crisp printed chest lettering "${input.details.printText.trim()}"`);
+  }
 
   const isBottom = input.garmentType === 'jeans' || input.garmentType === 'trousers' || input.garmentType === 'skirt';
-  const companion = isBottom ? 'paired with a fitted black tank top and minimalist black shoes' : 'paired with short fitted black athletic shorts';
+  const isFullLength =
+    input.garmentType === 'jeans' ||
+    input.garmentType === 'trousers' ||
+    input.garmentType === 'coat' ||
+    isMaxi ||
+    isMidi;
+  const companion = isBottom
+    ? input.bodyType === 'male'
+      ? 'bare torso and minimalist black shoes'
+      : isLowRise
+        ? 'paired with a fitted black cropped ribbed tank top showing bare waist above the low waistband and minimalist black shoes'
+        : 'paired with a fitted black tank top and minimalist black shoes'
+    : input.garmentType === 'dress'
+      ? 'paired with minimalist black shoes'
+      : 'paired with short fitted black athletic shorts';
   const frameBounds =
     input.directionIndex === 2
-      ? 'cropped tightly from the nape of the neck to knees (upper frame edge cuts below the occiput)'
-      : 'cropped tightly from the collarbone to knees (upper frame edge cuts right below the chin)';
+      ? isFullLength
+        ? 'cropped tightly from the nape of the neck to shoes (upper frame edge cuts below the chin/occiput)'
+        : 'cropped tightly from the nape of the neck to mid-thigh (upper frame edge cuts below the occiput)'
+      : isFullLength
+        ? 'cropped tightly from the collarbone to shoes (upper frame edge cuts right below the chin)'
+        : 'cropped tightly from the collarbone to knees (upper frame edge cuts right below the chin)';
 
   return [
     `E-commerce fashion lookbook studio photograph, ${angleMap[input.directionIndex]}, ${frameBounds}.`,
     `A ${input.bodyType === 'male' ? 'athletic male' : 'slim female'} body (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing a ${garmentHero}.`,
-    detailBits.length > 0 ? `Featuring ${detailBits.join(', ')}.` : '',
-    `${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, soft diffused lighting.`,
+    detailBits.length > 0 ? `Featuring ${detailBits.slice(0, 5).join(', ')}.` : '',
+    `${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, realistic tailored seams, soft diffused studio lighting.`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -281,16 +435,57 @@ async function runBrowserFluxSpaceVariant(
   };
 }
 
-async function runBrowserFluxSpaceFallback(prompt: string, seed: number): Promise<PhotorealisticRenderResponse> {
-  // Try FLUX.1-schnell -> wait 2.5s retry -> FLUX.1-dev -> browser AI Horde (Flux.1-Schnell fp8 / SDXL)
-  try {
-    return await runBrowserFluxSpaceVariant(prompt, seed, 'schnell');
-  } catch {
-    await new Promise((r) => setTimeout(r, 2200));
+async function runBrowserZImageVariant(prompt: string, seed: number): Promise<PhotorealisticRenderResponse> {
+  const startRes = await fetch(`${ZIMAGE_URL}/gradio_api/call/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: [prompt, '768x1024 ( 3:4 )', seed, 8, 3, false, []] }),
+  });
+  if (!startRes.ok) throw new Error(`HTTP ${startRes.status}`);
+  const { event_id: eventId } = (await startRes.json()) as { event_id?: string };
+  if (!eventId) throw new Error('no_event_id');
+  const sseRes = await fetch(`${ZIMAGE_URL}/gradio_api/call/generate/${encodeURIComponent(eventId)}`);
+  if (!sseRes.ok) throw new Error(`stream HTTP ${sseRes.status}`);
+  const sseText = await sseRes.text();
+  if (/event:\s*error/i.test(sseText)) throw new Error('quota_busy');
+  const dataMatch = /event:\s*complete[\s\S]*?data:\s*(\[[\s\S]*?\])(?:\r?\n|$)/i.exec(sseText);
+  if (!dataMatch?.[1]) throw new Error('no_complete_data');
+  const parsed = JSON.parse(dataMatch[1]) as unknown[];
+  const first = parsed[0] as Array<{ image?: { url?: string; path?: string }; url?: string }> | { url?: string; path?: string } | undefined;
+  const item = Array.isArray(first) ? first[0] : first;
+  const imgUrl =
+    (item && 'image' in item ? item.image?.url || (item.image?.path ? `${ZIMAGE_URL}/gradio_api/file=${item.image.path}` : '') : '') ||
+    (item && 'url' in item ? item.url || '' : '');
+  if (!imgUrl) throw new Error('empty_url');
+  return {
+    provider: 'flux_space',
+    model: 'Z-Image-Turbo',
+    imageDataUrl: imgUrl,
+    promptUsed: prompt,
+  };
+}
+
+async function runBrowserFluxSpaceFallback(
+  prompt: string,
+  seed: number,
+  opts: { isCropped: boolean; isBlazerOrCoat: boolean; hasPrintText: boolean; skipSchnell?: boolean },
+): Promise<PhotorealisticRenderResponse> {
+  if (!opts.skipSchnell) {
     try {
-      return await runBrowserFluxSpaceVariant(prompt, seed, 'dev');
+      return await runBrowserFluxSpaceVariant(prompt, seed, 'schnell');
     } catch {
-      // Browser-direct AI Horde fallback with strict headless negative prompt & same seed
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+  }
+  try {
+    return await runBrowserFluxSpaceVariant(prompt, seed, 'dev');
+  } catch {
+    try {
+      return await runBrowserZImageVariant(prompt, seed);
+    } catch {
+      // Browser-direct 5-kudos AI Horde Flux.1-Schnell fp8 fallback (zero KudosUpfront 403!)
+      const negExtra = opts.isCropped && !opts.isBlazerOrCoat ? ', long coat, hip-length blazer, suit jacket' : '';
+      const negText = opts.hasPrintText ? '' : ', text';
       const submitRes = await fetch('https://aihorde.net/api/v2/generate/async', {
         method: 'POST',
         headers: {
@@ -299,14 +494,14 @@ async function runBrowserFluxSpaceFallback(prompt: string, seed: number): Promis
           'Client-Agent': 'SAMMI-FashionTech:1.0:browser',
         },
         body: JSON.stringify({
-          prompt: `${prompt} ### head, face, eyes, lips, hair, portrait, full head, skull, blazer, long coat, blurry, deformed, watermark`,
+          prompt: `${prompt} ### head, face, eyes, lips, hair, portrait, full head, skull${negExtra}, blurry, deformed, watermark${negText}`,
           params: {
-            sampler_name: 'k_euler_a',
-            cfg_scale: 6.5,
+            sampler_name: 'k_euler',
+            cfg_scale: 1,
             seed: String(seed),
             width: 576,
             height: 768,
-            steps: 20,
+            steps: 4,
             n: 1,
           },
           nsfw: false,
@@ -314,7 +509,7 @@ async function runBrowserFluxSpaceFallback(prompt: string, seed: number): Promis
           trusted_workers: false,
           slow_workers: true,
           r2: true,
-          models: ['Flux.1-Schnell fp8 (Compact)', 'AlbedoBase XL 3.1', 'AlbedoBase XL (SDXL)', 'Juggernaut XL'],
+          models: ['Flux.1-Schnell fp8 (Compact)'],
         }),
       });
       if (!submitRes.ok) {
@@ -322,13 +517,14 @@ async function runBrowserFluxSpaceFallback(prompt: string, seed: number): Promis
       }
       const { id } = (await submitRes.json()) as { id?: string };
       if (!id) throw new Error('AI-студия сейчас перегружена. Повторите попытку через 5–10 секунд.');
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 16; i++) {
         await new Promise((r) => setTimeout(r, 2000));
         const chk = (await (await fetch(`https://aihorde.net/api/v2/generate/check/${encodeURIComponent(id)}`)).json()) as {
           done?: boolean;
           faulted?: boolean;
+          wait_time?: number;
         };
-        if (chk.faulted) break;
+        if (chk.faulted || (i >= 1 && typeof chk.wait_time === 'number' && chk.wait_time > 180)) break;
         if (chk.done) {
           const st = (await (await fetch(`https://aihorde.net/api/v2/generate/status/${encodeURIComponent(id)}`)).json()) as {
             generations?: Array<{ img?: string; model?: string }>;
@@ -350,17 +546,20 @@ async function runBrowserFluxSpaceFallback(prompt: string, seed: number): Promis
   }
 }
 
+let cachedServerProvider: RenderProviderId | null | undefined;
+
 export async function fetchRenderStatus(): Promise<RenderStatus> {
   try {
     const res = await fetch(`${API_BASE}/ai/render`, { method: 'GET' });
     if (res.ok) {
       const data = (await res.json()) as { configured?: boolean; provider?: RenderProviderId | null };
+      cachedServerProvider = data.provider ?? 'flux_space';
       if (data.configured && data.provider) {
         return { configured: true, provider: data.provider, mode: 'server' };
       }
     }
   } catch {
-    // Built-in FLUX Studio fallback still works directly from browser
+    cachedServerProvider = 'flux_space';
   }
   return { configured: true, provider: 'flux_space', mode: 'server' };
 }
@@ -383,6 +582,33 @@ export async function generatePhotorealisticLookbook(input: {
 }): Promise<PhotorealisticRenderResponse> {
   const placedSummary = summarizePlacedDetailsForRender(input.placedDetails, input.garmentType);
   const designSeed = input.seed ?? computeClientDesignSeed(input);
+  const prompt = buildClientPrompt(input);
+  const isBlazerOrCoat =
+    input.garmentType === 'coat' ||
+    (input.garmentType === 'jacket' &&
+      (input.details.collar === 'lapel' || /пиджак|блейзер|жакет|blazer/i.test(input.userPrompt ?? '')));
+  const renderOpts = {
+    isCropped: input.details.length === 'cropped',
+    isBlazerOrCoat,
+    hasPrintText: input.details.printText.trim().length > 0,
+  };
+
+  if (cachedServerProvider === undefined) {
+    await fetchRenderStatus();
+  }
+
+  // When server has no paid dedicated key (free flux_space mode), call user's browser FLUX.1-schnell FIRST:
+  // ~3s latency with user's own fresh ZeroGPU IP quota instead of waiting on Vercel's shared IP!
+  let triedBrowserSchnell = false;
+  if (cachedServerProvider === 'flux_space') {
+    triedBrowserSchnell = true;
+    try {
+      return await runBrowserFluxSpaceVariant(prompt, designSeed, 'schnell');
+    } catch {
+      // Fall through to Vercel server IP (different ZeroGPU IP quota + server cascade)
+    }
+  }
+
   try {
     const res = await fetch(`${API_BASE}/ai/render`, {
       method: 'POST',
@@ -412,9 +638,11 @@ export async function generatePhotorealisticLookbook(input: {
       return (await res.json()) as PhotorealisticRenderResponse;
     }
   } catch {
-    // Fall through to direct browser FLUX Studio call (uses user's own IP quota)
+    // Fall through to remaining browser fallback providers
   }
 
-  const prompt = buildClientPrompt(input);
-  return runBrowserFluxSpaceFallback(prompt, designSeed);
+  return runBrowserFluxSpaceFallback(prompt, designSeed, {
+    ...renderOpts,
+    skipSchnell: triedBrowserSchnell,
+  });
 }

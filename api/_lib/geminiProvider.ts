@@ -139,9 +139,12 @@ export interface GeminiConfig {
 export function readGeminiConfig(env: NodeJS.ProcessEnv = process.env): GeminiConfig | null {
   const apiKey = env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
+  const rawModel = env.GEMINI_MODEL?.trim();
+  // Normalize deprecated/non-existent 3.5 alias cleanly to live gemini-2.5-flash-lite
+  const model = !rawModel || rawModel === 'gemini-3.5-flash-lite' ? 'gemini-2.5-flash-lite' : rawModel;
   return {
     apiKey,
-    model: env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash-lite',
+    model,
   };
 }
 
@@ -168,7 +171,10 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
 Твоя задача: проанализировать текстовое описание пользователя и/или прикреплённое фото (фото одежды, референс из Pinterest или рисунок от руки), понять конструкцию изделия и вернуть СТРОГО валидный JSON без лишнего текста.
 
 Допустимые значения полей:
-- garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat" (ВАЖНО: «джинсовая накидка / джинсовая куртка / джинсовка / короткая куртка» -> garmentType: "jacket", materialType: "Деним", colorFamily: "blue" если не указан другой цвет, collar: "classic", buttons: "metal", zipper: "none", length: "cropped" если указано «укороченная / короткая»!)
+- garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat"
+  - ВАЖНО: «джинсовая накидка / джинсовая куртка / джинсовка / короткая куртка» -> garmentType: "jacket", materialType: "Деним", colorFamily: "blue" если не указан другой цвет, collar: "classic", buttons: "metal", zipper: "none", length: "cropped" если указано «укороченная / короткая»!
+  - ВАЖНО: «пиджак / блейзер / жакет / blazer» -> garmentType: "jacket", collar: "lapel", materialType: "Шерсть" (если не указан другой материал), zipper: "none", pockets: "welt", buttons: "metal" если указаны золотые/металлические пуговицы (НЕ меняй colorFamily изделия на yellow из-за золотых пуговиц!).
+  - ВАЖНО: «косуха / кожаная куртка» -> garmentType: "jacket", materialType: "Эко-кожа", zipper: "front_full", collar: "lapel".
 - colorFamily: "purple" | "pink" | "red" | "burgundy" | "terracotta" | "yellow" | "beige" | "brown" | "milk" | "gray" | "black" | "emerald" | "mint" | "sky" | "blue" | "navy"
 - materialType: "Хлопок" | "Шерсть" | "Деним" | "Шёлк" | "Лён" | "Полиэстер" | "Кашемир" | "Вельвет" | "Эко-кожа" | "Твид"
 - detailsPatch (только изменяемые поля):
@@ -205,7 +211,7 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
 export async function runGeminiCreateChat(
   input: CreateChatRequest,
   cfg: GeminiConfig,
-): Promise<GeminiDesignResponse> {
+): Promise<GeminiDesignResponse & { usedModel?: string }> {
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
 
   if (input.imageDataUrl) {
@@ -236,16 +242,17 @@ export async function runGeminiCreateChat(
   parts.push({ text: promptText });
 
   const fallbackModels = Array.from(
-    new Set([cfg.model, 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash']),
+    new Set([cfg.model, 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-2.0-flash']),
   );
 
   let lastError: Error | null = null;
   let text = '';
+  let usedModel = cfg.model;
 
   for (const modelName of fallbackModels) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 11_000);
+    const timer = setTimeout(() => controller.abort(), 9_500);
 
     let res: Response;
     try {
@@ -275,6 +282,9 @@ export async function runGeminiCreateChat(
       lastError = new Error(`Gemini API HTTP ${res.status} (${modelName}): ${errText.slice(0, 200)}`);
       // Retry next fallback model on transient overload / quota / model-unavailable errors
       if (res.status === 503 || res.status === 429 || res.status === 500 || res.status === 404) {
+        if (res.status === 429) {
+          await new Promise((r) => setTimeout(r, 650));
+        }
         continue;
       }
       throw lastError;
@@ -287,9 +297,56 @@ export async function runGeminiCreateChat(
     const candidateText = payload.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
     if (candidateText.trim()) {
       text = candidateText;
+      usedModel = modelName;
       break;
     }
     lastError = new Error(`Gemini (${modelName}) returned an empty response.`);
+  }
+
+  // Secondary OpenAI-compatible AI Gateway fallback (e.g. Neon AI Gateway) if Gemini temporarily hits burst 429/503
+  if (!text.trim() && !input.imageDataUrl) {
+    const gwBase = process.env.NEON_AI_GATEWAY_BASE_URL?.trim().replace(/\/+$/, '');
+    const gwToken = process.env.NEON_AI_GATEWAY_TOKEN?.trim();
+    if (gwBase && gwToken) {
+      for (const gwModel of ['glm-5-3-flash', 'deepseek-v4-1-flash-1017-fast', 'kimi-k3-1-pro-fast']) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 9_000);
+        try {
+          const gwRes = await fetch(`${gwBase}/v1/chat/completions`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${gwToken}`,
+              'Content-Type': 'application/json',
+            },
+            signal: controller.signal,
+            body: JSON.stringify({
+              model: gwModel,
+              temperature: 0.3,
+              response_format: { type: 'json_object' },
+              messages: [
+                { role: 'system', content: SYSTEM_INSTRUCTION },
+                { role: 'user', content: promptText },
+              ],
+            }),
+          });
+          if (gwRes.ok) {
+            const gwData = (await gwRes.json()) as {
+              choices?: Array<{ message?: { content?: string } }>;
+            };
+            const gwText = gwData.choices?.[0]?.message?.content?.trim() ?? '';
+            if (gwText) {
+              text = gwText;
+              usedModel = gwModel;
+              break;
+            }
+          }
+        } catch {
+          // try next gateway model
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
   }
 
   if (!text.trim()) {
@@ -297,5 +354,8 @@ export async function runGeminiCreateChat(
   }
 
   const jsonObj = extractJsonObject(text);
-  return GeminiDesignResponseSchema.parse(jsonObj);
+  return {
+    ...GeminiDesignResponseSchema.parse(jsonObj),
+    usedModel,
+  };
 }

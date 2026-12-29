@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePlatformStore } from '@/features/platform/platformStore';
 import type {
   CreateGarmentDetails,
@@ -65,6 +65,13 @@ export function PersonalModelPanel({
     () => computeClientDesignSeed({ garmentType, fabric, details, placedDetails }),
     [garmentType, fabric, details, placedDetails],
   );
+
+  // Clear previous garment's rendered shots whenever the user switches garment, fabric, or details
+  useEffect(() => {
+    setPhotos({});
+    setSelectedZoom(null);
+    setError(null);
+  }, [designSeed]);
 
   const extraMeasurements = EXTRA_MEASURE_KEYS.filter(
     (m) => typeof buyerProfile.savedMeasurements[m.field] === 'number',

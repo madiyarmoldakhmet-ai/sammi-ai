@@ -263,15 +263,19 @@ export function buildFabricPbrMaps(
         ctx.fill();
       }
     } else if (details.pattern === 'plaid') {
-      const bandA = light ? 'rgba(24,24,27,0.22)' : 'rgba(255,255,255,0.20)';
-      const bandB = 'rgba(124,58,237,0.26)';
+      const bandA = light ? 'rgba(24,24,27,0.24)' : 'rgba(248,246,242,0.22)';
+      const bandB = light ? 'rgba(153,27,27,0.34)' : 'rgba(205,48,48,0.42)';
+      const bandC = light ? 'rgba(120,113,108,0.18)' : 'rgba(250,245,235,0.30)';
       for (let i = 0; i < 512; i += 64) {
         ctx.fillStyle = bandA;
         ctx.fillRect(i, 0, 14, 512);
         ctx.fillRect(0, i, 512, 14);
         ctx.fillStyle = bandB;
-        ctx.fillRect(i + 28, 0, 4, 512);
-        ctx.fillRect(0, i + 28, 512, 4);
+        ctx.fillRect(i + 26, 0, 5, 512);
+        ctx.fillRect(0, i + 26, 512, 5);
+        ctx.fillStyle = bandC;
+        ctx.fillRect(i + 44, 0, 2, 512);
+        ctx.fillRect(0, i + 44, 512, 2);
       }
     } else if (details.pattern === 'polka_dot') {
       ctx.fillStyle = light ? 'rgba(20,20,24,0.72)' : 'rgba(250,248,244,0.82)';
@@ -302,8 +306,8 @@ export function buildFabricPbrMaps(
     } else if (details.pattern === 'minimal_stripe') {
       ctx.fillStyle = light ? 'rgba(12,12,15,0.28)' : 'rgba(255,255,255,0.28)';
       ctx.fillRect(0, 220, 512, 8);
-      ctx.fillStyle = '#7C3AED';
-      ctx.fillRect(0, 232, 512, 5);
+      ctx.fillStyle = light ? 'rgba(12,12,15,0.18)' : 'rgba(250,248,244,0.22)';
+      ctx.fillRect(0, 232, 512, 4);
     } else if (details.pattern === 'geometric') {
       ctx.strokeStyle = light ? 'rgba(12,12,15,0.38)' : 'rgba(255,255,255,0.42)';
       ctx.lineWidth = 3.5;
@@ -322,9 +326,9 @@ export function buildFabricPbrMaps(
 
     if (details.printText.trim()) {
       ctx.fillStyle = light ? '#141417' : '#FAF9F6';
-      ctx.font = '700 24px Manrope, sans-serif';
+      ctx.font = '700 30px Manrope, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(details.printText.trim().slice(0, 22), 256, 210);
+      ctx.fillText(details.printText.trim().slice(0, 22), 256, 158);
     }
   }
 
@@ -2018,16 +2022,18 @@ export function buildShrinkwrappedGarment(
     }
 
     if (withAccentPiping) {
-      const pts: THREE.Vector3[] = [];
-      for (let k = 0; k <= 10; k++) {
-        const vf = k / 10;
-        const y = THREE.MathUtils.lerp(yEnd, yTop - 0.01, vf);
-        const theta = -THREE.MathUtils.lerp(0.02, 0.24, Math.pow(vf, 1.2));
-        const rad = sampleR(y, theta) + 0.0085;
-        pts.push(new THREE.Vector3(Math.sin(theta) * rad, y, Math.cos(theta) * rad));
+      for (const side of [-1, 1] as const) {
+        const pts: THREE.Vector3[] = [];
+        for (let k = 0; k <= 10; k++) {
+          const vf = k / 10;
+          const y = THREE.MathUtils.lerp(yEnd, yTop - 0.01, vf);
+          const theta = side * THREE.MathUtils.lerp(0.02, 0.24, Math.pow(vf, 1.2));
+          const rad = sampleR(y, theta) + 0.0082;
+          pts.push(new THREE.Vector3(Math.sin(theta) * rad, y, Math.cos(theta) * rad));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.0024, 8, false), accentMat));
       }
-      const curve = new THREE.CatmullRomCurve3(pts);
-      group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.0032, 8, false), accentMat));
     }
   };
 
@@ -2201,7 +2207,8 @@ export function buildShrinkwrappedGarment(
                 ? 0.70 // Mid-calf midi
                 : 0.88; // Floor maxi
       const skirtLen = THREE.MathUtils.clamp(baseSkirtLen + lengthAdjustM, 0.24, 0.92);
-      const yBottom = Math.max(0.11, waistTopY - skirtLen);
+      // Even a high-waisted mini skirt stays modestly below the glute line (~16.5cm below hip bone)
+      const yBottom = Math.min(env.hipsY - 0.165, Math.max(0.11, waistTopY - skirtLen));
       const { mesh, sampleR } = buildContouredTorsoMesh({
         yBottom,
         yTopBack: waistTopY,
@@ -2904,12 +2911,14 @@ export function buildShrinkwrappedGarment(
     group.add(buildNecklineLaceBand(sampleCollar, 0.062, 64, laceMat));
   }
 
-  // Crisp stitched hem / waistband finish (denim jackets get a crisp 2.6cm denim waistband, not a bulky hoodie rib!)
+  // Crisp stitched hem / waistband finish (tailored blazers & denim jackets get clean flat hems, not bulky elastic ribs!)
   if (isHoodie) {
     group.add(buildTrimBand(sampleR, yBottom + 0.052, 0, 0.056, 0.001, 64, trimMat));
   } else if (isJacket) {
     const isDenimJacket = fabric.materialType === 'Деним';
-    group.add(buildTrimBand(sampleR, yBottom + (isDenimJacket ? 0.026 : 0.036), 0, isDenimJacket ? 0.028 : 0.038, 0.0012, 64, isDenimJacket ? fabricMat : trimMat));
+    const isBlazerJacket = details.collar === 'lapel' && !isDenimJacket;
+    const hemH = isBlazerJacket ? 0.018 : isDenimJacket ? 0.026 : 0.036;
+    group.add(buildTrimBand(sampleR, yBottom + hemH, 0, hemH + 0.002, 0.0012, 64, isDenimJacket || isBlazerJacket ? fabricMat : trimMat));
   } else if (isTshirt || isShirt) {
     // Clean thin folded bottom hem band so T-shirt hem looks tailored and razor straight!
     group.add(buildTrimBand(sampleR, yBottom + 0.018, 0, 0.020, 0.0015, 64, fabricMat));
@@ -2990,12 +2999,18 @@ export function buildShrinkwrappedGarment(
   }
 
   if (details.buttons !== 'none' && details.buttons !== 'concealed') {
-    const count = Math.min(5, Math.max(2, Math.floor(frontBodyH * 4.5)));
+    const isLapelFront = details.collar === 'lapel';
+    const startBtnY = isLapelFront ? Math.min(frontTopY - 0.08, env.chestY - 0.115) : frontTopY - 0.08;
+    const count = isLapelFront && isJacket ? 2 : Math.min(5, Math.max(2, Math.floor(frontBodyH * 4.5)));
+    const btnMat =
+      isLapelFront && isJacket && details.buttons === 'metal' && !isLightHex(fabric.hex)
+        ? new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.24, metalness: 0.86 })
+        : hardwareMat;
     for (let i = 0; i < count; i++) {
-      const btnY = frontTopY - 0.08 - i * 0.095;
+      const btnY = startBtnY - i * 0.095;
       if (btnY < yBottom + 0.06) break;
-      const r = sampleR(btnY, 0) + 0.0048;
-      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.005, 16), hardwareMat);
+      const r = sampleR(btnY, 0) + 0.0052;
+      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.005, 16), btnMat);
       btn.rotation.x = Math.PI / 2;
       btn.position.set(0, btnY, r);
       group.add(btn);

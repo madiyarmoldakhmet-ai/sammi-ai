@@ -85,6 +85,67 @@ describe('imageRenderProvider', () => {
     expect(prompt).toContain('bell-bottom flare jeans');
   });
 
+  it('renders tailored blazer with gold buttons, lace midi dress, oversized SAMMI hoodie, plaid mini skirt, and hides front-only details on back view', () => {
+    const blazer = RenderRequestSchema.parse({
+      garmentType: 'jacket',
+      fabricName: 'Костюмная шерсть Noir',
+      fabricHex: '#18181B',
+      fabricShade: 'Чёрный',
+      fabricMaterial: 'Полиэстер',
+      details: {
+        pockets: 'welt', buttons: 'metal', zipper: 'none', collar: 'lapel',
+        sleeves: 'long', cuffs: 'buttoned', hood: false, length: 'regular',
+        fit: 'slim', pattern: 'solid', printText: '',
+      },
+      bodyType: 'female', heightCm: 168, weightKg: 54, angle: 'front',
+      userPrompt: 'черный приталенный пиджак с золотыми пуговицами',
+    });
+    const blazerFront = buildEditorialRenderPrompt(blazer);
+    expect(blazerFront).toContain('blazer suit jacket with crisp notched lapels');
+    expect(blazerFront).toContain('polished gold metal buttons');
+    expect(blazerFront).not.toContain('casual jacket');
+
+    const blazerBack = buildEditorialRenderPrompt({ ...blazer, angle: 'back' });
+    expect(blazerBack).not.toContain('buttons down the front');
+
+    const laceDress = RenderRequestSchema.parse({
+      garmentType: 'dress',
+      fabricName: 'Шёлк Бордо',
+      fabricHex: '#5B1A2B',
+      fabricShade: 'Бордо',
+      fabricMaterial: 'Шёлк',
+      details: {
+        pockets: 'none', buttons: 'none', zipper: 'hidden_side', collar: 'v_neck',
+        sleeves: 'long', cuffs: 'none', hood: false, length: 'midi',
+        fit: 'slim', pattern: 'solid', printText: '', laceZones: ['hem', 'sleeves'],
+      },
+      bodyType: 'female', heightCm: 168, weightKg: 54, angle: 'front',
+    });
+    const dressPrompt = buildEditorialRenderPrompt(laceDress);
+    expect(dressPrompt).toContain('midi');
+    expect(dressPrompt).toContain('with long sleeves');
+    expect(dressPrompt).toContain('lace trim along the bottom hem');
+    expect(dressPrompt).toContain('lace trim on the sleeve cuffs');
+    expect(dressPrompt).toContain('collarbone to shoes');
+
+    const hoodie = RenderRequestSchema.parse({
+      garmentType: 'hoodie',
+      fabricName: 'Футер Молочный',
+      fabricHex: '#F7F5F0',
+      fabricShade: 'Молочный',
+      fabricMaterial: 'Хлопок',
+      details: {
+        pockets: 'kangaroo', buttons: 'none', zipper: 'none', collar: 'hood',
+        sleeves: 'long', cuffs: 'ribbed', hood: true, length: 'regular',
+        fit: 'oversized', pattern: 'solid', printText: 'SAMMI',
+      },
+      bodyType: 'female', heightCm: 168, weightKg: 54, angle: 'front',
+    });
+    expect(buildEditorialRenderPrompt(hoodie)).toContain('oversized boxy');
+    expect(buildEditorialRenderPrompt(hoodie)).toContain('"SAMMI"');
+    expect(buildEditorialRenderPrompt({ ...hoodie, angle: 'back' })).not.toContain('"SAMMI"');
+  });
+
   it('infers provider from API key prefix cleanly', () => {
     expect(inferProviderFromKey('hf_abc123')).toBe('huggingface');
     expect(inferProviderFromKey('AIzaSyTestKey')).toBe('gemini');

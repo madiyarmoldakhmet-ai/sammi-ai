@@ -83,55 +83,61 @@ export function interpretDesignPrompt(
   else if (/(юбк|skirt)/i.test(q)) garmentType = 'skirt';
   else if (/(плать|сарафан|dress)/i.test(q)) garmentType = 'dress';
 
+  // Strip hardware color adjectives (e.g. "с золотыми пуговицами") so they don't hijack the garment's base fabric color
+  const colorQuery = q.replace(
+    /(?:золот[а-яё]*|серебр[а-яё]*|металл[а-яё]*|бронз[а-яё]*|gold|silver)\s+(?:пуговиц[а-яё]*|пуговк[а-яё]*|кнопк[а-яё]*|молн[а-яё]*|фурнитур[а-яё]*|button[s]?|zipper[s]?)/gi,
+    ' ',
+  );
+
   let colorFamily: ColorFamilyId | undefined;
-  if (/(фиолет|пурпур|аметист|слив|лаванд|сирен|purple|violet|plum|lavender|lilac)/i.test(q)) {
+  if (/(фиолет|пурпур|аметист|слив|лаванд|сирен|purple|violet|plum|lavender|lilac)/i.test(colorQuery)) {
     colorFamily = 'purple';
     notes.push('Палитра: фиолетовые и пурпурные оттенки');
-  } else if (/(розов|пудр|фукси|малин|pink|rose|blush|fuchsia)/i.test(q)) {
+  } else if (/(розов|пудр|фукси|малин|pink|rose|blush|fuchsia)/i.test(colorQuery)) {
     colorFamily = 'pink';
     notes.push('Палитра: розовый и пудровый');
-  } else if (/(красн|ал[аоы]|рубин|red|crimson|scarlet)/i.test(q)) {
+  } else if (/(красн|рубин|(?:^|[^а-яё])ал(?:ый|ая|ое|ые|ого|ой|ым|ых)(?=$|[^а-яё])|red|crimson|scarlet)/i.test(colorQuery)) {
     colorFamily = 'red';
     notes.push('Палитра: насыщенный красный');
-  } else if (/(терракот|оранж|рыж|коралл|terracotta|orange|rust|coral)/i.test(q)) {
-    colorFamily = 'terracotta';
-    notes.push('Палитра: терракота и тёплый оранжевый');
-  } else if (/(ж[её]лт|горчич|лимон|золот|yellow|mustard|gold)/i.test(q)) {
-    colorFamily = 'yellow';
-    notes.push('Палитра: жёлтый и горчичный');
-  } else if (/(коричнев|шоколад|кофе|какао|brown|chocolate|espresso|camel)/i.test(q)) {
-    colorFamily = 'brown';
-    notes.push('Палитра: коричневый и шоколадный');
-  } else if (/(т[её]м[нр]о[\s-]*син|т[её]мно[\s-]*голуб|н[еэ]йви|navy|dark[\s-]*blue|midnight)/i.test(q)) {
-    colorFamily = 'navy';
-    notes.push('Палитра: глубокий тёмно-синий (navy)');
-  } else if (/(голуб|небесн|бирюз|sky|cyan|azure)/i.test(q)) {
-    colorFamily = 'sky';
-    notes.push('Палитра: голубой и небесный');
-  } else if (/(мят|шалфе|фисташк|mint|sage)/i.test(q)) {
-    colorFamily = 'mint';
-    notes.push('Палитра: мятный и шалфей');
-  } else if (/(ч[её]рн|графит|обсидиан|black|charcoal)/i.test(q)) {
-    colorFamily = 'black';
-    notes.push('Палитра: глубокий чёрный / графит');
-  } else if (/(молоч|бел|айвори|сливоч|milk|ivory|white)/i.test(q)) {
-    colorFamily = 'milk';
-    notes.push('Палитра: молочный и белый');
-  } else if (/(сер|стальн|меланж|gr[ae]y)/i.test(q)) {
-    colorFamily = 'gray';
-    notes.push('Палитра: сдержанный серый');
-  } else if (/(син|индиго|blue|indigo)/i.test(q)) {
-    colorFamily = 'blue';
-    notes.push('Палитра: синий и индиго');
-  } else if (/(беж|песоч|крем|beige|sand)/i.test(q)) {
-    colorFamily = 'beige';
-    notes.push('Палитра: бежевый и песочный');
-  } else if (/(изумруд|зел[её]н|олив|хаки|emerald|green|olive)/i.test(q)) {
-    colorFamily = 'emerald';
-    notes.push('Палитра: изумрудный и оливковый');
-  } else if (/(б[оа]рд[оа]?в|б[оа]рдо|винн|вишн|марсал|burgundy|wine|maroon)/i.test(q)) {
+  } else if (/(б[оа]рд[оа]?в|б[оа]рдо|винн|вишн|марсал|burgundy|wine|maroon)/i.test(colorQuery)) {
     colorFamily = 'burgundy';
     notes.push('Палитра: бордовый');
+  } else if (/(терракот|оранж|рыж|коралл|terracotta|orange|rust|coral)/i.test(colorQuery)) {
+    colorFamily = 'terracotta';
+    notes.push('Палитра: терракота и тёплый оранжевый');
+  } else if (/(т[её]м[нр]о[\s-]*син|т[её]мно[\s-]*голуб|н[еэ]йви|navy|dark[\s-]*blue|midnight)/i.test(colorQuery)) {
+    colorFamily = 'navy';
+    notes.push('Палитра: глубокий тёмно-синий (navy)');
+  } else if (/(голуб|небесн|бирюз|sky|cyan|azure)/i.test(colorQuery)) {
+    colorFamily = 'sky';
+    notes.push('Палитра: голубой и небесный');
+  } else if (/(мят|шалфе|фисташк|mint|sage)/i.test(colorQuery)) {
+    colorFamily = 'mint';
+    notes.push('Палитра: мятный и шалфей');
+  } else if (/(ч[её]рн|графит|обсидиан|black|charcoal)/i.test(colorQuery)) {
+    colorFamily = 'black';
+    notes.push('Палитра: глубокий чёрный / графит');
+  } else if (/(молоч|(?:^|[^а-яё])бел(?:ый|ая|ое|ые|ого|ой|ым|ых|оснеж)|айвори|сливоч|milk|ivory|white)/i.test(colorQuery)) {
+    colorFamily = 'milk';
+    notes.push('Палитра: молочный и белый');
+  } else if (/((?:^|[^а-яё])сер(?:ый|ая|ое|ые|ого|ой|ым|ых|о-)|стальн|меланж|gr[ae]y)/i.test(colorQuery)) {
+    colorFamily = 'gray';
+    notes.push('Палитра: сдержанный серый');
+  } else if (/(син|индиго|blue|indigo)/i.test(colorQuery)) {
+    colorFamily = 'blue';
+    notes.push('Палитра: синий и индиго');
+  } else if (/(беж|песоч|крем|beige|sand)/i.test(colorQuery)) {
+    colorFamily = 'beige';
+    notes.push('Палитра: бежевый и песочный');
+  } else if (/(изумруд|зел[её]н|олив|хаки|emerald|green|olive)/i.test(colorQuery)) {
+    colorFamily = 'emerald';
+    notes.push('Палитра: изумрудный и оливковый');
+  } else if (/(коричнев|шоколад|кофе|какао|brown|chocolate|espresso|camel)/i.test(colorQuery)) {
+    colorFamily = 'brown';
+    notes.push('Палитра: коричневый и шоколадный');
+  } else if (/(ж[её]лт|горчич|лимон|золот|yellow|mustard|gold)/i.test(colorQuery)) {
+    colorFamily = 'yellow';
+    notes.push('Палитра: жёлтый и горчичный');
   }
 
   let materialType: FabricMaterialType | undefined;
@@ -142,7 +148,7 @@ export function interpretDesignPrompt(
   else if (/(ш[её]лк|атлас|сатин|silk|satin)/i.test(q)) materialType = 'Шёлк';
   else if (/(шерст|фланел|драп|wool)/i.test(q)) materialType = 'Шерсть';
   else if (/(деним|джинс|denim)/i.test(q)) materialType = 'Деним';
-  else if (/(л[её]н|льнян|linen)/i.test(q)) materialType = 'Лён';
+  else if (/((?:^|[^а-яё])(?:л[её]н|льна|льну|льном|льне)(?=$|[^а-яё])|льнян|linen)/i.test(q)) materialType = 'Лён';
   else if (/(полиэстер|техно|мембран|водоотталк|poly)/i.test(q)) materialType = 'Полиэстер';
   else if (/(хлоп|футер|трикотаж|cotton|fleece)/i.test(q)) materialType = 'Хлопок';
   if (materialType) notes.push(`Рекомендуемый материал: ${materialType}`);
@@ -240,6 +246,41 @@ export function interpretDesignPrompt(
     notes.push('Длина: миди');
   }
 
+  // Smart jacket subtypes: tailored blazer vs leather moto vs denim jacket
+  if (garmentType === 'jacket') {
+    if (/(пиджак|блейзер|жакет|blazer|suit)/i.test(q)) {
+      patch.collar = 'lapel';
+      patch.zipper = 'none';
+      patch.pockets = 'welt';
+      if (!materialType) {
+        materialType = 'Шерсть';
+        notes.push('Костюмная шерсть для пиджака с лацканами');
+      }
+    } else if (/(косух|кожан|leather|biker|moto)/i.test(q)) {
+      materialType = materialType ?? 'Эко-кожа';
+      patch.collar = 'lapel';
+      patch.zipper = 'front_full';
+      notes.push('Косуха с металлической молнией');
+    } else if (/(деним|джинс|denim)/i.test(q)) {
+      patch.collar = 'classic';
+      patch.zipper = 'none';
+      patch.buttons = 'metal';
+      patch.pockets = 'patch';
+    }
+  }
+
+  // Sleeves
+  if (/(без\s+рукав|sleeveless)/i.test(q)) {
+    patch.sleeves = 'sleeveless';
+    notes.push('Рукава: без рукавов');
+  } else if (/(длинн\w*\s+рукав|с\s+длинн\w*\s+рукав|long\s+sleeve)/i.test(q)) {
+    patch.sleeves = 'long';
+    notes.push('Рукава: длинные');
+  } else if (/(коротк\w*\s+рукав|short\s+sleeve)/i.test(q)) {
+    patch.sleeves = 'short';
+    notes.push('Рукава: короткие');
+  }
+
   // Details
   if (/(капюшон|hood)/i.test(q)) {
     patch.hood = true;
@@ -251,7 +292,7 @@ export function interpretDesignPrompt(
     notes.push('Застёжка: металлическая молния');
   }
   if (/(пуговиц|пуговк|кнопк|button)/i.test(q)) {
-    patch.buttons = /(скрыт|потайн)/i.test(q) ? 'concealed' : /(метал|кнопк)/i.test(q) ? 'metal' : 'horn';
+    patch.buttons = /(скрыт|потайн)/i.test(q) ? 'concealed' : /(метал|кнопк|золот|серебр|gold|silver)/i.test(q) ? 'metal' : 'horn';
     notes.push('Застёжка: акцентные пуговицы');
   }
   if (/(карман|pocket)/i.test(q)) {
@@ -305,8 +346,12 @@ export function interpretDesignPrompt(
   }
 
   const quotedPrint = /["«]([^"»]{2,24})["»]/.exec(prompt);
+  const unquotedPrint = /(?:с\s+надписью|надпись(?:ю)?|с\s+принтом)\s+([A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9\s_-]{1,20})/i.exec(prompt);
   if (quotedPrint?.[1]) {
     patch.printText = quotedPrint[1].trim();
+    notes.push(`Надпись / принт: «${patch.printText}»`);
+  } else if (unquotedPrint?.[1]) {
+    patch.printText = unquotedPrint[1].trim().split(/[,.!?;]/)[0]!.trim().slice(0, 24);
     notes.push(`Надпись / принт: «${patch.printText}»`);
   }
 

@@ -34,7 +34,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       innerRes.status(200).json({
         provider: 'gemini',
         configured: cfg !== null,
-        model: cfg?.model ?? 'gemini-3.5-flash-lite',
+        model: cfg?.model ?? 'gemini-2.5-flash-lite',
         supportsVision: true,
       });
       return;
@@ -53,10 +53,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       throw new ApiError(400, 'empty_prompt', 'Отправьте текстовое описание или изображение.');
     }
 
-    const result = await runGeminiCreateChat(body, cfg);
+    const { usedModel, ...result } = await runGeminiCreateChat(body, cfg);
     innerRes.status(200).json({
       provider: 'gemini',
-      model: cfg.model,
+      model: usedModel ?? cfg.model,
       ...result,
     });
   });

@@ -33,7 +33,7 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
 Твоя задача: проанализировать текстовое описание пользователя и/или прикреплённое фото (фото одежды, референс из Pinterest или рисунок от руки), понять конструкцию изделия и вернуть СТРОГО валидный JSON без лишнего текста.
 
 Допустимые значения полей:
-- garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat" (джинсовая накидка / джинсовка / короткая куртка / бомбер / жакет -> "jacket", materialType: "Деним", colorFamily: "blue" если цвет не указан)
+- garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat" (джинсовая накидка / джинсовка / короткая куртка -> "jacket", materialType: "Деним", colorFamily: "blue"; пиджак / блейзер / жакет -> "jacket", collar: "lapel", materialType: "Шерсть", zipper: "none"; косуха / кожаная куртка -> "jacket", materialType: "Эко-кожа", zipper: "front_full")
 - colorFamily: "purple" | "pink" | "red" | "burgundy" | "terracotta" | "yellow" | "beige" | "brown" | "milk" | "gray" | "black" | "emerald" | "mint" | "sky" | "blue" | "navy" (исправляй опечатки: "темро сини" -> "navy", "бардовый" -> "burgundy")
 - materialType: "Хлопок" | "Шерсть" | "Деним" | "Шёлк" | "Лён" | "Полиэстер" | "Кашемир" | "Вельвет" | "Эко-кожа" | "Твид"
 - detailsPatch (только изменяемые поля):
