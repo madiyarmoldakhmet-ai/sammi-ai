@@ -521,7 +521,7 @@ async function runFluxSpaceRender(prompt: string, seed: number, variant: 'schnel
       : [prompt, seed, false, 768, 1024, 4];
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), variant === 'dev' ? 8_500 : 7_500);
+  const timeout = setTimeout(() => controller.abort(), variant === 'dev' ? 18_000 : 12_000);
   try {
     const startRes = await fetch(`${baseUrl}/gradio_api/call/infer`, {
       method: 'POST',
@@ -658,11 +658,15 @@ export async function runPhotorealisticRender(
   if (auth.provider === 'huggingface') return runHuggingFaceRender(prompt, auth.key, seed);
   if (auth.provider === 'gemini') return runGeminiImageRender(req, prompt, auth.key);
 
-  // Fast FLUX.1-schnell Space call inside Vercel 10s limit; if ZeroGPU is momentarily rate-limited on Vercel IP,
-  // return clean 503 immediately so the browser smoothly uses the user's own IP quota across FLUX.1-schnell -> FLUX.1-dev -> AI Horde (zero 502 timeouts!)
+  // Consistent FLUX-family chain with deterministic seed (vercel.json configures maxDuration: 60s for api/ai/*.ts):
+  // FLUX.1-schnell Space -> FLUX.1-dev Space -> Server-side AI Horde (Flux.1-Schnell fp8 / AlbedoBase XL 3.1 with strict headless negative prompt)
   try {
     return await runFluxSpaceRender(prompt, seed, 'schnell');
   } catch {
-    throw new ApiError(503, 'flux_space_busy', 'FLUX Studio temporarily busy on server IP; client fallback active.');
+    try {
+      return await runFluxSpaceRender(prompt, seed, 'dev');
+    } catch {
+      return await runAiHordeRender(prompt, seed, req.details.length === 'cropped');
+    }
   }
 }

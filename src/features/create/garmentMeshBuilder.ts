@@ -2111,8 +2111,8 @@ export function buildShrinkwrappedGarment(
       for (let i = 0; i < tPos.count; i++) {
         const px = tPos.getX(i);
         const py = tPos.getY(i);
-        const upperFrac = THREE.MathUtils.clamp((py - (env.chestY - 0.06)) / 0.11, 0, 1);
-        const maxSideX = THREE.MathUtils.lerp(0.155, 0.132, upperFrac);
+        const upperFrac = THREE.MathUtils.clamp((py - (env.chestY - 0.08)) / 0.12, 0, 1);
+        const maxSideX = THREE.MathUtils.lerp(0.116, 0.098, upperFrac);
         if (Math.abs(px) > maxSideX) {
           tPos.setX(i, Math.sign(px) * maxSideX);
         }
