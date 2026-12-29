@@ -15,6 +15,17 @@ export interface LimbEnvelope {
   radii: Float32Array;
 }
 
+export interface BakedBodyShell {
+  /** Flat posed triangles [x0,y0,z0, x1,y1,z1, x2,y2,z2, ...] of torso, shoulders, waist, pelvis & upper thighs */
+  positions: Float32Array;
+  /** Matching smooth outward vertex normals [nx0,ny0,nz0, ...] */
+  normals: Float32Array;
+  /** Per-triangle source: 0 = Beta_Surface (outer sculpted shell), 1 = Beta_Joints (inner joint fill) */
+  sourceKind: Uint8Array;
+  /** Per-triangle region: 0 = torso/shoulders/hips, 1 = upper legs */
+  regionKind: Uint8Array;
+}
+
 export interface BodyEnvelope {
   yMin: number;
   yMax: number;
@@ -31,6 +42,8 @@ export interface BodyEnvelope {
   rightArm: LimbEnvelope;
   leftLeg: LimbEnvelope;
   rightLeg: LimbEnvelope;
+  /** Exact posed xbot.glb torso/pelvis/thigh triangles for anatomical second-skin basewear clipping */
+  bakedBasewearShell?: BakedBodyShell;
 }
 
 const TORSO_RINGS = 56;
@@ -1003,15 +1016,23 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
     if (rad > grid[idx]!) grid[idx] = rad;
   };
 
+  // Collect posed non-arm, non-head triangles directly from xbot.glb for razor-clean anatomical basewear
+  const shellPositions: number[] = [];
+  const shellNormals: number[] = [];
+  const shellSourceKind: number[] = [];
+  const shellRegionKind: number[] = [];
+
   // Bake posed vertices + triangle edge midpoints so NO triangle span is ever missed!
   for (const sm of skinnedMeshes) {
     const posAttr = sm.geometry.getAttribute('position');
     const skinIdx = sm.geometry.getAttribute('skinIndex');
     const skinW = sm.geometry.getAttribute('skinWeight');
     const boneRegions: Region[] = sm.skeleton.bones.map((b) => classifyBoneName(b.name));
+    const isJointMesh = (sm.name || '').toLowerCase().includes('joint') ? 1 : 0;
 
     const bakedCoords = new Float32Array(posAttr.count * 3);
     const vertIsTorso = new Uint8Array(posAttr.count);
+    const vertRegion = new Uint8Array(posAttr.count); // 0=other/arm, 1=torso, 2=leg
 
     for (let i = 0; i < posAttr.count; i++) {
       let bestW = -1;
@@ -1038,6 +1059,8 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
         }
       }
       const region = boneRegions[bestBone] ?? 'other';
+      if (region === 'torso') vertRegion[i] = 1;
+      else if (region === 'leftLeg' || region === 'rightLeg') vertRegion[i] = 2;
 
       tmpV.fromBufferAttribute(posAttr, i);
       sm.applyBoneTransform(i, tmpV);
@@ -1064,14 +1087,50 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
       else if (region === 'rightLeg') recordLimbSample(tmpV, rightHip, rightKnee, rightAnkle, rightLegR);
     }
 
-    // Sample triangle centroids & edge midpoints for torso/pelvis triangles (fills curved hip/chest spans!)
+    // Compute smooth posed per-vertex outward normals for anatomical second-skin basewear clipping
     const indexAttr = sm.geometry.getIndex();
+    const bakedNorms = new Float32Array(posAttr.count * 3);
     if (indexAttr) {
       for (let t = 0; t < indexAttr.count; t += 3) {
         const i0 = indexAttr.getX(t);
         const i1 = indexAttr.getX(t + 1);
         const i2 = indexAttr.getX(t + 2);
-        if (!vertIsTorso[i0] && !vertIsTorso[i1] && !vertIsTorso[i2]) continue;
+        const x0 = bakedCoords[i0 * 3]!;
+        const y0 = bakedCoords[i0 * 3 + 1]!;
+        const z0 = bakedCoords[i0 * 3 + 2]!;
+        const ax = bakedCoords[i1 * 3]! - x0;
+        const ay = bakedCoords[i1 * 3 + 1]! - y0;
+        const az = bakedCoords[i1 * 3 + 2]! - z0;
+        const bx = bakedCoords[i2 * 3]! - x0;
+        const by = bakedCoords[i2 * 3 + 1]! - y0;
+        const bz = bakedCoords[i2 * 3 + 2]! - z0;
+        const nx = ay * bz - az * by;
+        const ny = az * bx - ax * bz;
+        const nz = ax * by - ay * bx;
+        bakedNorms[i0 * 3] = bakedNorms[i0 * 3]! + nx;
+        bakedNorms[i0 * 3 + 1] = bakedNorms[i0 * 3 + 1]! + ny;
+        bakedNorms[i0 * 3 + 2] = bakedNorms[i0 * 3 + 2]! + nz;
+        bakedNorms[i1 * 3] = bakedNorms[i1 * 3]! + nx;
+        bakedNorms[i1 * 3 + 1] = bakedNorms[i1 * 3 + 1]! + ny;
+        bakedNorms[i1 * 3 + 2] = bakedNorms[i1 * 3 + 2]! + nz;
+        bakedNorms[i2 * 3] = bakedNorms[i2 * 3]! + nx;
+        bakedNorms[i2 * 3 + 1] = bakedNorms[i2 * 3 + 1]! + ny;
+        bakedNorms[i2 * 3 + 2] = bakedNorms[i2 * 3 + 2]! + nz;
+      }
+      for (let i = 0; i < posAttr.count; i++) {
+        const o = i * 3;
+        const len = Math.hypot(bakedNorms[o]!, bakedNorms[o + 1]!, bakedNorms[o + 2]!);
+        if (len > 1e-6) {
+          bakedNorms[o] = bakedNorms[o]! / len;
+          bakedNorms[o + 1] = bakedNorms[o + 1]! / len;
+          bakedNorms[o + 2] = bakedNorms[o + 2]! / len;
+        }
+      }
+
+      for (let t = 0; t < indexAttr.count; t += 3) {
+        const i0 = indexAttr.getX(t);
+        const i1 = indexAttr.getX(t + 1);
+        const i2 = indexAttr.getX(t + 2);
 
         const x0 = bakedCoords[i0 * 3]!;
         const y0 = bakedCoords[i0 * 3 + 1]!;
@@ -1083,10 +1142,31 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
         const y2 = bakedCoords[i2 * 3 + 1]!;
         const z2 = bakedCoords[i2 * 3 + 2]!;
 
-        recordTorsoPoint((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
-        recordTorsoPoint((x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5);
-        recordTorsoPoint((x2 + x0) * 0.5, (y2 + y0) * 0.5, (z2 + z0) * 0.5);
-        recordTorsoPoint((x0 + x1 + x2) / 3, (y0 + y1 + y2) / 3, (z0 + z1 + z2) / 3);
+        if (vertIsTorso[i0] || vertIsTorso[i1] || vertIsTorso[i2]) {
+          recordTorsoPoint((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+          recordTorsoPoint((x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5);
+          recordTorsoPoint((x2 + x0) * 0.5, (y2 + y0) * 0.5, (z2 + z0) * 0.5);
+          recordTorsoPoint((x0 + x1 + x2) / 3, (y0 + y1 + y2) / 3, (z0 + z1 + z2) / 3);
+        }
+
+        // Keep strictly torso/hips/upper-leg triangles (ZERO arm/hand/head triangles!) for second-skin basewear
+        const r0 = vertRegion[i0]!;
+        const r1 = vertRegion[i1]!;
+        const r2 = vertRegion[i2]!;
+        if (r0 > 0 && r1 > 0 && r2 > 0) {
+          const maxTriY = Math.max(y0, y1, y2);
+          const minTriY = Math.min(y0, y1, y2);
+          if (maxTriY >= 0.70 && minTriY <= 1.46) {
+            shellPositions.push(x0, y0, z0, x1, y1, z1, x2, y2, z2);
+            shellNormals.push(
+              bakedNorms[i0 * 3]!, bakedNorms[i0 * 3 + 1]!, bakedNorms[i0 * 3 + 2]!,
+              bakedNorms[i1 * 3]!, bakedNorms[i1 * 3 + 1]!, bakedNorms[i1 * 3 + 2]!,
+              bakedNorms[i2 * 3]!, bakedNorms[i2 * 3 + 1]!, bakedNorms[i2 * 3 + 2]!,
+            );
+            shellSourceKind.push(isJointMesh);
+            shellRegionKind.push(r0 === 2 || r1 === 2 || r2 === 2 ? 1 : 0);
+          }
+        }
       }
     }
   }
@@ -1112,6 +1192,15 @@ export function poseAndExtractBodyEnvelope(model: THREE.Object3D): BodyEnvelope 
     rightArm: { start: rightShoulder, mid: rightElbow, end: rightWrist, rings: LIMB_RINGS, segs: LIMB_SEGS, radii: rightArmR },
     leftLeg: { start: leftHip, mid: leftKnee, end: leftAnkle, rings: LIMB_RINGS, segs: LIMB_SEGS, radii: leftLegR },
     rightLeg: { start: rightHip, mid: rightKnee, end: rightAnkle, rings: LIMB_RINGS, segs: LIMB_SEGS, radii: rightLegR },
+    bakedBasewearShell:
+      shellPositions.length > 0
+        ? {
+            positions: new Float32Array(shellPositions),
+            normals: new Float32Array(shellNormals),
+            sourceKind: new Uint8Array(shellSourceKind),
+            regionKind: new Uint8Array(shellRegionKind),
+          }
+        : undefined,
   };
 }
 
@@ -2183,150 +2272,302 @@ export function buildShrinkwrappedGarment(
     }
   };
 
-  // Shared seamless fitted black shorts helper (pelvis + closed dark gusset + 2 snug short upper-thigh leg tubes; ZERO white crotch gap, ZERO skirt flare!)
+  // Exact Sutherland-Hodgman polygon clipper on posed xbot.glb triangles:
+  // produces razor-smooth analytical necklines, curved sleeveless armholes, over-the-shoulder straps,
+  // waistbands, and short-shorts thigh hems that hug xbot.glb's REAL 3D anatomy at 0°, 90°, 180°, 270°!
+  const buildClippedBodyShellMesh = (
+    shell: BakedBodyShell,
+    opts: {
+      clipFns: Array<(x: number, y: number, z: number) => number>;
+      includeLegs: boolean;
+      offsetSurface: number;
+      offsetJoint: number;
+      material: THREE.Material;
+    },
+  ): THREE.Mesh => {
+    interface ClipVert {
+      x: number;
+      y: number;
+      z: number;
+      nx: number;
+      ny: number;
+      nz: number;
+    }
+
+    const { positions, normals, sourceKind, regionKind } = shell;
+    const triCount = sourceKind.length;
+    const outPos: number[] = [];
+    const outNorm: number[] = [];
+
+    for (let t = 0; t < triCount; t++) {
+      if (!opts.includeLegs && regionKind[t] === 1) continue;
+      const base = t * 9;
+      let poly: ClipVert[] = [
+        {
+          x: positions[base]!,
+          y: positions[base + 1]!,
+          z: positions[base + 2]!,
+          nx: normals[base]!,
+          ny: normals[base + 1]!,
+          nz: normals[base + 2]!,
+        },
+        {
+          x: positions[base + 3]!,
+          y: positions[base + 4]!,
+          z: positions[base + 5]!,
+          nx: normals[base + 3]!,
+          ny: normals[base + 4]!,
+          nz: normals[base + 5]!,
+        },
+        {
+          x: positions[base + 6]!,
+          y: positions[base + 7]!,
+          z: positions[base + 8]!,
+          nx: normals[base + 6]!,
+          ny: normals[base + 7]!,
+          nz: normals[base + 8]!,
+        },
+      ];
+
+      for (let c = 0; c < opts.clipFns.length && poly.length >= 3; c++) {
+        const fn = opts.clipFns[c]!;
+        const nextPoly: ClipVert[] = [];
+        const n = poly.length;
+        for (let i = 0; i < n; i++) {
+          const curr = poly[i]!;
+          const next = poly[(i + 1) % n]!;
+          const dCurr = fn(curr.x, curr.y, curr.z);
+          const dNext = fn(next.x, next.y, next.z);
+          const inCurr = dCurr <= 0;
+          const inNext = dNext <= 0;
+          if (inCurr) nextPoly.push(curr);
+          if (inCurr !== inNext) {
+            const denom = dCurr - dNext;
+            const frac = Math.abs(denom) > 1e-7 ? THREE.MathUtils.clamp(dCurr / denom, 0, 1) : 0.5;
+            const nx = curr.nx + (next.nx - curr.nx) * frac;
+            const ny = curr.ny + (next.ny - curr.ny) * frac;
+            const nz = curr.nz + (next.nz - curr.nz) * frac;
+            const nLen = Math.hypot(nx, ny, nz) || 1;
+            nextPoly.push({
+              x: curr.x + (next.x - curr.x) * frac,
+              y: curr.y + (next.y - curr.y) * frac,
+              z: curr.z + (next.z - curr.z) * frac,
+              nx: nx / nLen,
+              ny: ny / nLen,
+              nz: nz / nLen,
+            });
+          }
+        }
+        poly = nextPoly;
+      }
+
+      if (poly.length < 3) continue;
+      const off = sourceKind[t] === 1 ? opts.offsetJoint : opts.offsetSurface;
+      const p0 = poly[0]!;
+      for (let i = 1; i + 1 < poly.length; i++) {
+        const p1 = poly[i]!;
+        const p2 = poly[i + 1]!;
+        outPos.push(
+          p0.x + p0.nx * off, p0.y + p0.ny * off, p0.z + p0.nz * off,
+          p1.x + p1.nx * off, p1.y + p1.ny * off, p1.z + p1.nz * off,
+          p2.x + p2.nx * off, p2.y + p2.ny * off, p2.z + p2.nz * off,
+        );
+        outNorm.push(
+          p0.nx, p0.ny, p0.nz,
+          p1.nx, p1.ny, p1.nz,
+          p2.nx, p2.ny, p2.nz,
+        );
+      }
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+    geom.setAttribute('normal', new THREE.Float32BufferAttribute(outNorm, 3));
+    return new THREE.Mesh(geom, opts.material);
+  };
+
+  // Shared anatomical second-skin fitted short black shorts:
+  // Clipped directly from posed xbot.glb hips/glutes/upper-thighs so it hugs EVERY curve tightly
+  // from 0°, 90°, 180°, 270° with ZERO duck-tail butt fin, ZERO skirt cone, and ZERO white crotch gap!
   const addFittedBlackBaseShorts = (topY: number) => {
-    const baseBlackMat = new THREE.MeshStandardMaterial({
-      color: 0x151417,
-      roughness: 0.74,
+    const shortsMat = new THREE.MeshStandardMaterial({
+      color: 0x111114,
+      roughness: 0.68,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+    });
+    const waistbandMat = new THREE.MeshStandardMaterial({
+      color: 0x26262d,
+      roughness: 0.72,
       metalness: 0.04,
       side: THREE.DoubleSide,
     });
-    const safeTopY = Math.min(env.waistY - 0.008, topY);
-    const pelvisBottomY = env.hipsY - 0.142;
-    if (safeTopY > pelvisBottomY + 0.04) {
-      const { mesh: shortsPelvis } = buildContouredTorsoMesh({
-        yBottom: pelvisBottomY,
-        yTopBack: safeTopY,
-        neckDropFront: 0,
-        baseEase: 0.0032,
-        drapeFromChest: 0.0,
-        hemFlare: 0,
-        pleatAmp: 0,
-        foldAmp: 0.00015,
-        rings: 18,
-        segs: 48,
-        skipClothSim: true,
-      });
-      shortsPelvis.material = baseBlackMat;
-      group.add(shortsPelvis);
+    const safeTopY = Math.min(1.032, topY);
+    const shortHemY = 0.778;
+
+    if (env.bakedBasewearShell) {
+      group.add(
+        buildClippedBodyShellMesh(env.bakedBasewearShell, {
+          clipFns: [
+            (_x, y) => y - safeTopY,
+            (_x, y) => shortHemY - y,
+          ],
+          includeLegs: true,
+          offsetSurface: 0.0076,
+          offsetJoint: 0.0072,
+          material: shortsMat,
+        }),
+      );
+      // Crisp 1.6cm athletic waistband trim dividing the shorts cleanly from the tank top (or bare male torso)
+      group.add(
+        buildClippedBodyShellMesh(env.bakedBasewearShell, {
+          clipFns: [
+            (_x, y) => y - (safeTopY + 0.003),
+            (_x, y) => safeTopY - 0.017 - y,
+          ],
+          includeLegs: true,
+          offsetSurface: 0.0086,
+          offsetJoint: 0.0082,
+          material: waistbandMat,
+        }),
+      );
+      return;
     }
 
-    const gusset = new THREE.Mesh(new THREE.SphereGeometry(0.086, 18, 12), baseBlackMat);
-    gusset.scale.set(1.02, 0.70, 1.05);
-    gusset.position.set(0, env.hipsY - 0.114, 0);
-    group.add(gusset);
-
+    // Synthetic unit-test fallback when bakedBasewearShell is absent
     for (const leg of [env.leftLeg, env.rightLeg]) {
       group.add(
-        buildShrinkwrappedLimbMesh(
-          leg,
-          0.0,
-          0.20,
-          0.0042,
-          0.0038,
-          0.0,
-          0.00015,
-          12,
-          28,
-          baseBlackMat,
-          null,
-          0,
-        ),
+        buildShrinkwrappedLimbMesh(leg, 0.0, 0.20, 0.0042, 0.0038, 0.0, 0.00015, 12, 28, shortsMat, null, 0),
       );
     }
   };
 
-  // Shared clean fitted black tank top helper for female/neutral mannequin:
-  // Strictly ribcage-hugging armhole contour (ZERO horizontal off-shoulder wings!) + two crisp visible vertical straps!
+  // Shared anatomical second-skin fitted black tank top (чёрная приталенная майка):
+  // One single continuous garment clipped directly from posed xbot.glb torso & shoulders with
+  // real curved scoop neckline, sculpted sleeveless armholes, and continuous 3D straps wrapping
+  // seamlessly over the shoulders at 0°, 90°, 180°, and 270°!
   const addFittedBlackTankTop = (bottomY: number) => {
-    const baseBlackMat = new THREE.MeshStandardMaterial({
-      color: 0x151417,
-      roughness: 0.74,
-      metalness: 0.04,
+    const tankMat = new THREE.MeshStandardMaterial({
+      color: 0x1e1e24,
+      roughness: 0.84,
+      metalness: 0.02,
       side: THREE.DoubleSide,
     });
-    const tankTopY = Math.min(env.chestY + 0.008, env.shoulderY - 0.088);
-    const { mesh: baseTank, sampleR: tankSampleR } = buildContouredTorsoMesh({
-      yBottom: bottomY,
+    const yBottom = THREE.MathUtils.clamp(bottomY, 1.00, 1.18);
+
+    if (env.bakedBasewearShell) {
+      // 1. Upper tank top (bust, collarbone, curved sleeveless armholes, continuous over-shoulder straps & U-back)
+      // clipped directly from posed xbot.glb Beta_Surface so straps wrap 100% anatomically over the real shoulders!
+      group.add(
+        buildClippedBodyShellMesh(env.bakedBasewearShell, {
+          clipFns: [
+            (_x, y) => Math.max(yBottom, 1.155) - y,
+            (_x, y) => y - 1.434,
+            (x, y) => {
+              const t = THREE.MathUtils.clamp((y - 1.21) / (1.35 - 1.21), 0, 1);
+              const s = t * t * (3 - 2 * t);
+              const xMax = THREE.MathUtils.lerp(0.155, 0.106, s);
+              return Math.abs(x) - xMax;
+            },
+            (x, y, z) => {
+              const frontWeight = THREE.MathUtils.smoothstep(z, -0.085, 0.005);
+              const neckLowY = THREE.MathUtils.lerp(1.320, 1.292, frontWeight);
+              const neckHalfW = THREE.MathUtils.lerp(0.058, 0.062, frontWeight);
+              const scoopDepth = THREE.MathUtils.lerp(0.105, 0.122, frontWeight);
+              const u = Math.abs(x) / neckHalfW;
+              return y - (neckLowY + u * u * scoopDepth);
+            },
+          ],
+          includeLegs: false,
+          offsetSurface: 0.0062,
+          offsetJoint: 0.0066,
+          material: tankMat,
+        }),
+      );
+
+      // 2. Smooth fitted hourglass midriff bridge (yBottom .. 1.215) so the fabric drapes cleanly over xbot's
+      // recessed waist gap into the shorts waistband with a natural tailored athletic silhouette (ZERO wasp pinch!)
+      if (yBottom < 1.195) {
+        const yTopBridge = 1.215;
+        const rings = 18;
+        const segs = 48;
+        const pos: number[] = [];
+        const idx: number[] = [];
+        for (let i = 0; i <= rings; i++) {
+          const f = i / rings; // 0 = bottom waist hem (yBottom), 1 = lower ribcage (1.215)
+          const y = THREE.MathUtils.lerp(yBottom, yTopBridge, f);
+          // Natural slender hourglass curve: snug at waist (~f=0.45), blending seamlessly into ribcage & hip waistband
+          const waistIndent = Math.sin(f * Math.PI);
+          const rx = THREE.MathUtils.lerp(0.130, 0.106, f) - waistIndent * 0.015;
+          const rzFront = THREE.MathUtils.lerp(0.098, 0.118, f) - waistIndent * 0.010;
+          const rzBack = THREE.MathUtils.lerp(0.130, 0.118, f) - waistIndent * 0.012;
+          const cz = THREE.MathUtils.lerp(-0.016, 0.000, f);
+
+          for (let j = 0; j <= segs; j++) {
+            const theta = (j / segs) * Math.PI * 2 - Math.PI;
+            const sinT = Math.sin(theta);
+            const cosT = Math.cos(theta);
+            const rz = cosT >= 0 ? rzFront : rzBack;
+            let px = sinT * rx;
+            let pz = cz + cosT * rz;
+            // Ensure bridge never dips inside the real body envelope at any angle
+            const bodyR = sampleTorsoBodyR(env, y, Math.atan2(px, pz)) + 0.0045;
+            const curR = Math.hypot(px, pz);
+            if (curR < bodyR && curR > 0.01) {
+              const s = bodyR / curR;
+              px *= s;
+              pz *= s;
+            }
+            pos.push(px, y, pz);
+          }
+        }
+        const stride = segs + 1;
+        for (let i = 0; i < rings; i++) {
+          for (let j = 0; j < segs; j++) {
+            const a = i * stride + j;
+            const b = a + 1;
+            const c = (i + 1) * stride + j;
+            const d = c + 1;
+            idx.push(a, b, c, b, d, c);
+          }
+        }
+        const bridgeGeom = new THREE.BufferGeometry();
+        bridgeGeom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        bridgeGeom.setIndex(idx);
+        bridgeGeom.computeVertexNormals();
+        group.add(new THREE.Mesh(bridgeGeom, tankMat));
+      }
+      return;
+    }
+
+    // Synthetic unit-test fallback when bakedBasewearShell is absent
+    const tankTopY = Math.min(env.chestY + 0.008, env.shoulderY - 0.04);
+    const { mesh: fallbackTank } = buildContouredTorsoMesh({
+      yBottom,
       yTopBack: tankTopY,
-      neckDropFront: 0.024,
-      baseEase: 0.0034,
+      neckDropFront: 0.03,
+      baseEase: 0.004,
       drapeFromChest: 0.0,
       hemFlare: 0,
       pleatAmp: 0,
-      foldAmp: 0.00012,
-      rings: 24,
-      segs: 48,
+      foldAmp: 0.0001,
+      rings: 18,
+      segs: 36,
       skipClothSim: true,
     });
-    // Trim upper armhole lateral vertices cleanly (with skipClothSim=true so Verlet NEVER snaps them back out!)
-    const tPos = baseTank.geometry.getAttribute('position');
-    if (tPos) {
-      for (let i = 0; i < tPos.count; i++) {
-        const px = tPos.getX(i);
-        const py = tPos.getY(i);
-        const upperFrac = THREE.MathUtils.clamp((py - (env.waistY + 0.04)) / Math.max(0.08, tankTopY - (env.waistY + 0.04)), 0, 1);
-        const maxSideX = THREE.MathUtils.lerp(0.122, 0.102, Math.pow(upperFrac, 0.75));
-        if (Math.abs(px) > maxSideX) {
-          tPos.setX(i, Math.sign(px) * maxSideX);
-        }
-      }
-      tPos.needsUpdate = true;
-      baseTank.geometry.computeVertexNormals();
-    }
-    baseTank.material = baseBlackMat;
-    group.add(baseTank);
-
-    // Build flat ribbon straps cleanly in world space (NO world-origin .scale() that sinks straps into the torso!)
-    for (const side of [-1, 1] as const) {
-      const xStrap = side * 0.078;
-      const yFront = tankTopY - 0.018;
-      const yMidFront = env.shoulderY - 0.025;
-      const yTop = env.shoulderY + 0.020;
-      const yBack = tankTopY - 0.014;
-      const zFront = Math.max(0.068, tankSampleR(yFront, side * 0.42) * Math.cos(0.42) + 0.008);
-      const zBack = -Math.max(0.062, tankSampleR(yBack, Math.PI - side * 0.42) * Math.cos(0.42) + 0.008);
-      const strapCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(xStrap, yFront, zFront),
-        new THREE.Vector3(xStrap * 0.96, yMidFront, zFront * 0.85),
-        new THREE.Vector3(xStrap * 0.94, yTop, zFront * 0.30),
-        new THREE.Vector3(xStrap * 0.94, yTop, zBack * 0.30),
-        new THREE.Vector3(xStrap * 0.96, yMidFront, zBack * 0.82),
-        new THREE.Vector3(xStrap, yBack, zBack),
-      ]);
-      const segs = 24;
-      const halfW = 0.013;
-      const pos: number[] = [];
-      const idx: number[] = [];
-      for (let i = 0; i <= segs; i++) {
-        const pt = strapCurve.getPoint(i / segs);
-        pos.push(pt.x - halfW, pt.y, pt.z);
-        pos.push(pt.x + halfW, pt.y, pt.z);
-      }
-      for (let i = 0; i < segs; i++) {
-        const a = i * 2;
-        const b = a + 1;
-        const c = a + 2;
-        const d = a + 3;
-        idx.push(a, b, c, b, d, c);
-      }
-      const strapGeom = new THREE.BufferGeometry();
-      strapGeom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      strapGeom.setIndex(idx);
-      strapGeom.computeVertexNormals();
-      group.add(new THREE.Mesh(strapGeom, baseBlackMat));
-    }
+    fallbackTank.material = tankMat;
+    group.add(fallbackTank);
   };
 
   // =========================================================================
   // 0. INITIAL MANNEQUIN BASEWEAR ONLY (before user creates any garment in CREATE)
-  // Female: fitted black tank top WITH clean vertical straps (zero armhole wings!) + seamless fitted short black shorts
-  // Male: seamless fitted short black shorts ONLY (bare torso)
+  // Female: anatomical fitted black tank top (real curved over-shoulder straps!) + tight short black shorts
+  // Male: anatomical tight short black shorts ONLY (bare torso)
   // =========================================================================
   if (basewearOnly) {
-    addFittedBlackBaseShorts(env.hipsY + 0.080);
+    addFittedBlackBaseShorts(1.022);
     if (bodyType !== 'male') {
-      addFittedBlackTankTop(env.waistY - 0.032);
+      addFittedBlackTankTop(1.022);
     }
     return { group, textures: allTextures, clothSims, physicsProfile };
   }
