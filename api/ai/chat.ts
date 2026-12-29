@@ -34,7 +34,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       innerRes.status(200).json({
         provider: 'gemini',
         configured: cfg !== null,
-        model: cfg?.model ?? 'gemini-2.5-flash-lite',
+        model: cfg?.model ?? 'gemini-3.5-flash-lite',
         supportsVision: true,
       });
       return;

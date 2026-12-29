@@ -139,12 +139,9 @@ export interface GeminiConfig {
 export function readGeminiConfig(env: NodeJS.ProcessEnv = process.env): GeminiConfig | null {
   const apiKey = env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
-  const rawModel = env.GEMINI_MODEL?.trim();
-  // Normalize deprecated/non-existent 3.5 alias cleanly to live gemini-2.5-flash-lite
-  const model = !rawModel || rawModel === 'gemini-3.5-flash-lite' ? 'gemini-2.5-flash-lite' : rawModel;
   return {
     apiKey,
-    model,
+    model: env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
   };
 }
 
@@ -242,7 +239,7 @@ export async function runGeminiCreateChat(
   parts.push({ text: promptText });
 
   const fallbackModels = Array.from(
-    new Set([cfg.model, 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-2.0-flash']),
+    new Set([cfg.model, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash']),
   );
 
   let lastError: Error | null = null;
@@ -252,7 +249,7 @@ export async function runGeminiCreateChat(
   for (const modelName of fallbackModels) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 9_500);
+    const timer = setTimeout(() => controller.abort(), 11_000);
 
     let res: Response;
     try {
@@ -283,7 +280,7 @@ export async function runGeminiCreateChat(
       // Retry next fallback model on transient overload / quota / model-unavailable errors
       if (res.status === 503 || res.status === 429 || res.status === 500 || res.status === 404) {
         if (res.status === 429) {
-          await new Promise((r) => setTimeout(r, 650));
+          await new Promise((r) => setTimeout(r, 850));
         }
         continue;
       }
@@ -301,52 +298,6 @@ export async function runGeminiCreateChat(
       break;
     }
     lastError = new Error(`Gemini (${modelName}) returned an empty response.`);
-  }
-
-  // Secondary OpenAI-compatible AI Gateway fallback (e.g. Neon AI Gateway) if Gemini temporarily hits burst 429/503
-  if (!text.trim() && !input.imageDataUrl) {
-    const gwBase = process.env.NEON_AI_GATEWAY_BASE_URL?.trim().replace(/\/+$/, '');
-    const gwToken = process.env.NEON_AI_GATEWAY_TOKEN?.trim();
-    if (gwBase && gwToken) {
-      for (const gwModel of ['glm-5-3-flash', 'deepseek-v4-1-flash-1017-fast', 'kimi-k3-1-pro-fast']) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 9_000);
-        try {
-          const gwRes = await fetch(`${gwBase}/v1/chat/completions`, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${gwToken}`,
-              'Content-Type': 'application/json',
-            },
-            signal: controller.signal,
-            body: JSON.stringify({
-              model: gwModel,
-              temperature: 0.3,
-              response_format: { type: 'json_object' },
-              messages: [
-                { role: 'system', content: SYSTEM_INSTRUCTION },
-                { role: 'user', content: promptText },
-              ],
-            }),
-          });
-          if (gwRes.ok) {
-            const gwData = (await gwRes.json()) as {
-              choices?: Array<{ message?: { content?: string } }>;
-            };
-            const gwText = gwData.choices?.[0]?.message?.content?.trim() ?? '';
-            if (gwText) {
-              text = gwText;
-              usedModel = gwModel;
-              break;
-            }
-          }
-        } catch {
-          // try next gateway model
-        } finally {
-          clearTimeout(timer);
-        }
-      }
-    }
   }
 
   if (!text.trim()) {
