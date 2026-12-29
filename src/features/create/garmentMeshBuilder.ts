@@ -2084,7 +2084,7 @@ export function buildShrinkwrappedGarment(
   };
 
   // Shared clean fitted black tank top helper for female/neutral mannequin:
-  // Ends WELL below shoulder balls (NO cap-sleeve wings!) + two crisp visible flat ribbon straps over both shoulders!
+  // Strictly ribcage-hugging armhole contour (ZERO horizontal off-shoulder wings!) + two crisp visible vertical straps!
   const addFittedBlackTankTop = (bottomY: number) => {
     const baseBlackMat = new THREE.MeshStandardMaterial({
       color: 0x151417,
@@ -2092,11 +2092,11 @@ export function buildShrinkwrappedGarment(
       metalness: 0.04,
       side: THREE.DoubleSide,
     });
-    const tankTopY = Math.min(env.chestY + 0.025, env.shoulderY - 0.068);
+    const tankTopY = Math.min(env.chestY + 0.015, env.shoulderY - 0.078);
     const { mesh: baseTank, sampleR: tankSampleR } = buildContouredTorsoMesh({
       yBottom: bottomY,
       yTopBack: tankTopY,
-      neckDropFront: 0.024,
+      neckDropFront: 0.026,
       baseEase: 0.0036,
       drapeFromChest: 0.0,
       hemFlare: 0,
@@ -2105,6 +2105,21 @@ export function buildShrinkwrappedGarment(
       rings: 24,
       segs: 48,
     });
+    // Trim upper armhole lateral vertices so the sleeveless tank strictly hugs the ribcage (never wrapping onto upper arms!)
+    const tPos = baseTank.geometry.getAttribute('position');
+    if (tPos) {
+      for (let i = 0; i < tPos.count; i++) {
+        const px = tPos.getX(i);
+        const py = tPos.getY(i);
+        const upperFrac = THREE.MathUtils.clamp((py - (env.chestY - 0.06)) / 0.11, 0, 1);
+        const maxSideX = THREE.MathUtils.lerp(0.155, 0.132, upperFrac);
+        if (Math.abs(px) > maxSideX) {
+          tPos.setX(i, Math.sign(px) * maxSideX);
+        }
+      }
+      tPos.needsUpdate = true;
+      baseTank.geometry.computeVertexNormals();
+    }
     baseTank.material = baseBlackMat;
     group.add(baseTank);
 
@@ -2126,7 +2141,7 @@ export function buildShrinkwrappedGarment(
         new THREE.Vector3(xStrap, yBack, zBack),
       ]);
       const segs = 24;
-      const halfW = 0.012;
+      const halfW = 0.013;
       const pos: number[] = [];
       const idx: number[] = [];
       for (let i = 0; i <= segs; i++) {
@@ -2151,13 +2166,13 @@ export function buildShrinkwrappedGarment(
 
   // =========================================================================
   // 0. INITIAL MANNEQUIN BASEWEAR ONLY (before user creates any garment in CREATE)
-  // Female: fitted black tank top WITH clean vertical straps (zero cap sleeves!) + seamless fitted short black shorts
+  // Female: fitted black tank top WITH clean vertical straps (zero armhole wings!) + seamless fitted short black shorts
   // Male: seamless fitted short black shorts ONLY (bare torso)
   // =========================================================================
   if (basewearOnly) {
-    addFittedBlackBaseShorts(env.hipsY + 0.068);
+    addFittedBlackBaseShorts(env.hipsY + 0.080);
     if (bodyType !== 'male') {
-      addFittedBlackTankTop(env.waistY - 0.012);
+      addFittedBlackTankTop(env.waistY - 0.032);
     }
     return { group, textures: allTextures, clothSims, physicsProfile };
   }

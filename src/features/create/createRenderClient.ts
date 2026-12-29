@@ -29,7 +29,8 @@ export interface RenderPlacedDetailPayload {
 }
 
 const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api').replace(/\/+$/, '');
-const FLUX_SPACE_URL = 'https://black-forest-labs-flux-1-schnell.hf.space';
+const FLUX_SCHNELL_URL = 'https://black-forest-labs-flux-1-schnell.hf.space';
+const FLUX_DEV_URL = 'https://black-forest-labs-flux-1-dev.hf.space';
 
 const MATERIAL_EN: Record<string, string> = {
   Хлопок: 'cotton',
@@ -234,37 +235,119 @@ function buildClientPrompt(input: {
     .join(' ');
 }
 
-async function runBrowserFluxSpaceFallback(prompt: string, seed: number): Promise<PhotorealisticRenderResponse> {
-  const startRes = await fetch(`${FLUX_SPACE_URL}/gradio_api/call/infer`, {
+async function runBrowserFluxSpaceVariant(
+  prompt: string,
+  seed: number,
+  variant: 'schnell' | 'dev',
+): Promise<PhotorealisticRenderResponse> {
+  const baseUrl = variant === 'dev' ? FLUX_DEV_URL : FLUX_SCHNELL_URL;
+  const payload =
+    variant === 'dev'
+      ? [prompt, seed, false, 768, 1024, 3.5, 16]
+      : [prompt, seed, false, 768, 1024, 4];
+
+  const startRes = await fetch(`${baseUrl}/gradio_api/call/infer`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: [prompt, seed, false, 768, 1024, 4] }),
+    body: JSON.stringify({ data: payload }),
   });
   if (!startRes.ok) {
-    throw new Error(`AI-студия временно занята (HTTP ${startRes.status}). Попробуйте ещё раз через пару секунд.`);
+    throw new Error(`HTTP ${startRes.status}`);
   }
   const { event_id: eventId } = (await startRes.json()) as { event_id?: string };
-  if (!eventId) throw new Error('AI-студия не вернула идентификатор задачи.');
+  if (!eventId) throw new Error('no_event_id');
 
-  const sseRes = await fetch(`${FLUX_SPACE_URL}/gradio_api/call/infer/${encodeURIComponent(eventId)}`);
+  const sseRes = await fetch(`${baseUrl}/gradio_api/call/infer/${encodeURIComponent(eventId)}`);
   if (!sseRes.ok) {
-    throw new Error(`AI-студия не ответила (HTTP ${sseRes.status}).`);
+    throw new Error(`stream HTTP ${sseRes.status}`);
   }
   const sseText = await sseRes.text();
+  if (/event:\s*error/i.test(sseText)) {
+    throw new Error('quota_busy');
+  }
   const dataMatch = /event:\s*complete[\s\S]*?data:\s*(\[[\s\S]*?\])(?:\r?\n|$)/i.exec(sseText);
   if (!dataMatch?.[1]) {
-    throw new Error('AI-студия сейчас перегружена. Повторите попытку через 5–10 секунд.');
+    throw new Error('no_complete_data');
   }
   const parsed = JSON.parse(dataMatch[1]) as Array<{ url?: string; path?: string }>;
-  const imgUrl = parsed[0]?.url || (parsed[0]?.path ? `${FLUX_SPACE_URL}/gradio_api/file=${parsed[0].path}` : '');
-  if (!imgUrl) throw new Error('Не удалось получить ссылку на сгенерированное фото.');
+  const imgUrl = parsed[0]?.url || (parsed[0]?.path ? `${baseUrl}/gradio_api/file=${parsed[0].path}` : '');
+  if (!imgUrl) throw new Error('empty_url');
 
   return {
     provider: 'flux_space',
-    model: 'FLUX.1-schnell',
+    model: variant === 'dev' ? 'FLUX.1-dev' : 'FLUX.1-schnell',
     imageDataUrl: imgUrl,
     promptUsed: prompt,
   };
+}
+
+async function runBrowserFluxSpaceFallback(prompt: string, seed: number): Promise<PhotorealisticRenderResponse> {
+  // Try FLUX.1-schnell -> wait 2.5s retry -> FLUX.1-dev -> browser AI Horde (Flux.1-Schnell fp8 / SDXL)
+  try {
+    return await runBrowserFluxSpaceVariant(prompt, seed, 'schnell');
+  } catch {
+    await new Promise((r) => setTimeout(r, 2200));
+    try {
+      return await runBrowserFluxSpaceVariant(prompt, seed, 'dev');
+    } catch {
+      // Browser-direct AI Horde fallback with strict headless negative prompt & same seed
+      const submitRes = await fetch('https://aihorde.net/api/v2/generate/async', {
+        method: 'POST',
+        headers: {
+          apikey: '0000000000',
+          'Content-Type': 'application/json',
+          'Client-Agent': 'SAMMI-FashionTech:1.0:browser',
+        },
+        body: JSON.stringify({
+          prompt: `${prompt} ### head, face, eyes, lips, hair, portrait, full head, skull, blazer, long coat, blurry, deformed, watermark`,
+          params: {
+            sampler_name: 'k_euler_a',
+            cfg_scale: 6.5,
+            seed: String(seed),
+            width: 576,
+            height: 768,
+            steps: 20,
+            n: 1,
+          },
+          nsfw: false,
+          censor_nsfw: true,
+          trusted_workers: false,
+          slow_workers: true,
+          r2: true,
+          models: ['Flux.1-Schnell fp8 (Compact)', 'AlbedoBase XL 3.1', 'AlbedoBase XL (SDXL)', 'Juggernaut XL'],
+        }),
+      });
+      if (!submitRes.ok) {
+        throw new Error('AI-студия сейчас перегружена. Повторите попытку через 5–10 секунд.');
+      }
+      const { id } = (await submitRes.json()) as { id?: string };
+      if (!id) throw new Error('AI-студия сейчас перегружена. Повторите попытку через 5–10 секунд.');
+      for (let i = 0; i < 18; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const chk = (await (await fetch(`https://aihorde.net/api/v2/generate/check/${encodeURIComponent(id)}`)).json()) as {
+          done?: boolean;
+          faulted?: boolean;
+        };
+        if (chk.faulted) break;
+        if (chk.done) {
+          const st = (await (await fetch(`https://aihorde.net/api/v2/generate/status/${encodeURIComponent(id)}`)).json()) as {
+            generations?: Array<{ img?: string; model?: string }>;
+          };
+          const gen = st.generations?.[0];
+          if (gen?.img) {
+            return {
+              provider: 'aihorde',
+              model: gen.model || 'FLUX.1-Schnell',
+              imageDataUrl: gen.img.startsWith('http') ? gen.img : `data:image/webp;base64,${gen.img}`,
+              promptUsed: prompt,
+            };
+          }
+          break;
+        }
+      }
+      throw new Error('AI-студия сейчас перегружена. Повторите попытку через 5–10 секунд.');
+    }
+  }
 }
 
 export async function fetchRenderStatus(): Promise<RenderStatus> {

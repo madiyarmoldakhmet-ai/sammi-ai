@@ -192,6 +192,7 @@ const DICT: Record<SammiLang, Record<string, string>> = {
     cart_pay_btn: 'Перейти к оплате',
     // Account
     acc_kicker: 'Личный кабинет',
+    acc_photo_badge: 'Фото',
     acc_brand_kicker: 'Аккаунт SAMMI',
     acc_profile_default: 'Ваш профиль',
     acc_sign_out: 'Выйти из аккаунта',
@@ -414,6 +415,7 @@ const DICT: Record<SammiLang, Record<string, string>> = {
     cart_pay_btn: 'Төлемге өту',
     // Account
     acc_kicker: 'Жеке кабинет',
+    acc_photo_badge: 'Фото',
     acc_brand_kicker: 'SAMMI аккаунты',
     acc_profile_default: 'Сіздің профиліңіз',
     acc_sign_out: 'Аккаунттан шығу',
@@ -636,6 +638,7 @@ const DICT: Record<SammiLang, Record<string, string>> = {
     cart_pay_btn: 'Proceed to Payment',
     // Account
     acc_kicker: 'My Account',
+    acc_photo_badge: 'Photo',
     acc_brand_kicker: 'SAMMI Account',
     acc_profile_default: 'Your Profile',
     acc_sign_out: 'Sign Out',

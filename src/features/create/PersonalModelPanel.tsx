@@ -107,7 +107,12 @@ export function PersonalModelPanel({
   async function handleGenerateAll4() {
     setGeneratingAll(true);
     setError(null);
-    for (const angle of ANGLES) {
+    for (let i = 0; i < ANGLES.length; i++) {
+      const angle = ANGLES[i]!;
+      if (i > 0) {
+        // Gentle pacing between angles prevents ZeroGPU burst throttling
+        await new Promise((r) => setTimeout(r, 1500));
+      }
       setActiveAngleIdx(angle.dir);
       try {
         const res = await generatePhotorealisticLookbook({

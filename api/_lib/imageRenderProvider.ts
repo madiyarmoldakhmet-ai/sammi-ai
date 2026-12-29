@@ -287,11 +287,17 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
       ? 'paired with minimalist black shoes'
       : 'paired with short fitted black athletic shorts';
 
-  // Build crisp, high-visibility placed detail phrases FIRST (front-loaded so FLUX always renders them!)
+  // Build crisp, high-visibility placed detail phrases filtered to the visible side of the current camera angle!
   const detailPhrases: string[] = [];
   if (req.placedDetails && req.placedDetails.length > 0) {
+    const visibleDetails = req.placedDetails.filter((d) => {
+      const z = d.zone.toLowerCase();
+      if (req.angle === 'front') return !z.startsWith('back');
+      if (req.angle === 'back') return !z.startsWith('front');
+      return true;
+    });
     const grouped = new Map<string, { count: number; desc: string; zone: string; color: string }>();
-    for (const d of req.placedDetails) {
+    for (const d of visibleDetails) {
       const desc = PLACED_DETAIL_EN[d.kind] ?? 'decorative couture detail';
       const color = d.colorHex && d.colorHex !== 'fabric' ? describeColorEn(d.colorHex, '') : '';
       const k = `${desc}|${d.zone}|${color}`;
@@ -515,7 +521,7 @@ async function runFluxSpaceRender(prompt: string, seed: number, variant: 'schnel
       : [prompt, seed, false, 768, 1024, 4];
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const timeout = setTimeout(() => controller.abort(), variant === 'dev' ? 8_500 : 7_500);
   try {
     const startRes = await fetch(`${baseUrl}/gradio_api/call/infer`, {
       method: 'POST',
@@ -652,14 +658,11 @@ export async function runPhotorealisticRender(
   if (auth.provider === 'huggingface') return runHuggingFaceRender(prompt, auth.key, seed);
   if (auth.provider === 'gemini') return runGeminiImageRender(req, prompt, auth.key);
 
-  // Consistent FLUX-family chain with deterministic seed: FLUX.1-schnell -> FLUX.1-dev -> AI Horde FLUX/SDXL (with strict headless negative prompt)
+  // Fast FLUX.1-schnell Space call inside Vercel 10s limit; if ZeroGPU is momentarily rate-limited on Vercel IP,
+  // return clean 503 immediately so the browser smoothly uses the user's own IP quota across FLUX.1-schnell -> FLUX.1-dev -> AI Horde (zero 502 timeouts!)
   try {
     return await runFluxSpaceRender(prompt, seed, 'schnell');
   } catch {
-    try {
-      return await runFluxSpaceRender(prompt, seed, 'dev');
-    } catch {
-      return await runAiHordeRender(prompt, seed, req.details.length === 'cropped');
-    }
+    throw new ApiError(503, 'flux_space_busy', 'FLUX Studio temporarily busy on server IP; client fallback active.');
   }
 }

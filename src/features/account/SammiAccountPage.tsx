@@ -225,7 +225,7 @@ export function SammiAccountPage() {
             {registeredUser ? (
               <>
                 <span className="absolute -bottom-1 -right-1 rounded-full bg-ink px-1.5 py-0.5 text-[10px] font-semibold text-paper group-hover:bg-brand-500">
-                  {avatarBusy ? '…' : 'Фото'}
+                  {avatarBusy ? '…' : t('acc_photo_badge')}
                 </span>
                 <input
                   type="file"
