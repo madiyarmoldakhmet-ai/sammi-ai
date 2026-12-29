@@ -1616,6 +1616,7 @@ export function buildShrinkwrappedGarment(
     foldAmp: number;
     rings: number;
     segs: number;
+    skipClothSim?: boolean;
   }): { mesh: THREE.Mesh; sampleR: (y: number, theta: number) => number; sampleCollar: (theta: number) => { r: number; y: number } } => {
     const {
       yBottom,
@@ -1859,17 +1860,19 @@ export function buildShrinkwrappedGarment(
       ? 4
       : Math.max(yokeRings + Math.round(rings * (isLongDrape ? 0.34 : 0.44)), yokeRings + 6);
 
-    clothSims.push(
-      new VerletClothSimulation({
-        geometry: geom,
-        rings: totalRings,
-        segs,
-        pinTopRings,
-        profile: physicsProfile,
-        minRadiusPerVert,
-        isLongDrape,
-      }),
-    );
+    if (!opts.skipClothSim) {
+      clothSims.push(
+        new VerletClothSimulation({
+          geometry: geom,
+          rings: totalRings,
+          segs,
+          pinTopRings,
+          profile: physicsProfile,
+          minRadiusPerVert,
+          isLongDrape,
+        }),
+      );
+    }
 
     return { mesh, sampleR: evalRadius, sampleCollar };
   };
@@ -2059,6 +2062,7 @@ export function buildShrinkwrappedGarment(
         foldAmp: 0.00015,
         rings: 18,
         segs: 48,
+        skipClothSim: true,
       });
       shortsPelvis.material = baseBlackMat;
       group.add(shortsPelvis);
@@ -2098,27 +2102,28 @@ export function buildShrinkwrappedGarment(
       metalness: 0.04,
       side: THREE.DoubleSide,
     });
-    const tankTopY = Math.min(env.chestY + 0.015, env.shoulderY - 0.078);
+    const tankTopY = Math.min(env.chestY + 0.008, env.shoulderY - 0.088);
     const { mesh: baseTank, sampleR: tankSampleR } = buildContouredTorsoMesh({
       yBottom: bottomY,
       yTopBack: tankTopY,
-      neckDropFront: 0.026,
-      baseEase: 0.0036,
+      neckDropFront: 0.024,
+      baseEase: 0.0034,
       drapeFromChest: 0.0,
       hemFlare: 0,
       pleatAmp: 0,
-      foldAmp: 0.00015,
+      foldAmp: 0.00012,
       rings: 24,
       segs: 48,
+      skipClothSim: true,
     });
-    // Trim upper armhole lateral vertices so the sleeveless tank strictly hugs the ribcage (never wrapping onto upper arms!)
+    // Trim upper armhole lateral vertices cleanly (with skipClothSim=true so Verlet NEVER snaps them back out!)
     const tPos = baseTank.geometry.getAttribute('position');
     if (tPos) {
       for (let i = 0; i < tPos.count; i++) {
         const px = tPos.getX(i);
         const py = tPos.getY(i);
-        const upperFrac = THREE.MathUtils.clamp((py - (env.chestY - 0.08)) / 0.12, 0, 1);
-        const maxSideX = THREE.MathUtils.lerp(0.116, 0.098, upperFrac);
+        const upperFrac = THREE.MathUtils.clamp((py - (env.waistY + 0.04)) / Math.max(0.08, tankTopY - (env.waistY + 0.04)), 0, 1);
+        const maxSideX = THREE.MathUtils.lerp(0.122, 0.102, Math.pow(upperFrac, 0.75));
         if (Math.abs(px) > maxSideX) {
           tPos.setX(i, Math.sign(px) * maxSideX);
         }
@@ -2468,7 +2473,7 @@ export function buildShrinkwrappedGarment(
         // Continuous U-shaped strip: front waistband -> lower crotch under-arch -> back waistband
         // Taper radial offset inward at left/right edges so bridge blends invisibly into both leg panels!
         const arcHalf = 0.72;
-        const bridgeBottomY = crotchY - 0.032;
+        const bridgeBottomY = crotchY - (legStyle === 'wide' ? 0.018 : 0.030);
         for (let r = 0; r <= bRows; r++) {
           const rf = r / bRows;
           const isFront = rf < 0.44;
@@ -2478,8 +2483,8 @@ export function buildShrinkwrappedGarment(
             const cf = c / bCols;
             const sNorm = cf * 2 - 1; // -1 .. +1
             // Smoothly feather the bridge's side margins slightly inward so it never casts a hard step crease
-            const edgeFeather = 1 - Math.pow(Math.abs(sNorm), 2.4) * 0.45;
-            const localEase = ease * (0.72 + 0.28 * edgeFeather);
+            const edgeFeather = 1 - Math.pow(Math.abs(sNorm), 2.4) * 0.35;
+            const localEase = (ease + (legStyle === 'wide' ? 0.012 : 0)) * (0.80 + 0.20 * edgeFeather);
             let x: number;
             let y: number;
             let z: number;
@@ -3051,13 +3056,21 @@ export function buildShrinkwrappedGarment(
       pGeom.computeVertexNormals();
       group.add(new THREE.Mesh(pGeom, trimMat));
     } else {
-      const pH = details.pockets === 'cargo' ? 0.105 : details.pockets === 'welt' ? 0.016 : 0.088;
-      const pW = details.pockets === 'cargo' ? 0.082 : 0.072;
+      // Matte tonal pocket material (zero overhead specular sheen glare on welt top edges!)
+      const pocketMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(fabric.hex).multiplyScalar(isLightHex(fabric.hex) ? 0.88 : 1.28),
+        roughness: 0.90,
+        metalness: 0.0,
+      });
+      const isWelt = details.pockets === 'welt';
+      const pH = details.pockets === 'cargo' ? 0.105 : isWelt ? 0.009 : 0.088;
+      const pW = details.pockets === 'cargo' ? 0.082 : isWelt ? 0.064 : 0.072;
+      const pD = isWelt ? 0.0028 : 0.006;
       const pY = details.pockets === 'patch' ? env.chestY - 0.05 : yBottom + Math.min(0.24, frontBodyH * 0.32);
       for (const side of [-1, 1]) {
         const theta = side * 0.46;
-        const rad = sampleR(pY, theta) + 0.0055;
-        const pMesh = new THREE.Mesh(new THREE.BoxGeometry(pW, pH, 0.007), trimMat);
+        const rad = sampleR(pY, theta) + (isWelt ? 0.0025 : 0.005);
+        const pMesh = new THREE.Mesh(new THREE.BoxGeometry(pW, pH, pD), pocketMat);
         pMesh.position.set(Math.sin(theta) * rad, pY, Math.cos(theta) * rad);
         pMesh.rotation.y = theta;
         group.add(pMesh);

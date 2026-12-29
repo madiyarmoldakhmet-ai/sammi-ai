@@ -126,7 +126,7 @@ describe('imageRenderProvider', () => {
     expect(dressPrompt).toContain('with long sleeves');
     expect(dressPrompt).toContain('lace trim along the bottom hem');
     expect(dressPrompt).toContain('lace trim on the sleeve cuffs');
-    expect(dressPrompt).toContain('collarbone to shoes');
+    expect(dressPrompt).toContain('collarbone down to the ankle hem');
 
     const hoodie = RenderRequestSchema.parse({
       garmentType: 'hoodie',

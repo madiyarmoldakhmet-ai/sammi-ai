@@ -238,15 +238,19 @@ export async function runGeminiCreateChat(
 
   parts.push({ text: promptText });
 
-  const fallbackModels = Array.from(
-    new Set([cfg.model, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash']),
-  );
+  // Retry live Gemini 3.5/3.8 models cleanly (gemini-2.x models are retired); second pass after brief backoff absorbs transient 429/503 spikes
+  const primaryModels = Array.from(new Set([cfg.model, 'gemini-3.5-flash-lite', 'gemini-3.8-flash']));
+  const attemptQueue = [...primaryModels, 'gemini-3.5-flash-lite'];
 
   let lastError: Error | null = null;
   let text = '';
   let usedModel = cfg.model;
 
-  for (const modelName of fallbackModels) {
+  for (let attemptIdx = 0; attemptIdx < attemptQueue.length; attemptIdx++) {
+    const modelName = attemptQueue[attemptIdx]!;
+    if (attemptIdx === primaryModels.length) {
+      await new Promise((r) => setTimeout(r, 1400));
+    }
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 11_000);

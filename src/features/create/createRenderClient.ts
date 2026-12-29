@@ -363,21 +363,25 @@ export function buildClientPrompt(input: {
     isMidi;
   const companion = isBottom
     ? input.bodyType === 'male'
-      ? 'bare torso and minimalist black shoes'
+      ? 'bare torso'
       : isLowRise
-        ? 'paired with a fitted black cropped ribbed tank top showing bare waist above the low waistband and minimalist black shoes'
-        : 'paired with a fitted black tank top and minimalist black shoes'
+        ? 'paired with a fitted black cropped ribbed tank top showing bare waist above the low waistband'
+        : 'paired with a fitted black ribbed tank top'
     : input.garmentType === 'dress'
-      ? 'paired with minimalist black shoes'
+      ? 'clean studio styling'
       : 'paired with short fitted black athletic shorts';
   const frameBounds =
     input.directionIndex === 2
-      ? isFullLength
-        ? 'cropped tightly from the nape of the neck to shoes (upper frame edge cuts below the chin/occiput)'
-        : 'cropped tightly from the nape of the neck to mid-thigh (upper frame edge cuts below the occiput)'
-      : isFullLength
-        ? 'cropped tightly from the collarbone to shoes (upper frame edge cuts right below the chin)'
-        : 'cropped tightly from the collarbone to knees (upper frame edge cuts right below the chin)';
+      ? isBottom
+        ? 'cropped tightly from the upper back below the shoulders down to the ankle hem'
+        : isFullLength
+          ? 'cropped tightly from the nape of the neck to the ankle hem (top edge slices below the shoulders/neck)'
+          : 'cropped tightly from the nape of the neck to mid-thigh (top edge slices right across the base of the neck)'
+      : isBottom
+        ? 'cropped tightly from the upper chest below the collarbone down to the ankle hem (waist-and-legs fashion catalog crop)'
+        : isFullLength
+          ? 'cropped tightly from the collarbone down to the ankle hem (top edge slices right across the collarbone)'
+          : 'cropped tightly from the collarbone to knees (top edge slices right below the chin)';
 
   return [
     `E-commerce fashion lookbook studio photograph, ${angleMap[input.directionIndex]}, ${frameBounds}.`,

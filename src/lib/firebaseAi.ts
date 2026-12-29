@@ -10,7 +10,7 @@ const firebaseConfig = {
   appId: '1:1022326858431:web:c4047c4aea1bece9c8dc0a',
 };
 
-export const FIREBASE_AI_MODEL = 'gemini-2.5-flash';
+export const FIREBASE_AI_MODEL = 'gemini-3.5-flash-lite';
 
 function getFirebaseApp() {
   const existing = getApps();

@@ -246,6 +246,12 @@ export function interpretDesignPrompt(
     notes.push('Длина: миди');
   }
 
+  // If user asked for hoodie without specifying material, default to matte cotton fleece (not silk!)
+  if (garmentType === 'hoodie' && !materialType) {
+    materialType = 'Хлопок';
+    notes.push('Материал: плотный хлопковый футер');
+  }
+
   // Smart jacket subtypes: tailored blazer vs leather moto vs denim jacket
   if (garmentType === 'jacket') {
     if (/(пиджак|блейзер|жакет|blazer|suit)/i.test(q)) {
