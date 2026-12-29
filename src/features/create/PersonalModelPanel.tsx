@@ -84,6 +84,7 @@ export function PersonalModelPanel({
         weightKg: buyerProfile.weightKg ?? weightKg,
         measurementsText,
         faceReferenceNote: true,
+        facePhotoUrl: faceUrl,
         directionIndex,
         userPrompt,
       });

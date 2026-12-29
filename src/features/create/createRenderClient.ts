@@ -176,6 +176,7 @@ export async function generatePhotorealisticLookbook(input: {
   weightKg: number;
   measurementsText?: string;
   faceReferenceNote?: boolean;
+  facePhotoUrl?: string | null;
   directionIndex: ViewDirectionIndex;
   userPrompt?: string;
   referenceImageDataUrl?: string | null;
@@ -195,9 +196,11 @@ export async function generatePhotorealisticLookbook(input: {
         bodyType: input.bodyType,
         heightCm: input.heightCm,
         weightKg: input.weightKg,
+        measurementsText: input.measurementsText,
         angle: directionToAngle(input.directionIndex),
         userPrompt: input.userPrompt,
         referenceImageDataUrl: input.referenceImageDataUrl ?? null,
+        facePhotoUrl: input.facePhotoUrl ?? null,
       }),
     });
 

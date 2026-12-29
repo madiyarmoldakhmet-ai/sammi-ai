@@ -30,6 +30,8 @@ export const RenderRequestSchema = z.object({
     hood: z.boolean(),
     length: z.string().max(40),
     lengthAdjustCm: z.number().min(-25).max(25).optional(),
+    waistRise: z.enum(['low', 'mid', 'high']).optional(),
+    legStyle: z.enum(['straight', 'flare', 'wide', 'skinny']).optional(),
     fit: z.string().max(40),
     pattern: z.string().max(40),
     printText: z.string().max(40),
@@ -38,9 +40,11 @@ export const RenderRequestSchema = z.object({
   bodyType: z.enum(['female', 'male', 'neutral']).default('female'),
   heightCm: z.number().min(140).max(210).default(168),
   weightKg: z.number().min(35).max(140).default(56),
+  measurementsText: z.string().max(300).optional(),
   angle: z.enum(['front', 'right', 'back', 'left']).default('front'),
   userPrompt: z.string().max(600).optional(),
   referenceImageDataUrl: z.string().max(4_000_000).nullable().optional(),
+  facePhotoUrl: z.string().max(4_000_000).nullable().optional(),
 });
 
 export type RenderRequest = z.infer<typeof RenderRequestSchema>;
@@ -106,19 +110,43 @@ function describeColorEn(hex: string, shadeRu: string): string {
   return shadeRu;
 }
 
-export function buildEditorialRenderPrompt(req: RenderRequest): string {
-  const garment = GARMENT_EN[req.garmentType];
+export function buildEditorialRenderPrompt(req: RenderRequest, faceIdentityDesc?: string): string {
+  const isFlare = req.details.legStyle === 'flare' || /кл[её]ш|flare|bell[- ]?bottom/i.test(req.userPrompt ?? '');
+  const isWide = req.details.legStyle === 'wide' || /труб|палаццо|широк|wide[- ]?leg/i.test(req.userPrompt ?? '');
+  const isLowRise = req.details.waistRise === 'low' || /низк\w*\s+посадк|low[- ]?rise/i.test(req.userPrompt ?? '');
+  const isHighRise = req.details.waistRise === 'high' || /высок\w*\s+посадк|high[- ]?rise/i.test(req.userPrompt ?? '');
+
+  let garment = GARMENT_EN[req.garmentType];
+  if (req.garmentType === 'jeans' && isFlare) {
+    garment = isLowRise
+      ? 'Y2K ULTRA LOW-RISE DRAMATIC BELL-BOTTOM FLARE JEANS (tightly fitted through hips, thighs, and knees, then flaring out dramatically wide from knee to floor-grazing hem; very low-rise waistband sitting low on the hip bones below the navel)'
+      : 'DRAMATIC BELL-BOTTOM FLARE JEANS (tightly fitted through hips, thighs, and knees, then flaring out dramatically wide from knee to floor-grazing hem)';
+  } else if (req.garmentType === 'jeans' && isLowRise) {
+    garment = 'ultra low-rise designer denim jeans with waistband sitting low on the hip bones below the belly button';
+  } else if (req.garmentType === 'trousers' && isFlare) {
+    garment = 'tailored dramatic flare bell-bottom trousers fitted to the knee and wide flared to the floor';
+  } else if ((req.garmentType === 'jeans' || req.garmentType === 'trousers') && isWide) {
+    garment = `wide-leg palazzo ${req.garmentType}`;
+  }
+
   const body = BODY_EN[req.bodyType];
   const angle = ANGLE_EN[req.angle];
   const colorEn = describeColorEn(req.fabricHex, req.fabricShade);
 
   const isBottom = req.garmentType === 'trousers' || req.garmentType === 'jeans' || req.garmentType === 'skirt';
   const companion = isBottom
-    ? 'paired with a simple neutral off-white fitted knit top and minimalist black leather shoes'
-    : 'paired with minimalist dark tailored trousers and clean black studio boots';
+    ? isLowRise
+      ? 'paired with a fitted black cropped ribbed tank top showing the bare midriff and navel above the low-rise waistband, and minimalist black shoes'
+      : 'paired with a fitted black ribbed tank top and minimalist black leather shoes'
+    : 'paired with fitted black shorts and clean black studio shoes';
 
   const detailBits: string[] = [];
   if (req.details.fit && req.details.fit !== 'regular') detailBits.push(`${req.details.fit} fit`);
+  if (isBottom && isLowRise) detailBits.push('very low-rise waist sitting low on the hip bones 8cm below the navel');
+  else if (isBottom && isHighRise) detailBits.push('high-waisted rise above natural waist');
+  if ((req.garmentType === 'jeans' || req.garmentType === 'trousers') && isFlare) {
+    detailBits.push('extreme wide flared bell-bottom cuffs from knee to floor, NOT straight-leg, NOT skinny');
+  }
   if (req.details.length === 'cropped') {
     detailBits.push(
       req.garmentType === 'skirt' || req.garmentType === 'dress'
@@ -164,14 +192,17 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   }
   if (req.details.printText.trim()) detailBits.push(`minimalist chest typography "${req.details.printText.trim()}"`);
 
-  const extra = req.userPrompt?.trim() ? ` Additional styling note: ${req.userPrompt.trim()}.` : '';
+  const extra = req.userPrompt?.trim() ? ` User design request: ${req.userPrompt.trim()}.` : '';
+  const bodyProps = `${Math.round(req.heightCm)} cm tall, ${Math.round(req.weightKg)} kg build${req.measurementsText ? `, exact body measurements: ${req.measurementsText}` : ''}`;
 
   return [
-    `High-fashion luxury lookbook studio photograph, ${angle}.`,
-    `A real ${body} (${Math.round(req.heightCm)} cm tall, ${Math.round(req.weightKg)} kg build) standing naturally on a seamless warm off-white studio cyclorama.`,
-    `Wearing a bespoke ${colorEn} ${garment} crafted from ${colorEn} (${req.fabricHex}) ${req.fabricMaterial} (${req.fabricName}${req.fabricComposition ? `, ${req.fabricComposition}` : ''}), ${companion}.`,
+    `WIDE FULL-BODY HEAD-TO-TOE STUDIO FASHION PORTRAIT (MUST SHOW COMPLETE HEAD, FULL CLEAR FACE, ENTIRE OUTFIT, AND SHOES FROM HEAD TO TOE — DO NOT CROP THE HEAD OR FACE), ${angle}.`,
+    faceIdentityDesc
+      ? `Subject: ${faceIdentityDesc}. Body proportions strictly: ${body} (${bodyProps}).`
+      : `A real ${body} (${bodyProps}) standing naturally in full view on a seamless warm off-white studio cyclorama.`,
+    `Wearing bespoke ${colorEn} ${garment} crafted from ${colorEn} (${req.fabricHex}) ${req.fabricMaterial} (${req.fabricName}${req.fabricComposition ? `, ${req.fabricComposition}` : ''}), ${companion}.`,
     detailBits.length > 0 ? `Tailoring details: ${detailBits.join(', ')}.` : '',
-    `Photorealistic real-world fabric physics, natural gravity folds, crisp stitching, authentic textile weave texture, soft diffused fashion softbox lighting, 85mm lens, Massimo Dutti / Zara Studio campaign quality, no text watermarks.${extra}`,
+    `Photorealistic real-world fabric physics, natural gravity folds, crisp stitching, authentic textile weave texture, soft diffused fashion softbox lighting, full-length 50mm lens shot with generous headroom above head and below shoes, Zara Studio / Massimo Dutti campaign quality, no text watermarks.${extra}`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -278,16 +309,76 @@ async function runHuggingFaceRender(prompt: string, token: string): Promise<Rend
   };
 }
 
-async function runGeminiImageRender(req: RenderRequest, prompt: string, key: string): Promise<RenderResult> {
-  const model = process.env.GEMINI_IMAGE_MODEL?.trim() || 'gemini-2.5-flash-image';
-  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
-
-  if (req.referenceImageDataUrl) {
-    const match = req.referenceImageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-    if (match) {
-      parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
+async function resolveImageToInline(urlOrData: string): Promise<{ mime_type: string; data: string } | null> {
+  const match = urlOrData.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (match) {
+    return { mime_type: match[1]!, data: match[2]! };
+  }
+  if (/^https?:\/\//i.test(urlOrData)) {
+    try {
+      const r = await fetch(urlOrData);
+      if (!r.ok) return null;
+      const mime = (r.headers.get('content-type') || 'image/jpeg').split(';')[0]!.trim();
+      const buf = Buffer.from(await r.arrayBuffer());
+      return { mime_type: mime.startsWith('image/') ? mime : 'image/jpeg', data: buf.toString('base64') };
+    } catch {
+      return null;
     }
   }
+  return null;
+}
+
+async function describeFaceWithGeminiVision(
+  faceInline: { mime_type: string; data: string },
+  key: string,
+): Promise<string | undefined> {
+  try {
+    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash-lite';
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { inline_data: faceInline },
+                {
+                  text: 'Describe ONLY the person face and hair in this photo in 1 concise English sentence for a studio fashion photographer (ethnicity/heritage, approximate age, hair color/length/texture/parting, eye shape and color, eyebrows, nose, lips, skin tone, facial structure). Do NOT mention clothes, background, height, or weight.',
+                },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 120 },
+        }),
+      },
+    );
+    if (!res.ok) return undefined;
+    const json = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const txt = json.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text?.trim();
+    return txt || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function runGeminiImageRender(req: RenderRequest, prompt: string, key: string): Promise<RenderResult> {
+  const model = process.env.GEMINI_IMAGE_MODEL?.trim() || 'gemini-2.5-flash-image';
+  const parts: Array<Record<string, unknown>> = [];
+
+  const faceSource = req.facePhotoUrl || req.referenceImageDataUrl;
+  const faceInline = faceSource ? await resolveImageToInline(faceSource) : null;
+  if (faceInline) {
+    parts.push({ inline_data: faceInline });
+  }
+  const finalPrompt = req.facePhotoUrl && faceInline
+    ? `CRITICAL IDENTITY PRESERVATION: The attached image is the user's real face photo. Generate a full-body head-to-toe studio fashion photograph of THIS EXACT PERSON — preserve their exact face, eyes, nose, lips, hairstyle, skin tone, and likeness 100% faithfully, while strictly matching the body height/weight/measurements specified below. ${prompt}`
+    : prompt;
+  parts.push({ text: finalPrompt });
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
@@ -326,7 +417,7 @@ async function runGeminiImageRender(req: RenderRequest, prompt: string, key: str
     provider: 'gemini',
     model,
     imageDataUrl: `data:${inline.mimeType || 'image/png'};base64,${inline.data}`,
-    promptUsed: prompt,
+    promptUsed: finalPrompt,
   };
 }
 
@@ -462,6 +553,31 @@ export async function runPhotorealisticRender(
   req: RenderRequest,
   auth: { provider: ImageRenderProviderId; key: string },
 ): Promise<RenderResult> {
+  const geminiKey = process.env.GEMINI_IMAGE_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim() || '';
+
+  // 1. When user uploaded a personal face photo: try REAL Gemini Image-to-Image face preservation FIRST!
+  if (req.facePhotoUrl && geminiKey) {
+    const basePrompt = buildEditorialRenderPrompt(req);
+    try {
+      return await runGeminiImageRender(req, basePrompt, geminiKey);
+    } catch {
+      // If Gemini Image quota is unavailable on this key, extract REAL facial appearance via Gemini Vision
+      // and feed it into FLUX full-body portrait so the uploaded face photo is genuinely analyzed!
+      const faceInline = await resolveImageToInline(req.facePhotoUrl);
+      const faceDesc = faceInline ? await describeFaceWithGeminiVision(faceInline, geminiKey) : undefined;
+      const visionPrompt = buildEditorialRenderPrompt(req, faceDesc);
+      try {
+        const fluxRes = await runFluxSpaceRender(visionPrompt);
+        return {
+          ...fluxRes,
+          model: faceDesc ? 'Gemini Vision + FLUX.1-schnell' : fluxRes.model,
+        };
+      } catch {
+        return await runAiHordeRender(visionPrompt);
+      }
+    }
+  }
+
   const prompt = buildEditorialRenderPrompt(req);
   if (auth.provider === 'fal') return runFalRender(prompt, auth.key);
   if (auth.provider === 'huggingface') return runHuggingFaceRender(prompt, auth.key);
