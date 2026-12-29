@@ -1054,3 +1054,80 @@ export function useT() {
   const lang = useI18nStore((s) => s.lang);
   return (key: string): string => DICT[lang]?.[key] ?? DICT.ru[key] ?? key;
 }
+
+const MATERIAL_I18N: Record<string, { kz: string; en: string }> = {
+  Все: { kz: 'Барлығы', en: 'All' },
+  Хлопок: { kz: 'Мақта', en: 'Cotton' },
+  Шерсть: { kz: 'Жүн', en: 'Wool' },
+  Кашемир: { kz: 'Кашемир', en: 'Cashmere' },
+  Шёлк: { kz: 'Жібек', en: 'Silk' },
+  Лён: { kz: 'Зығыр', en: 'Linen' },
+  Деним: { kz: 'Деним', en: 'Denim' },
+  Твид: { kz: 'Твид', en: 'Tweed' },
+  Вельвет: { kz: 'Вельвет', en: 'Velvet' },
+  'Эко-кожа': { kz: 'Эко-былғары', en: 'Eco-Leather' },
+  Полиэстер: { kz: 'Полиэстер', en: 'Polyester' },
+};
+
+const COLOR_FAMILY_SHORT_I18N: Record<string, { kz: string; en: string }> = {
+  purple: { kz: 'Күлгін', en: 'Purple' },
+  pink: { kz: 'Қызғылт', en: 'Pink' },
+  red: { kz: 'Қызыл', en: 'Red' },
+  burgundy: { kz: 'Бордо', en: 'Burgundy' },
+  terracotta: { kz: 'Терракота', en: 'Terracotta' },
+  yellow: { kz: 'Сары', en: 'Yellow' },
+  beige: { kz: 'Беж', en: 'Beige' },
+  brown: { kz: 'Қоңыр', en: 'Brown' },
+  milk: { kz: 'Ақ / сүтті', en: 'White / Milk' },
+  gray: { kz: 'Сұр', en: 'Gray' },
+  black: { kz: 'Қара', en: 'Black' },
+  emerald: { kz: 'Зүбәржат', en: 'Emerald' },
+  mint: { kz: 'Жалбыз', en: 'Mint' },
+  sky: { kz: 'Көгілдір', en: 'Sky Blue' },
+  blue: { kz: 'Көк', en: 'Blue' },
+  navy: { kz: 'Қою көк', en: 'Navy' },
+};
+
+const MEASURE_FIELD_I18N: Record<string, { ruShort: string; kzShort: string; enShort: string; kzLabel: string; enLabel: string }> = {
+  heightCm: { ruShort: 'Рост', kzShort: 'Бойы', enShort: 'Height', kzLabel: 'Бойы (см)', enLabel: 'Height (cm)' },
+  chestCm: { ruShort: 'Грудь', kzShort: 'Кеуде', enShort: 'Bust / Chest', kzLabel: 'Кеуде айналымы (см)', enLabel: 'Bust / Chest (cm)' },
+  waistCm: { ruShort: 'Талия', kzShort: 'Бел', enShort: 'Waist', kzLabel: 'Бел айналымы (см)', enLabel: 'Waist (cm)' },
+  hipsCm: { ruShort: 'Бёдра', kzShort: 'Бөксе', enShort: 'Hips', kzLabel: 'Бөксе айналымы (см)', enLabel: 'Hips (cm)' },
+  shoulderWidthCm: { ruShort: 'Плечи', kzShort: 'Иық', enShort: 'Shoulders', kzLabel: 'Иық ені (см)', enLabel: 'Shoulder Width (cm)' },
+  sleeveLengthCm: { ruShort: 'Рукав', kzShort: 'Жең', enShort: 'Sleeve', kzLabel: 'Жең ұзындығы (см)', enLabel: 'Sleeve Length (cm)' },
+  garmentLengthCm: { ruShort: 'Длина', kzShort: 'Ұзындығы', enShort: 'Length', kzLabel: 'Бұйым ұзындығы (см)', enLabel: 'Garment Length (cm)' },
+  inseamCm: { ruShort: 'Нога', kzShort: 'Аяқ', enShort: 'Inseam', kzLabel: 'Аяқ ұзындығы (см)', enLabel: 'Inseam (cm)' },
+};
+
+export function localizeMaterialType(material: string, lang: SammiLang): string {
+  if (lang === 'ru') return material;
+  return MATERIAL_I18N[material]?.[lang] ?? material;
+}
+
+export function localizeColorFamilyShort(id: string, fallbackRu: string, lang: SammiLang): string {
+  if (lang === 'ru') return fallbackRu.split(' ')[0] ?? fallbackRu;
+  return COLOR_FAMILY_SHORT_I18N[id]?.[lang] ?? fallbackRu.split(' ')[0] ?? fallbackRu;
+}
+
+export function localizeMeasurementShort(key: string, fallbackRu: string, lang: SammiLang): string {
+  const row = MEASURE_FIELD_I18N[key];
+  if (!row) return fallbackRu;
+  return lang === 'en' ? row.enShort : lang === 'kz' ? row.kzShort : row.ruShort;
+}
+
+export function localizeMeasurementLabel(key: string, fallbackRu: string, lang: SammiLang): string {
+  const row = MEASURE_FIELD_I18N[key];
+  if (!row || lang === 'ru') return fallbackRu;
+  return lang === 'en' ? row.enLabel : row.kzLabel;
+}
+
+export function localizeFabricName(name: string, materialType: string, lang: SammiLang): string {
+  if (lang === 'ru') return name;
+  // Extract Latin/English shade suffix (e.g., "Хлопок-поплин Pure White" -> "Cotton · Pure White")
+  const latinMatch = name.match(/[A-Za-z][A-Za-z0-9\s&'-]{2,}$/);
+  const matLoc = localizeMaterialType(materialType, lang);
+  if (latinMatch) {
+    return `${matLoc} · ${latinMatch[0].trim()}`;
+  }
+  return `${matLoc} (${name})`;
+}

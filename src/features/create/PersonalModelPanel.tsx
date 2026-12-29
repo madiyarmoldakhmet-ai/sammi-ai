@@ -39,6 +39,7 @@ export function PersonalModelPanel({
   heightCm,
   weightKg,
   userPrompt,
+  referenceImageUrl,
   onBack,
 }: {
   garmentType: CreateGarmentType;
@@ -50,6 +51,7 @@ export function PersonalModelPanel({
   weightKg: number;
   directionIndex: ViewDirectionIndex;
   userPrompt: string;
+  referenceImageUrl?: string | null;
   onBack: () => void;
 }) {
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
@@ -98,6 +100,7 @@ export function PersonalModelPanel({
         measurementsText,
         directionIndex: dir,
         userPrompt,
+        referenceImageDataUrl: referenceImageUrl,
         seed: designSeed,
       });
       if (res.imageDataUrl) {
@@ -136,6 +139,7 @@ export function PersonalModelPanel({
           measurementsText,
           directionIndex: angle.dir,
           userPrompt,
+          referenceImageDataUrl: referenceImageUrl,
           seed: designSeed,
         });
         if (res.imageDataUrl) {

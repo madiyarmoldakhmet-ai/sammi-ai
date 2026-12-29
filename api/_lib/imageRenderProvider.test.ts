@@ -164,7 +164,8 @@ describe('imageRenderProvider', () => {
     const sweaterFront = buildEditorialRenderPrompt(catSweater);
     expect(sweaterFront).toContain('knitted crewneck pullover sweater (no hood)');
     expect(sweaterFront).toContain('cute illustrated sitting kitten');
-    expect(sweaterFront).toContain('lower-left front hem corner');
+    expect(sweaterFront).toContain('lower-left front corner of the cream beige sweater fabric');
+    expect(sweaterFront).toContain('zero prints, zero graphics, zero logos on the shorts');
     expect(buildEditorialRenderPrompt({ ...catSweater, angle: 'back' })).not.toContain('cute illustrated sitting kitten');
   });
 

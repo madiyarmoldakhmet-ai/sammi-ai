@@ -350,11 +350,11 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
     ? req.bodyType === 'male'
       ? 'bare torso'
       : isLowRise
-        ? 'paired with a fitted black cropped ribbed tank top showing bare waist above the low waistband'
-        : 'paired with a fitted black ribbed tank top'
+        ? 'paired with a completely plain solid black cropped ribbed tank top showing bare waist above the low waistband'
+        : 'paired with a completely plain solid black ribbed tank top'
     : req.garmentType === 'dress'
       ? 'clean studio styling'
-      : 'paired with short fitted black athletic shorts';
+      : 'paired with completely plain solid black fitted athletic shorts (zero prints, zero graphics, zero logos on the shorts)';
 
   // Build crisp, high-visibility placed detail phrases filtered to the visible side of the current camera angle!
   const detailPhrases: string[] = [];
@@ -376,7 +376,7 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
     }
     for (const g of grouped.values()) {
       const colorPrefix = g.color ? `${g.color} ` : '';
-      const qty = g.count > 1 ? `${g.count} ` : 'a clearly visible ';
+      const qty = g.count > 1 ? `${g.count} ` : 'one single clearly visible ';
       detailPhrases.push(`${qty}${colorPrefix}${g.desc} on the ${g.zone}`);
     }
   }
@@ -413,16 +413,22 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   if (gp && gp !== 'none') {
     const showOnAngle = gp === 'back_center' ? isBackAngle : !isBackAngle;
     if (showOnAngle) {
+      const garmentShort =
+        req.garmentType === 'hoodie' && !req.details.hood && req.details.collar !== 'hood'
+          ? 'sweater'
+          : req.garmentType === 'tshirt'
+            ? 't-shirt'
+            : req.garmentType;
       const locEn: Record<string, string> = {
-        center_chest: 'center chest',
-        left_chest: 'left chest',
-        right_chest: 'right chest',
-        bottom_left: 'lower-left front hem corner',
-        bottom_right: 'lower-right front hem corner',
-        back_center: 'center back',
+        center_chest: `center chest of the ${colorEn} ${garmentShort}`,
+        left_chest: `left chest of the ${colorEn} ${garmentShort}`,
+        right_chest: `right chest of the ${colorEn} ${garmentShort}`,
+        bottom_left: `lower-left front corner of the ${colorEn} ${garmentShort} fabric itself (above the ribbed waist hem)`,
+        bottom_right: `lower-right front corner of the ${colorEn} ${garmentShort} fabric itself (above the ribbed waist hem)`,
+        back_center: `center back of the ${colorEn} ${garmentShort}`,
       };
       const subject = req.details.graphicDescription?.trim() || 'custom illustrated graphic print';
-      detailPhrases.push(`printed artwork of ${subject} placed on the ${locEn[gp] ?? 'front'}`);
+      detailPhrases.push(`small printed graphic artwork of ${subject} printed directly onto the ${locEn[gp] ?? garmentShort}`);
     }
   }
 

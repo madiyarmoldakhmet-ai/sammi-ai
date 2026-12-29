@@ -8,7 +8,7 @@ import type {
   FabricItem,
   PlacedGarmentDetail,
 } from '@/features/platform/types';
-import { useI18nStore, useT } from '@/shared/i18n/i18n';
+import { localizeFabricName, useI18nStore, useT } from '@/shared/i18n/i18n';
 import { type VerletClothSimulation } from './clothPhysics';
 import {
   fetchRenderStatus,
@@ -491,7 +491,11 @@ export function ThreeGarmentViewer({
     );
     holder.add(group);
     clothSimsRef.current = clothSims;
-    clothSims.forEach((s) => s.triggerWindGust(0.35));
+    // Keep Details Studio rock-steady when placing buttons/bows; apply gentle breeze on main viewer only
+    if (!fullScreen) {
+      const isLongDrape = garmentType === 'coat' || garmentType === 'dress' || garmentType === 'skirt';
+      clothSims.forEach((s) => s.triggerWindGust(isLongDrape ? 0.30 : 0.10));
+    }
     softLastMoveRef.current = performance.now();
     softHdDoneRef.current = false;
 
@@ -727,7 +731,7 @@ export function ThreeGarmentViewer({
                   className="h-2.5 w-2.5 rounded-full border border-gray-300"
                   style={{ backgroundColor: fabric.hex }}
                 />
-                {fabric.name}
+                {localizeFabricName(fabric.name, fabric.materialType, lang)}
               </span>
             ) : null}
             {details.pattern !== 'solid' ? (

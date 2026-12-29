@@ -118,6 +118,7 @@ export class VerletClothSimulation {
   private readonly stride: number;
   private readonly count: number;
   private readonly profile: ClothMaterialPhysics;
+  private readonly isLongDrape: boolean;
 
   // Flat Float32Arrays for zero-GC 60 FPS simulation
   private readonly pos: Float32Array;
@@ -137,6 +138,7 @@ export class VerletClothSimulation {
     rings: number;
     segs: number;
     pinTopRings: number;
+    pinBottomRings?: number;
     profile: ClothMaterialPhysics;
     minRadiusPerVert: Float32Array;
     isLongDrape: boolean;
@@ -146,6 +148,7 @@ export class VerletClothSimulation {
     this.segs = params.segs;
     this.stride = params.segs + 1;
     this.profile = params.profile;
+    this.isLongDrape = params.isLongDrape;
 
     const posAttr = params.geometry.getAttribute('position') as THREE.BufferAttribute;
     this.count = posAttr.count;
@@ -160,12 +163,20 @@ export class VerletClothSimulation {
     this.mobility = new Float32Array(this.count);
 
     // Assign mobility: top rings (collar/shoulders/waistband) are pinned (0), lower hem/skirt flows freely (up to 1)
+    // Ribbed-hem tops (pinBottomRings > 0) also taper smoothly back to 0 at the elastic waist cuff so they never bell-flare!
     const freeMaxRow = Math.max(1, this.rings - params.pinTopRings);
+    const pinBot = Math.max(0, params.pinBottomRings ?? 0);
     for (let i = 0; i <= this.rings; i++) {
-      // i = 0 is bottom hem (most free!), i = rings is top collar/waistband (pinned = 0)
+      // i = 0 is bottom hem, i = rings is top collar/waistband (pinned = 0)
       const distFromPin = Math.max(0, freeMaxRow - i) / freeMaxRow;
-      // Quadratic ease so upper chest stays tailored while lower hem/skirt/coat tails move organically!
-      const mob = Math.pow(distFromPin, params.isLongDrape ? 1.45 : 1.75);
+      let mob = Math.pow(distFromPin, params.isLongDrape ? 1.45 : 2.1);
+      if (!params.isLongDrape) {
+        mob *= 0.24; // Tailored structured tops breathe softly without flaring out like a skirt
+      }
+      if (pinBot > 0) {
+        const botEase = THREE.MathUtils.clamp((i - pinBot) / Math.max(1, pinBot + 3), 0, 1);
+        mob *= botEase;
+      }
       for (let j = 0; j <= this.segs; j++) {
         this.mobility[i * this.stride + j] = mob;
       }
@@ -318,11 +329,11 @@ export class VerletClothSimulation {
           let py = this.pos[ix + 1]!;
           let pz = this.pos[ix + 2]!;
 
-          // Clamp max excursion from rest position so fabric never explodes on frame-rate hiccups
+          // Clamp max excursion from rest position so fabric never explodes or bell-flares on structured tops
           const rx = this.restPos[ix]!;
           const ry = this.restPos[ix + 1]!;
           const rz = this.restPos[ix + 2]!;
-          const maxShift = 0.02 + mob * 0.14;
+          const maxShift = this.isLongDrape ? 0.02 + mob * 0.14 : 0.004 + mob * 0.022;
           const sdx = px - rx;
           const sdy = py - ry;
           const sdz = pz - rz;

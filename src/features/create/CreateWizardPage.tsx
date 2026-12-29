@@ -19,7 +19,15 @@ import {
   type PlacedGarmentDetail,
   type SizeSelection,
 } from '@/features/platform/types';
-import { useI18nStore, useT } from '@/shared/i18n/i18n';
+import {
+  localizeColorFamilyShort,
+  localizeFabricName,
+  localizeMaterialType,
+  localizeMeasurementLabel,
+  localizeMeasurementShort,
+  useI18nStore,
+  useT,
+} from '@/shared/i18n/i18n';
 import { uploadSammiImage } from '@/shared/lib/imageUpload';
 import { Notice } from '@/shared/ui/ui';
 import {
@@ -1141,7 +1149,7 @@ export function CreateWizardPage() {
               {TAILORING_MEASUREMENT_FIELDS.map((f) => (
                 <label key={f.key} className="space-y-1 text-xs">
                   <span className="font-semibold text-ink">
-                    {f.label}
+                    {localizeMeasurementLabel(f.key, f.label, lang)}
                     {f.requiredForTailoring ? ' *' : ''}
                   </span>
                   <input
@@ -1149,7 +1157,7 @@ export function CreateWizardPage() {
                     inputMode="numeric"
                     min={30}
                     max={250}
-                    placeholder={`Напр.: ${f.placeholder}`}
+                    placeholder={f.placeholder}
                     value={customMeasurements[f.key] ?? ''}
                     onChange={(e) => {
                       updateMeasure(f.key, e.target.value);
@@ -1854,25 +1862,36 @@ export function CreateWizardPage() {
                 setDetailsFullScreen(true);
               }}
             />
+          </div>
 
-            {referenceImageUrl ? (
-              <div className="absolute left-3 top-14 z-10 w-28 border border-gray-300 bg-paper p-1.5 shadow-md sm:w-32">
-                <img src={referenceImageUrl} alt={t('create_ref_label')} className="aspect-[3/4] w-full object-cover" />
-                <div className="mt-1 flex items-center justify-between px-0.5 text-[10px] text-gray-600">
+          {/* Sleek non-overlapping Reference & 3D Photo Print bar below the 3D viewer (never blocks 3D Физика tabs on mobile!) */}
+          {referenceImageUrl ? (
+            <div className="mt-2.5 flex flex-wrap items-center gap-3 border border-gray-200 bg-paper px-3 py-2 shadow-xs">
+              <img
+                src={referenceImageUrl}
+                alt={t('create_ref_label')}
+                className="h-14 w-11 shrink-0 border border-gray-200 object-cover"
+              />
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink">
                   <span>{t('create_ref_label')}</span>
                   {extractedHex ? (
-                    <span className="h-2.5 w-2.5 rounded-full border border-gray-300" style={{ backgroundColor: extractedHex }} />
+                    <span
+                      className="h-2.5 w-2.5 rounded-full border border-gray-300"
+                      style={{ backgroundColor: extractedHex }}
+                    />
                   ) : null}
                 </div>
-                <label className="mt-1 block">
-                  <span className="block text-[9px] font-semibold text-gray-500">{t('create_graphic_label')}:</span>
+                <label className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-gray-600">{t('create_graphic_label')}:</span>
                   <select
+                    aria-label={t('create_graphic_label')}
                     value={details.graphicPlacement ?? 'none'}
                     onChange={(e) => {
                       const val = e.target.value as GraphicPlacement;
                       handleUpdateDetails({ graphicPlacement: val });
                     }}
-                    className="mt-0.5 w-full border border-gray-200 bg-milk px-1 py-0.5 text-[10px] font-medium text-ink"
+                    className="border border-gray-200 bg-milk px-2 py-1 text-xs font-medium text-ink"
                   >
                     {GRAPHIC_PLACEMENT_OPTIONS.map((opt) => (
                       <option key={opt.id} value={opt.id}>
@@ -1881,22 +1900,22 @@ export function CreateWizardPage() {
                     ))}
                   </select>
                 </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReferenceImageUrl(null);
-                    setExtractedHex(null);
-                    if (details.graphicPlacement && details.graphicPlacement !== 'none') {
-                      handleUpdateDetails({ graphicPlacement: 'none' });
-                    }
-                  }}
-                  className="mt-1 w-full bg-gray-100 py-0.5 text-[10px] text-gray-600 hover:text-ink"
-                >
-                  {t('create_ref_remove')}
-                </button>
               </div>
-            ) : null}
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setReferenceImageUrl(null);
+                  setExtractedHex(null);
+                  if (details.graphicPlacement && details.graphicPlacement !== 'none') {
+                    handleUpdateDetails({ graphicPlacement: 'none' });
+                  }
+                }}
+                className="border border-gray-200 bg-milk px-2.5 py-1 text-xs text-gray-600 hover:border-ink hover:text-ink"
+              >
+                {t('create_ref_remove')}
+              </button>
+            </div>
+          ) : null}
         </div>
 
         {/* Inline Right Panel inside the same canvas (Fabrics / Body / Done) */}
@@ -1934,7 +1953,7 @@ export function CreateWizardPage() {
                       }`}
                     >
                       <span className="h-3 w-3 rounded-full border border-gray-300" style={{ backgroundColor: cf.swatch }} />
-                      {cf.label.split(' ')[0]}
+                      {localizeColorFamilyShort(cf.id, cf.label, lang)}
                     </button>
                   ))}
                 </div>
@@ -1955,7 +1974,7 @@ export function CreateWizardPage() {
                         onClick={() => setSelectedMaterialType(m)}
                         className={`border px-2 py-1 text-[11px] ${selectedMaterialType === m ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
                       >
-                        {m}
+                        {localizeMaterialType(m, lang)}
                       </button>
                     ))}
                   </div>
@@ -1975,9 +1994,11 @@ export function CreateWizardPage() {
                       >
                         <div className={`w-14 shrink-0 fabric-swatch-${fab.texturePattern}`} style={{ backgroundColor: fab.hex }} />
                         <div className="p-2.5 text-xs">
-                          <p className="font-semibold text-ink">{fab.name}</p>
-                          <p className="text-gray-800">{fab.shadeName} · {fab.materialType}</p>
-                          <p className="text-[11px] text-gray-600">{fab.composition} · {fab.weightGsm} г/м²</p>
+                          <p className="font-semibold text-ink">{localizeFabricName(fab.name, fab.materialType, lang)}</p>
+                          <p className="text-gray-800">{localizeMaterialType(fab.materialType, lang)} · {fab.weightGsm} {lang === 'en' ? 'gsm' : 'г/м²'}</p>
+                          {lang === 'ru' ? (
+                            <p className="text-[11px] text-gray-600">{fab.composition}</p>
+                          ) : null}
                         </div>
                       </button>
                     );
@@ -2099,7 +2120,7 @@ export function CreateWizardPage() {
                     {TAILORING_MEASUREMENT_FIELDS.map((f) => (
                       <label key={f.key} className="space-y-0.5 text-[11px]">
                         <span className="font-medium text-ink">
-                          {f.shortLabel} ({t('cm')}){f.requiredForTailoring ? ' *' : ''}
+                          {localizeMeasurementShort(f.key, f.shortLabel, lang)} ({t('cm')}){f.requiredForTailoring ? ' *' : ''}
                         </span>
                         <input
                           type="number"
@@ -2148,7 +2169,7 @@ export function CreateWizardPage() {
                       </button>
                     </div>
                     <p className="text-xs leading-relaxed text-gray-600">
-                      <strong>«{projectTitle}»</strong> ({selectedFabric.name}
+                      <strong>«{projectTitle}»</strong> ({localizeFabricName(selectedFabric.name, selectedFabric.materialType, lang)}
                       {placedDetails.length > 0 ? ` · ${placedDetails.length}` : ''})
                     </p>
 
@@ -2235,6 +2256,7 @@ export function CreateWizardPage() {
                     weightKg={weightKg}
                     directionIndex={directionIndex}
                     userPrompt={activeDesignPrompt}
+                    referenceImageUrl={referenceImageUrl}
                     onBack={() => setDoneStep('choice')}
                   />
                 ) : (

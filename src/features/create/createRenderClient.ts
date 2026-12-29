@@ -325,7 +325,7 @@ export function buildClientPrompt(input: {
   }
   for (const g of grouped.values()) {
     const colPrefix = g.col ? `${g.col} ` : '';
-    const qty = g.count > 1 ? `${g.count} ` : 'a clearly visible ';
+    const qty = g.count > 1 ? `${g.count} ` : 'one single clearly visible ';
     detailBits.push(`${qty}${colPrefix}${g.desc} on the ${g.zone}`);
   }
 
@@ -360,16 +360,22 @@ export function buildClientPrompt(input: {
   if (gp && gp !== 'none') {
     const showOnAngle = gp === 'back_center' ? isBackAngle : !isBackAngle;
     if (showOnAngle) {
+      const garmentShort =
+        input.garmentType === 'hoodie' && !input.details.hood && input.details.collar !== 'hood'
+          ? 'sweater'
+          : input.garmentType === 'tshirt'
+            ? 't-shirt'
+            : input.garmentType;
       const locEn: Record<string, string> = {
-        center_chest: 'center chest',
-        left_chest: 'left chest',
-        right_chest: 'right chest',
-        bottom_left: 'lower-left front hem corner',
-        bottom_right: 'lower-right front hem corner',
-        back_center: 'center back',
+        center_chest: `center chest of the ${colorEn} ${garmentShort}`,
+        left_chest: `left chest of the ${colorEn} ${garmentShort}`,
+        right_chest: `right chest of the ${colorEn} ${garmentShort}`,
+        bottom_left: `lower-left front corner of the ${colorEn} ${garmentShort} fabric itself (above the ribbed waist hem)`,
+        bottom_right: `lower-right front corner of the ${colorEn} ${garmentShort} fabric itself (above the ribbed waist hem)`,
+        back_center: `center back of the ${colorEn} ${garmentShort}`,
       };
       const subject = input.details.graphicDescription?.trim() || 'custom illustrated graphic print';
-      detailBits.push(`printed artwork of ${subject} placed on the ${locEn[gp] ?? 'front'}`);
+      detailBits.push(`small printed graphic artwork of ${subject} printed directly onto the ${locEn[gp] ?? garmentShort}`);
     }
   }
 
@@ -384,11 +390,11 @@ export function buildClientPrompt(input: {
     ? input.bodyType === 'male'
       ? 'bare torso'
       : isLowRise
-        ? 'paired with a fitted black cropped ribbed tank top showing bare waist above the low waistband'
-        : 'paired with a fitted black ribbed tank top'
+        ? 'paired with a completely plain solid black cropped ribbed tank top showing bare waist above the low waistband'
+        : 'paired with a completely plain solid black ribbed tank top'
     : input.garmentType === 'dress'
       ? 'clean studio styling'
-      : 'paired with short fitted black athletic shorts';
+      : 'paired with completely plain solid black fitted athletic shorts (zero prints, zero graphics, zero logos on the shorts)';
   const frameBounds =
     input.directionIndex === 2
       ? isBottom

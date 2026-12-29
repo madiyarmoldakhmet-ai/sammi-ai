@@ -130,7 +130,7 @@ export function buildFabricPbrMaps(
   garmentType?: CreateGarmentType,
   graphicImageUrl?: string | null,
   onTextureUpdated?: () => void,
-): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
+): { map: THREE.CanvasTexture; plainMap: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
@@ -397,13 +397,39 @@ export function buildFabricPbrMaps(
       ctx.textAlign = 'center';
       ctx.fillText('SAMMI', 256, 220);
     }
+  }
 
-    if (details.printText.trim()) {
-      ctx.fillStyle = light ? '#141417' : '#FAF9F6';
-      ctx.font = '700 30px Manrope, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(details.printText.trim().slice(0, 22), 256, 158);
+  const hasGraphic = Boolean(graphicImageUrl && details.graphicPlacement && details.graphicPlacement !== 'none');
+  const hasTorsoPrint = hasGraphic || Boolean(details.printText.trim());
+
+  // Clone clean plain fabric BEFORE drawing torso lettering or uploaded graphics so sleeves/cuffs/pockets NEVER echo the torso print!
+  let plainMap: THREE.CanvasTexture | null = null;
+  if (hasTorsoPrint) {
+    const plainCanvas = document.createElement('canvas');
+    plainCanvas.width = 512;
+    plainCanvas.height = 512;
+    const pCtx = plainCanvas.getContext('2d');
+    if (pCtx) {
+      pCtx.drawImage(canvas, 0, 0);
     }
+    plainMap = new THREE.CanvasTexture(plainCanvas);
+    plainMap.colorSpace = THREE.SRGBColorSpace;
+    plainMap.wrapS = THREE.RepeatWrapping;
+    plainMap.wrapT =
+      details.pattern === 'floral' || details.pattern === 'plaid' || details.pattern === 'polka_dot' || details.pattern === 'leopard' || details.pattern === 'rhinestones'
+        ? THREE.RepeatWrapping
+        : THREE.ClampToEdgeWrapping;
+    if (details.pattern === 'floral' || details.pattern === 'polka_dot' || details.pattern === 'leopard') {
+      plainMap.repeat.set(2, 2);
+    }
+    plainMap.needsUpdate = true;
+  }
+
+  if (ctx && details.printText.trim()) {
+    ctx.fillStyle = isLightHex(fabric.hex) ? '#141417' : '#FAF9F6';
+    ctx.font = '700 30px Manrope, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(details.printText.trim().slice(0, 22), 256, 158);
   }
 
   if (bCtx) {
@@ -458,7 +484,6 @@ export function buildFabricPbrMaps(
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
-  const hasGraphic = Boolean(graphicImageUrl && details.graphicPlacement && details.graphicPlacement !== 'none');
   map.wrapT =
     !hasGraphic &&
     (details.pattern === 'floral' || details.pattern === 'plaid' || details.pattern === 'polka_dot' || details.pattern === 'leopard' || details.pattern === 'rhinestones')
@@ -506,7 +531,7 @@ export function buildFabricPbrMaps(
   bumpMap.repeat.set(isDenimLook ? 7 : 5, isDenimLook ? 7 : 5);
   bumpMap.needsUpdate = true;
 
-  return { map, bumpMap };
+  return { map, plainMap: plainMap ?? map, bumpMap };
 }
 
 /**
@@ -1520,14 +1545,15 @@ export function buildShrinkwrappedGarment(
   const group = new THREE.Group();
   const clothSims: VerletClothSimulation[] = [];
   const physicsProfile = getClothPhysicsProfile(fabric.materialType, fabric.texturePattern, fabric.weightGsm);
-  const { map, bumpMap } = buildFabricPbrMaps(fabric, details, garmentType, graphicImageUrl, onTextureUpdated);
+  const { map, plainMap, bumpMap } = buildFabricPbrMaps(fabric, details, garmentType, graphicImageUrl, onTextureUpdated);
 
   const isSatin = fabric.texturePattern === 'satin';
   const isFleece = fabric.texturePattern === 'fleece' || fabric.texturePattern === 'boucle';
   const isDenim = fabric.materialType === 'Деним' || garmentType === 'jeans';
 
+  // Clean plain fabric (NO torso graphic/text print) for sleeves, cuffs, lapels, pockets, and trim bands
   const fabricMat = new THREE.MeshPhysicalMaterial({
-    map,
+    map: plainMap,
     bumpMap,
     bumpScale: isDenim ? 0.0048 : isSatin ? 0.0012 : isFleece ? 0.0052 : 0.0030,
     roughness: isDenim ? 0.86 : isSatin ? 0.30 : isFleece ? 0.90 : 0.76,
@@ -1538,8 +1564,9 @@ export function buildShrinkwrappedGarment(
     side: THREE.DoubleSide,
   });
 
-  // Torso/skirt/coat material with per-vertex Blender-style fold-valley Ambient Occlusion shading
+  // Torso/skirt/coat material with per-vertex Blender-style fold-valley Ambient Occlusion shading + torso print/graphic
   const clothAoMat = fabricMat.clone();
+  clothAoMat.map = map;
   clothAoMat.vertexColors = true;
 
   const trimMat = new THREE.MeshPhysicalMaterial({
@@ -1577,7 +1604,9 @@ export function buildShrinkwrappedGarment(
         side: THREE.DoubleSide,
       })
     : null;
-  const allTextures: THREE.Texture[] = laceTex ? [map, bumpMap, laceTex] : [map, bumpMap];
+  const allTextures: THREE.Texture[] = [map, bumpMap];
+  if (plainMap !== map) allTextures.push(plainMap);
+  if (laceTex) allTextures.push(laceTex);
 
   // UV-mapped scalloped lace border hanging below any hem (v=1 top stitched seam, v=0 scalloped bottom)
   const buildHemLaceBand = (
@@ -1977,6 +2006,7 @@ export function buildShrinkwrappedGarment(
           rings: totalRings,
           segs,
           pinTopRings,
+          pinBottomRings: garmentType === 'hoodie' || garmentType === 'jacket' ? 4 : 0,
           profile: physicsProfile,
           minRadiusPerVert,
           isLongDrape,
@@ -3029,9 +3059,9 @@ export function buildShrinkwrappedGarment(
     group.add(buildNecklineLaceBand(sampleCollar, 0.062, 64, laceMat));
   }
 
-  // Crisp stitched hem / waistband finish (tailored blazers have clean straight hem without a protruding waistband rib!)
+  // Crisp stitched hem / waistband finish (flush knitted rib on hoodies/sweaters so there is ZERO protruding shadow shelf!)
   if (isHoodie) {
-    group.add(buildTrimBand(sampleR, yBottom + 0.052, 0, 0.056, 0.001, 64, trimMat));
+    group.add(buildTrimBand(sampleR, yBottom + 0.042, 0, 0.044, 0.0006, 64, fabricMat));
   } else if (isJacket) {
     const isDenimJacket = fabric.materialType === 'Деним';
     const isBlazerJacket = details.collar === 'lapel' && !isDenimJacket;
