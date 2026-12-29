@@ -2499,7 +2499,7 @@ export function buildShrinkwrappedGarment(
           // Natural slender hourglass curve: snug at waist (~f=0.48), seamlessly meeting ribcage (0.104m) & pelvis waistband (0.130m)
           const waistIndent = Math.sin(f * Math.PI);
           const rx = THREE.MathUtils.lerp(0.130, 0.104, f) - waistIndent * 0.016;
-          const rzFront = THREE.MathUtils.lerp(0.100, 0.120, f) - waistIndent * 0.012;
+          const rzFront = THREE.MathUtils.lerp(0.128, 0.122, f) - waistIndent * 0.012;
           const rzBack = THREE.MathUtils.lerp(0.132, 0.118, f) - waistIndent * 0.014;
           const cz = THREE.MathUtils.lerp(-0.016, 0.000, f);
 
