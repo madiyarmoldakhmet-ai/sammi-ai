@@ -595,9 +595,19 @@ async function resolveImageToInline(urlOrData: string): Promise<{ mime_type: str
 }
 
 async function runGeminiImageRender(req: RenderRequest, prompt: string, key: string): Promise<RenderResult> {
-  const model = process.env.GEMINI_IMAGE_MODEL?.trim() || 'gemini-2.5-flash-image';
-  const parts: Array<Record<string, unknown>> = [];
+  const candidates = Array.from(
+    new Set(
+      [
+        process.env.GEMINI_IMAGE_MODEL?.trim(),
+        'gemini-3.1-flash-image',
+        'gemini-3.1-flash-lite-image',
+        'gemini-nano-banana-3',
+        'gemini-2.5-flash-image',
+      ].filter((m): m is string => Boolean(m)),
+    ),
+  );
 
+  const parts: Array<Record<string, unknown>> = [];
   const refSource = req.referenceImageDataUrl;
   const refInline = refSource ? await resolveImageToInline(refSource) : null;
   if (refInline) {
@@ -605,45 +615,57 @@ async function runGeminiImageRender(req: RenderRequest, prompt: string, key: str
   }
   parts.push({ text: prompt });
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig: { responseModalities: ['IMAGE'] },
-      }),
-    },
-  );
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new ApiError(
-      res.status === 429 ? 429 : res.status === 401 || res.status === 403 ? 401 : 502,
-      'gemini_image_error',
-      res.status === 429
-        ? 'На этом ключе Google AI Studio квота на генерацию фото = 0.'
-        : `Gemini Image вернул HTTP ${res.status}: ${errText.slice(0, 180)}`,
+  let lastErr: ApiError | null = null;
+  for (const model of candidates) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: { responseModalities: ['IMAGE'] },
+        }),
+      },
     );
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      const isFreeTierZero = res.status === 429 && /free_tier|limit:\s*0/i.test(errText);
+      lastErr = new ApiError(
+        res.status === 429 ? 429 : res.status === 401 || res.status === 403 ? 401 : 502,
+        'gemini_image_error',
+        res.status === 429
+          ? 'На этом ключе Google AI Studio квота на генерацию фото = 0 (нужен Pay-as-you-go billing).'
+          : `Gemini Image (${model}) вернул HTTP ${res.status}: ${errText.slice(0, 180)}`,
+      );
+      // Fast-fail if the key is on Free Tier (limit: 0) or invalid so we fall back to FLUX in <200ms
+      if (isFreeTierZero || res.status === 400 || res.status === 401 || res.status === 403) {
+        throw lastErr;
+      }
+      continue;
+    }
+
+    const json = (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> };
+      }>;
+    };
+    const inline = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+    if (!inline?.data) {
+      lastErr = new ApiError(502, 'gemini_empty_image', `Gemini Image (${model}) не вернул изображение.`);
+      continue;
+    }
+
+    return {
+      provider: 'gemini',
+      model,
+      imageDataUrl: `data:${inline.mimeType || 'image/png'};base64,${inline.data}`,
+      promptUsed: prompt,
+    };
   }
 
-  const json = (await res.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> };
-    }>;
-  };
-  const inline = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
-  if (!inline?.data) {
-    throw new ApiError(502, 'gemini_empty_image', 'Gemini Image не вернул изображение.');
-  }
-
-  return {
-    provider: 'gemini',
-    model,
-    imageDataUrl: `data:${inline.mimeType || 'image/png'};base64,${inline.data}`,
-    promptUsed: prompt,
-  };
+  throw lastErr ?? new ApiError(502, 'gemini_empty_image', 'Gemini Image не вернул изображение.');
 }
 
 async function runFluxSpaceRender(prompt: string, seed: number, variant: 'schnell' | 'dev' = 'schnell'): Promise<RenderResult> {
@@ -854,6 +876,17 @@ export async function runPhotorealisticRender(
   if (auth.provider === 'cloudflare') return runCloudflareRender(prompt, auth.key, seed);
   if (auth.provider === 'huggingface') return runHuggingFaceRender(prompt, auth.key, seed);
   if (auth.provider === 'gemini') return runGeminiImageRender(req, prompt, auth.key);
+
+  // If server GEMINI_API_KEY has billing enabled, use live Gemini 3.1 Flash Image / Nano Banana first
+  // (fast-fails in ~150ms on Free Tier limit:0 and falls cleanly into the FLUX chain below).
+  const serverGemKey = process.env.GEMINI_API_KEY?.trim();
+  if (serverGemKey) {
+    try {
+      return await runGeminiImageRender(req, prompt, serverGemKey);
+    } catch {
+      // Fall through cleanly to public FLUX / Z-Image / AI Horde chain
+    }
+  }
 
   const isBlazerOrCoat =
     req.garmentType === 'coat' ||
