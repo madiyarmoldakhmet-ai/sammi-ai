@@ -105,14 +105,11 @@ function buildClientPrompt(input: {
   if (input.details.printText.trim()) extras.push(`minimalist chest text "${input.details.printText.trim()}"`);
 
   return [
-    `High-fashion luxury lookbook full-body studio photograph (head-to-toe framing showing full face and entire outfit), ${angleMap[input.directionIndex]}.`,
-    `A real ${bodyMap[input.bodyType]} (${Math.round(input.heightCm)} cm tall, ${Math.round(input.weightKg)} kg build${input.measurementsText ? `, exact body proportions: ${input.measurementsText}` : ''}) standing naturally on a seamless warm off-white studio cyclorama.`,
-    input.faceReferenceNote
-      ? 'Preserve the exact facial identity, expression, and natural features matching the user uploaded face reference while strictly keeping the specified height, weight, and body proportions.'
-      : '',
+    `HEADLESS E-COMMERCE FASHION LOOKBOOK STUDIO PHOTOGRAPH (CROPPED CLEANLY AT THE NECK/COLLARBONE — DO NOT SHOW HEAD OR FACE, SHOW ONLY NECK TO SHOES AND FULL OUTFIT), ${angleMap[input.directionIndex]}.`,
+    `A real ${bodyMap[input.bodyType]} (${Math.round(input.heightCm)} cm tall, ${Math.round(input.weightKg)} kg build${input.measurementsText ? `, exact body proportions: ${input.measurementsText}` : ''}) standing naturally from neck to shoes on a seamless warm off-white studio cyclorama.`,
     `Wearing a bespoke ${garmentMap[input.garmentType]} crafted from ${input.fabric.shadeName} (${input.fabric.hex}) ${input.fabric.materialType} (${input.fabric.name}), ${companion}.`,
     extras.length > 0 ? `Details: ${extras.join(', ')}.` : '',
-    `Photorealistic real-world fabric physics, natural gravity folds, crisp stitching, soft diffused studio softbox lighting, 85mm lens, Zara Studio / Massimo Dutti campaign quality, no text watermarks.`,
+    `Photorealistic real-world fabric physics, natural gravity folds, crisp stitching, soft diffused studio softbox lighting, neck-to-shoes e-commerce framing like Zara Studio / Massimo Dutti, no head, no face, no text watermarks.`,
     input.userPrompt?.trim() ? `Additional styling note: ${input.userPrompt.trim()}.` : '',
   ]
     .filter(Boolean)

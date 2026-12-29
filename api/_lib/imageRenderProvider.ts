@@ -110,7 +110,7 @@ function describeColorEn(hex: string, shadeRu: string): string {
   return shadeRu;
 }
 
-export function buildEditorialRenderPrompt(req: RenderRequest, faceIdentityDesc?: string): string {
+export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const isFlare = req.details.legStyle === 'flare' || /кл[её]ш|flare|bell[- ]?bottom/i.test(req.userPrompt ?? '');
   const isWide = req.details.legStyle === 'wide' || /труб|палаццо|широк|wide[- ]?leg/i.test(req.userPrompt ?? '');
   const isLowRise = req.details.waistRise === 'low' || /низк\w*\s+посадк|low[- ]?rise/i.test(req.userPrompt ?? '');
@@ -196,13 +196,11 @@ export function buildEditorialRenderPrompt(req: RenderRequest, faceIdentityDesc?
   const bodyProps = `${Math.round(req.heightCm)} cm tall, ${Math.round(req.weightKg)} kg build${req.measurementsText ? `, exact body measurements: ${req.measurementsText}` : ''}`;
 
   return [
-    `WIDE FULL-BODY HEAD-TO-TOE STUDIO FASHION PORTRAIT (MUST SHOW COMPLETE HEAD, FULL CLEAR FACE, ENTIRE OUTFIT, AND SHOES FROM HEAD TO TOE — DO NOT CROP THE HEAD OR FACE), ${angle}.`,
-    faceIdentityDesc
-      ? `Subject: ${faceIdentityDesc}. Body proportions strictly: ${body} (${bodyProps}).`
-      : `A real ${body} (${bodyProps}) standing naturally in full view on a seamless warm off-white studio cyclorama.`,
+    `HEADLESS E-COMMERCE FASHION LOOKBOOK STUDIO PHOTOGRAPH (CROPPED CLEANLY AT THE NECK/COLLARBONE — DO NOT SHOW HEAD OR FACE, SHOW ONLY NECK TO SHOES AND FULL OUTFIT), ${angle}.`,
+    `A real ${body} (${bodyProps}) standing naturally from neck to shoes on a seamless warm off-white studio cyclorama, head cropped out of frame above the collarbone like Zara / Massimo Dutti e-commerce product photography.`,
     `Wearing bespoke ${colorEn} ${garment} crafted from ${colorEn} (${req.fabricHex}) ${req.fabricMaterial} (${req.fabricName}${req.fabricComposition ? `, ${req.fabricComposition}` : ''}), ${companion}.`,
     detailBits.length > 0 ? `Tailoring details: ${detailBits.join(', ')}.` : '',
-    `Photorealistic real-world fabric physics, natural gravity folds, crisp stitching, authentic textile weave texture, soft diffused fashion softbox lighting, full-length 50mm lens shot with generous headroom above head and below shoes, Zara Studio / Massimo Dutti campaign quality, no text watermarks.${extra}`,
+    `Photorealistic real-world fabric physics, natural gravity folds, crisp stitching, authentic textile weave texture, soft diffused fashion softbox lighting, full-length neck-to-shoes framing showing full trousers/hems and shoes clearly, no head, no face, no text watermarks.${extra}`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -326,44 +324,6 @@ async function resolveImageToInline(urlOrData: string): Promise<{ mime_type: str
     }
   }
   return null;
-}
-
-async function describeFaceWithGeminiVision(
-  faceInline: { mime_type: string; data: string },
-  key: string,
-): Promise<string | undefined> {
-  try {
-    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash-lite';
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                { inline_data: faceInline },
-                {
-                  text: 'Describe ONLY the person face and hair in this photo in 1 concise English sentence for a studio fashion photographer (ethnicity/heritage, approximate age, hair color/length/texture/parting, eye shape and color, eyebrows, nose, lips, skin tone, facial structure). Do NOT mention clothes, background, height, or weight.',
-                },
-              ],
-            },
-          ],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 120 },
-        }),
-      },
-    );
-    if (!res.ok) return undefined;
-    const json = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const txt = json.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text?.trim();
-    return txt || undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 async function runGeminiImageRender(req: RenderRequest, prompt: string, key: string): Promise<RenderResult> {
@@ -553,31 +513,6 @@ export async function runPhotorealisticRender(
   req: RenderRequest,
   auth: { provider: ImageRenderProviderId; key: string },
 ): Promise<RenderResult> {
-  const geminiKey = process.env.GEMINI_IMAGE_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim() || '';
-
-  // 1. When user uploaded a personal face photo: try REAL Gemini Image-to-Image face preservation FIRST!
-  if (req.facePhotoUrl && geminiKey) {
-    const basePrompt = buildEditorialRenderPrompt(req);
-    try {
-      return await runGeminiImageRender(req, basePrompt, geminiKey);
-    } catch {
-      // If Gemini Image quota is unavailable on this key, extract REAL facial appearance via Gemini Vision
-      // and feed it into FLUX full-body portrait so the uploaded face photo is genuinely analyzed!
-      const faceInline = await resolveImageToInline(req.facePhotoUrl);
-      const faceDesc = faceInline ? await describeFaceWithGeminiVision(faceInline, geminiKey) : undefined;
-      const visionPrompt = buildEditorialRenderPrompt(req, faceDesc);
-      try {
-        const fluxRes = await runFluxSpaceRender(visionPrompt);
-        return {
-          ...fluxRes,
-          model: faceDesc ? 'Gemini Vision + FLUX.1-schnell' : fluxRes.model,
-        };
-      } catch {
-        return await runAiHordeRender(visionPrompt);
-      }
-    }
-  }
-
   const prompt = buildEditorialRenderPrompt(req);
   if (auth.provider === 'fal') return runFalRender(prompt, auth.key);
   if (auth.provider === 'huggingface') return runHuggingFaceRender(prompt, auth.key);
