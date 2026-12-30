@@ -262,10 +262,10 @@ export function buildClientPrompt(input: {
           : '';
 
   const angleMap: Record<ViewDirectionIndex, string> = {
-    0: 'straight-on front view, standing straight upright vertically facing camera with feet together and both arms relaxed straight down at sides',
-    1: 'right-side profile view, standing straight upright vertically facing right with straight legs together and arm relaxed straight down at side',
-    2: 'straight-on rear back view, standing straight upright vertically facing away from camera with feet together and both arms relaxed straight down at sides',
-    3: 'left-side profile view, standing straight upright vertically facing left with straight legs together and arm relaxed straight down at side',
+    0: 'front view, standing straight upright, feet together, arms relaxed straight down at sides',
+    1: 'right side profile view, standing straight upright facing right, legs together, arm down at side',
+    2: 'rear back view, standing straight upright facing away, feet together, arms down at sides',
+    3: 'left side profile view, standing straight upright facing left, legs together, arm down at side',
   };
 
   const styleNameClean = input.details.styleName?.trim();
@@ -522,19 +522,19 @@ export function buildClientPrompt(input: {
   const frameBounds =
     input.directionIndex === 2
       ? isFullLength
-        ? 'headless crop from the shoulders down to the ankle hem (upper edge cuts straight across the shoulders)'
-        : 'headless crop from the shoulders down to mid-thigh (upper edge cuts straight across the shoulders)'
+        ? 'headless shoulders down to the ankle hem'
+        : 'headless shoulders down to mid-thigh'
       : isFullLength
-        ? 'headless crop from the collarbone down to the ankle hem (upper edge cuts straight across the collarbone)'
-        : 'headless crop from the collarbone down to mid-thigh (upper edge cuts straight across the collarbone)';
+        ? 'headless collarbone down to the ankle hem'
+        : 'headless collarbone down to mid-thigh';
 
   const placedClause =
     placedPhrases.length > 0 ? ` decorated with clearly visible ${placedPhrases.slice(0, 10).join(', ')}` : '';
   return [
-    `Headless e-commerce fashion catalog studio photograph, ${frameBounds}.`,
+    `Headless fashion catalog photo, ${frameBounds}.`,
     `A ${input.bodyType === 'male' ? 'athletic male body' : 'slim female body'} (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing ${topPrefixForBottom}${garmentHero}${placedClause}, ${angleMap[input.directionIndex]}.`,
     detailBits.length > 0 ? `Featuring ${detailBits.slice(0, 6).join(', ')}.` : '',
-    `${companion}. Neutral upright posture, natural full arms, straight standing legs, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
+    `${companion}. Straight upright posture, natural full arms, feet together, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
   ]
     .filter(Boolean)
     .join(' ');

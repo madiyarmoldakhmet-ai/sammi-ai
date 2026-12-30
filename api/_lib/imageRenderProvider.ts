@@ -255,10 +255,10 @@ function compactPlacedDetailsForFlux(
 }
 
 const ANGLE_EN: Record<RenderRequest['angle'], string> = {
-  front: 'straight-on front view, standing straight upright vertically facing camera with feet together and both arms relaxed straight down at sides',
-  right: 'right-side profile view, standing straight upright vertically facing right with straight legs together and arm relaxed straight down at side',
-  back: 'straight-on rear back view, standing straight upright vertically facing away from camera with feet together and both arms relaxed straight down at sides',
-  left: 'left-side profile view, standing straight upright vertically facing left with straight legs together and arm relaxed straight down at side',
+  front: 'front view, standing straight upright, feet together, arms relaxed straight down at sides',
+  right: 'right side profile view, standing straight upright facing right, legs together, arm down at side',
+  back: 'rear back view, standing straight upright facing away, feet together, arms down at sides',
+  left: 'left side profile view, standing straight upright facing left, legs together, arm down at side',
 };
 
 function describeColorEn(hex: string, fallback = 'classic'): string {
@@ -599,11 +599,11 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const frameBounds =
     req.angle === 'back'
       ? isFullLengthBottom
-        ? 'headless crop from the shoulders down to the ankle hem (upper edge cuts straight across the shoulders)'
-        : 'headless crop from the shoulders down to mid-thigh (upper edge cuts straight across the shoulders)'
+        ? 'headless shoulders down to the ankle hem'
+        : 'headless shoulders down to mid-thigh'
       : isFullLengthBottom
-        ? 'headless crop from the collarbone down to the ankle hem (upper edge cuts straight across the collarbone)'
-        : 'headless crop from the collarbone down to mid-thigh (upper edge cuts straight across the collarbone)';
+        ? 'headless collarbone down to the ankle hem'
+        : 'headless collarbone down to mid-thigh';
 
   const bodyPhrase =
     req.bodyType === 'male'
@@ -615,8 +615,8 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const topPrefixForBottom =
     isBottom && req.bodyType !== 'male' && (req.angle === 'back' || !(req.placedDetails && req.placedDetails.length > 0))
       ? isLowRise
-        ? 'a plain solid black cropped tank top and '
-        : 'a plain solid black fitted tank top and '
+        ? 'a plain black cropped tank top and '
+        : 'a plain black fitted tank top and '
       : '';
   const companion = isOnePiece
     ? 'clean studio styling'
@@ -723,9 +723,9 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
     secondaryPhrases.length > 0 ? ` Featuring ${secondaryPhrases.slice(0, 6).join(', ')}.` : '';
 
   return [
-    `Headless e-commerce fashion catalog studio photograph, ${frameBounds}.`,
+    `Headless fashion catalog photo, ${frameBounds}.`,
     `A ${bodyPhrase} wearing ${topPrefixForBottom}${garmentHero}${placedClause}, ${angle}.${secondarySentence}`,
-    `${companion}. Neutral upright posture, natural full arms, straight standing legs, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
+    `${companion}. Straight upright posture, natural full arms, feet together, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
   ].join(' ');
 }
 
