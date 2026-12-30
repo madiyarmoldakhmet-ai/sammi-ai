@@ -215,6 +215,7 @@ export const CreateChatRequestSchema = z.object({
   imageDataUrl: z.string().max(6_000_000).optional().nullable(),
   currentGarment: z.enum(GARMENT_TYPES),
   currentFabricName: z.string().max(120).optional(),
+  currentDetailsSummary: z.string().max(900).optional(),
   lang: z.enum(['ru', 'kz', 'en']).optional(),
   history: z
     .array(
@@ -329,6 +330,7 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
     (ВАЖНО: если просят вещь со стразами / кристаллами / блестками / пайетками — обязательно ставь pattern: "rhinestones" (и surfaceFinish: "sequin" для пайеток); если просят ткань в цветы / цветочный принт / с цветами / ткань цветов — обязательно ставь pattern: "floral"; клетку — "plaid"; горошек — "polka_dot"; леопард — "leopard"; полоску — "minimal_stripe"; узоры / орнамент / геометрический узор — "geometric" (и surfaceFinish: "embroidered" при вышивке). Если просят джинсы и не указали другой цвет/материал — ставь garmentType: "jeans", materialType: "Деним", colorFamily: "blue" или "sky" для светлых/голубых джинсов.)
   - laceZones: массив из ["hem", "sleeves", "neckline"] (ВАЖНО: понимай опечатки типа «кпужевное плате / кружевное платье / ажурное / гипюровое»! Если просят ЦЕЛИКОМ кружевное платье/топ/юбку — ОБЯЗАТЕЛЬНО ставь surfaceFinish: "lace", laceZones: ["neckline", "hem", "sleeves"], styleName: "Lace dress" (или соответствующий фасон). Если просят «на конце рукава кружево / кружевные манжеты» — ставь laceZones с "sleeves", construction.cuffType: "Lace-trimmed cuff" и убедись, что sleeves НЕ "sleeveless" (ставь "long" если рукав не указан)! Внизу/подол -> "hem", около ключиц/вырез/декольте -> "neckline".)
   - ВАЖНО ДЛЯ ЮБКИ-ШОРТ («юбка-шорты / шорты юбка / шотры юбка / skort»): ставь garmentType: "skirt", skirtSilhouette: "skort", styleName: "Wrap skort", length: "cropped", buttons: "minimal" (если упомянута пуговица/запах).
+  - ВАЖНО — РЕЖИМ ИНКРЕМЕНТАЛЬНОЙ ДОРАБОТКИ (НЕ ПЕРЕСОБИРАЙ ВСЁ ЗАНОВО!): если пользователь уточняет, добавляет или убирает отдельную деталь в уже созданном изделии (например «убери кружево», «добавь кружево на конце рукава», «сделай чуть короче», «поменяй пуговицы»), возвращай в detailsPatch ТОЛЬКО изменяемые поля! НЕ меняй garmentType, фасон, цвет или другие уже выбранные параметры без явной просьбы клиента! Если клиент просит убрать элемент — верни пустое/базовое значение только для него (напр. laceZones: [], pattern: "solid", buttons: "none", pockets: "none", belted: false).
 
 Верни JSON формата:
 {
@@ -374,6 +376,7 @@ export async function runGeminiCreateChat(
   const promptText = [
     langInstruction,
     `Текущее изделие на модели: ${input.currentGarment}${input.currentFabricName ? `, ткань: ${input.currentFabricName}` : ''}.`,
+    input.currentDetailsSummary ? `Текущие уже настроенные детали (СОХРАНЯЙ их, если клиент не просит их убрать/изменить): ${input.currentDetailsSummary}` : '',
     historyLines ? `Контекст переписки:\n${historyLines}` : '',
     `Новое сообщение пользователя: ${input.message.trim() || 'Проанализируй прикреплённое фото/эскиз и предложи подходящий дизайн и ткань.'}`,
   ]

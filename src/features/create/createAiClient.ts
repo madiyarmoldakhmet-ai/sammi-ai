@@ -178,6 +178,7 @@ async function callGeminiDirectFromBrowser(
     imageDataUrl?: string | null;
     currentGarment: CreateGarmentType;
     currentFabricName?: string;
+    currentDetailsSummary?: string;
     lang?: 'ru' | 'kz' | 'en';
     history?: { role: 'user' | 'assistant'; text: string }[];
   },
@@ -194,6 +195,7 @@ async function callGeminiDirectFromBrowser(
   parts.push({
     text: [
       `Текущее изделие на модели: ${payload.currentGarment}${payload.currentFabricName ? `, ткань: ${payload.currentFabricName}` : ''}.`,
+      payload.currentDetailsSummary ? `Текущие детали (СОХРАНЯЙ, если клиент не просил убрать): ${payload.currentDetailsSummary}` : '',
       historyLines ? `Контекст:\n${historyLines}` : '',
       `Сообщение пользователя: ${payload.message.trim() || 'Проанализируй прикреплённое фото/эскиз и предложи дизайн и ткань.'}`,
     ]
@@ -287,6 +289,7 @@ export async function sendGeminiCreateChat(
     imageDataUrl?: string | null;
     currentGarment: CreateGarmentType;
     currentFabricName?: string;
+    currentDetailsSummary?: string;
     lang?: 'ru' | 'kz' | 'en';
     history?: { role: 'user' | 'assistant'; text: string }[];
   },

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { generateAtelierTechSketchSvg } from '@/features/create/techSketchGenerator';
 import { OrderTimeline, orderStatusLabel, paymentStatusLabel } from '@/features/orders/OrderTimeline';
 import { formatMeasurementsList, formatSizingSummary } from '@/features/platform/measurementsHelper';
 import { CREATE_GARMENT_OPTIONS } from '@/features/platform/platformData';
@@ -26,7 +27,10 @@ export function AtelierPortalPage() {
   const activeAtelierId = usePlatformStore((s) => s.activeAtelierId);
   const setActiveAtelierId = usePlatformStore((s) => s.setActiveAtelierId);
   const orders = usePlatformStore((s) => s.orders);
+  const fabrics = usePlatformStore((s) => s.fabrics);
   const tailoringRequests = usePlatformStore((s) => s.tailoringRequests);
+  const materialCatalogRequests = usePlatformStore((s) => s.materialCatalogRequests);
+  const fulfillAtelierMaterialCatalogRequest = usePlatformStore((s) => s.fulfillAtelierMaterialCatalogRequest);
   const atelierRespondRequestRemote = usePlatformStore((s) => s.atelierRespondRequestRemote);
   const users = usePlatformStore((s) => s.users);
   const registeredUser = usePlatformStore((s) => s.registeredUser);
@@ -85,6 +89,9 @@ export function AtelierPortalPage() {
 
   const incomingRequests = activeAtelier
     ? tailoringRequests.filter((r) => r.offers.some((o) => o.atelierId === activeAtelier.id))
+    : [];
+  const incomingCatalogRequests = activeAtelier
+    ? materialCatalogRequests.filter((r) => r.atelierId === activeAtelier.id)
     : [];
 
   // Live Profile / Kaspi QR / Portfolio editor state
@@ -437,6 +444,48 @@ export function AtelierPortalPage() {
                 </Notice>
               ) : null}
 
+              {incomingCatalogRequests.length > 0 ? (
+                <div className="space-y-3 border border-amber-300/70 bg-amber-50/40 p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-display text-lg font-bold text-ink">
+                      📦 Запросы каталога материалов от клиентов ({incomingCatalogRequests.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setTab('profile')}
+                      className="border border-ink bg-paper px-3 py-1 text-[11px] font-semibold text-ink hover:bg-ink hover:text-paper"
+                    >
+                      Загрузить ткани в профиль →
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {incomingCatalogRequests.map((mreq) => (
+                      <div key={mreq.id} className="flex flex-wrap items-center justify-between gap-2 border border-gray-200 bg-paper p-3">
+                        <div>
+                          <p className="font-semibold text-ink">
+                            {mreq.garmentTitle} · <span className="font-normal text-gray-600">{mreq.buyerContact}</span>
+                          </p>
+                          {mreq.note ? <p className="text-[11px] text-gray-600">{mreq.note}</p> : null}
+                        </div>
+                        {mreq.status === 'fulfilled' ? (
+                          <span className="border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                            ✓ Каталог отправлен
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => fulfillAtelierMaterialCatalogRequest(mreq.id)}
+                            className="bg-ink px-3 py-1.5 text-[11px] font-semibold text-paper hover:bg-brand-500"
+                          >
+                            Отметить как отправленный
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
               {incomingRequests.length > 0 ? (
                 <div className="space-y-4">
                   <h2 className="font-display text-2xl font-bold">
@@ -445,6 +494,31 @@ export function AtelierPortalPage() {
                   {incomingRequests.map((req) => {
                     const myOffer = req.offers.find((o) => o.atelierId === activeAtelier.id);
                     const mList = req.design?.sizing?.custom ? formatMeasurementsList(req.design.sizing.custom) : [];
+                    const matchedFabric = fabrics.find((f) => f.id === req.design.fabricId) ?? {
+                      id: req.design.fabricId,
+                      name: req.fabricName,
+                      shadeName: req.fabricShade,
+                      colorFamily: 'black' as const,
+                      colorFamilyLabel: 'Чёрный',
+                      hex: '#222222',
+                      secondaryHex: '#444444',
+                      materialType: 'Хлопок' as const,
+                      composition: 'По согласованию',
+                      weightGsm: 240,
+                      texturePattern: 'plain' as const,
+                      notes: '',
+                      priceDeltaKzt: 0,
+                      active: true,
+                    };
+                    const techSketchSvg = generateAtelierTechSketchSvg({
+                      garmentType: req.design.garmentType,
+                      title: req.design.title,
+                      fabric: matchedFabric,
+                      details: req.design.details,
+                      placedDetails: req.design.placedDetails,
+                      measurements: req.design.sizing?.custom,
+                    });
+                    const inside = req.design.details.insideSpecs;
                     return (
                       <article key={req.id} className="space-y-3 border border-brand-500/40 bg-paper p-5 text-xs">
                         <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 pb-3">
@@ -468,6 +542,59 @@ export function AtelierPortalPage() {
                                     ? 'Закрыто (выбрано другое ателье)'
                                     : 'Вы отказались'}
                           </span>
+                        </div>
+
+                        {/* Technical Atelier Flat Sketch (Front / Back / Inside) */}
+                        <div className="space-y-2 border border-gray-200 bg-milk/70 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-ink">
+                              📐 Технический эскиз для пошива (Спереди · Сзади · Изнанка)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const blob = new Blob([techSketchSvg], { type: 'image/svg+xml;charset=utf-8' });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement('a');
+                                a.href = url;
+                                a.download = `sammi-tech-sketch-${req.requestNumber}.svg`;
+                                a.click();
+                                URL.revokeObjectURL(url);
+                              }}
+                              className="border border-gray-300 bg-paper px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-ink"
+                            >
+                              ⬇ Скачать эскиз (SVG)
+                            </button>
+                          </div>
+                          <div
+                            className="overflow-x-auto border border-gray-200 bg-white p-1"
+                            // Safe deterministic SVG generated from structured garment specs
+                            dangerouslySetInnerHTML={{ __html: techSketchSvg }}
+                          />
+                          {inside ? (
+                            <div className="flex flex-wrap gap-1.5 text-[11px]">
+                              {inside.liningFabric ? (
+                                <span className="border border-gray-200 bg-paper px-2 py-0.5">
+                                  Изнанка: <strong>{inside.liningFabric}</strong>
+                                </span>
+                              ) : null}
+                              {inside.innerPocket && inside.innerPocket !== 'none' ? (
+                                <span className="border border-gray-200 bg-paper px-2 py-0.5">
+                                  Внутренний карман: <strong>{inside.innerPocket}</strong>
+                                </span>
+                              ) : null}
+                              {inside.labelType && inside.labelType !== 'none' ? (
+                                <span className="border border-gray-200 bg-paper px-2 py-0.5">
+                                  Бирка: <strong>{inside.labelType === 'custom_name' ? inside.labelCustomText || 'Свой текст' : inside.labelType}</strong>
+                                </span>
+                              ) : null}
+                              {inside.seamFinish ? (
+                                <span className="border border-gray-200 bg-paper px-2 py-0.5">
+                                  Швы: <strong>{inside.seamFinish}</strong>
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
                         </div>
 
                         {mList.length > 0 ? (

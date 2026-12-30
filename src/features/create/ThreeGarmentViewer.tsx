@@ -158,6 +158,10 @@ export function ThreeGarmentViewer({
   const [renderEngine, setRenderEngine] = useState<'webgl' | 'software'>('webgl');
   const [viewMode, setViewMode] = useState<'3d' | 'photo'>('3d');
   const [bodyEnvelope, setBodyEnvelope] = useState<BodyEnvelope | null>(null);
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const [focusZone, setFocusZone] = useState<'top' | 'center' | 'bottom'>('center');
+  const targetZoomRef = useRef<number>(1);
+  const targetFocusYRef = useRef<number>(0.88);
   const lastSnappedDraftIdRef = useRef<string | null>(null);
 
   // Photorealistic AI Lookbook state
@@ -233,6 +237,13 @@ export function ThreeGarmentViewer({
     softLastMoveRef.current = performance.now();
     softHdDoneRef.current = false;
   }, [bodyType, heightCm, weightKg]);
+
+  useEffect(() => {
+    targetZoomRef.current = THREE.MathUtils.clamp(zoomLevel, 1, 2.6);
+    targetFocusYRef.current = focusZone === 'top' ? 1.24 : focusZone === 'bottom' ? 0.56 : 0.88;
+    softLastMoveRef.current = performance.now();
+    softHdDoneRef.current = false;
+  }, [zoomLevel, focusZone]);
 
   useEffect(() => {
     if (viewMode !== '3d') return;
@@ -426,11 +437,16 @@ export function ThreeGarmentViewer({
     const captureSnapshot = (dir: ViewDirectionIndex): string | null => {
       try {
         const prevRotY = pivot.rotation.y;
+        const prevCamPos = camera.position.clone();
         const prevPedestalVis = pedestal.visible;
         const prevShadowVis = shadowDisc.visible;
         const targetRotY = -(dir * (Math.PI / 2));
         pivot.rotation.y = targetRotY;
         figureRoot.scale.copy(targetScaleRef.current);
+        // Reset camera zoom cleanly to full-body framing for snapshot, then restore user's active zoom!
+        camera.position.set(0, 0.96, fullScreen ? 3.25 : 3.55);
+        camera.lookAt(0, 0.88, 0);
+        camera.updateProjectionMatrix();
         // Hide 3D pedestal ring during snapshot so FLUX.2 renders a clean seamless studio floor under the model's feet
         pedestal.visible = false;
         shadowDisc.visible = false;
@@ -486,9 +502,11 @@ export function ThreeGarmentViewer({
         ctx.drawImage(src, sx, cropTop, sWidth, cropH, 0, 0, out.width, out.height);
         const dataUrl = out.toDataURL('image/jpeg', 0.86);
 
-        // Restore live 3D mannequin angle & pedestal cleanly without flicker
+        // Restore live 3D mannequin angle, zoom & pedestal cleanly without flicker
         pedestal.visible = prevPedestalVis;
         shadowDisc.visible = prevShadowVis;
+        camera.position.copy(prevCamPos);
+        camera.lookAt(0, targetFocusYRef.current, 0);
         pivot.rotation.y = prevRotY;
         scene.updateMatrixWorld(true);
         if (renderer instanceof Software3DRenderer) {
@@ -550,6 +568,14 @@ export function ThreeGarmentViewer({
 
       pivot.rotation.y = currentRotRef.current;
       figureRoot.scale.lerp(targetScaleRef.current, 0.18);
+
+      // Smooth interactive zoom & vertical zone focus (so users can zoom 2.6x into sleeve cuffs, collar, buttons, or hem!)
+      const baseZ = fullScreen ? 3.25 : 3.55;
+      const desiredZ = baseZ / targetZoomRef.current;
+      const desiredCamY = targetFocusYRef.current + 0.08 / targetZoomRef.current;
+      camera.position.z += (desiredZ - camera.position.z) * 0.18;
+      camera.position.y += (desiredCamY - camera.position.y) * 0.18;
+      camera.lookAt(0, targetFocusYRef.current, 0);
 
       const sims = clothSimsRef.current;
       for (let i = 0; i < sims.length; i++) {
@@ -1025,6 +1051,11 @@ export function ThreeGarmentViewer({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) < 2) return;
+              const step = e.deltaY < 0 ? 0.18 : -0.18;
+              setZoomLevel((z) => Number(THREE.MathUtils.clamp(z + step, 1, 2.6).toFixed(2)));
+            }}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
@@ -1060,6 +1091,63 @@ export function ThreeGarmentViewer({
               ) : null}
             </button>
           ) : null}
+
+          {/* Interactive Precision Zoom & Focus Strip (lets user zoom 1x–2.6x right onto cuffs, collar, waist, or hem!) */}
+          <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1 border border-gray-200 bg-paper/92 px-1.5 py-1 text-[10px] font-semibold text-ink shadow-xs backdrop-blur-sm">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setZoomLevel((z) => Number(Math.max(1, z - 0.3).toFixed(2)));
+              }}
+              className="border border-gray-200 bg-milk px-1.5 py-0.5 hover:border-ink"
+              title="Отдалить"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setZoomLevel(1);
+                setFocusZone('center');
+              }}
+              className="min-w-9 text-center text-[10px] hover:text-brand-600"
+              title="Сбросить масштаб"
+            >
+              {Math.round(zoomLevel * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setZoomLevel((z) => Number(Math.min(2.6, z + 0.3).toFixed(2)));
+              }}
+              className="border border-gray-200 bg-milk px-1.5 py-0.5 hover:border-ink"
+              title="Приблизить"
+            >
+              +
+            </button>
+            {zoomLevel > 1.05 ? (
+              <div className="ml-1 flex items-center gap-0.5 border-l border-gray-200 pl-1">
+                {(['top', 'center', 'bottom'] as const).map((zKey) => (
+                  <button
+                    key={zKey}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setFocusZone(zKey);
+                    }}
+                    className={`px-1.5 py-0.5 ${
+                      focusZone === zKey ? 'bg-ink text-paper' : 'bg-milk text-gray-600 hover:text-ink'
+                    }`}
+                  >
+                    {zKey === 'top' ? 'Верх' : zKey === 'center' ? 'Центр' : 'Низ'}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
 
           {/* Helper pill positioned cleanly at bottom-16 so it NEVER covers the mannequin's head! */}
           {fullScreen && draftDetail ? (

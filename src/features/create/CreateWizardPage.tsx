@@ -68,10 +68,45 @@ import {
   getConstructiveElementById,
   type ConstructiveElementEntry,
 } from './constructiveElements';
+import { AtelierTechSketchPanel } from './AtelierTechSketchPanel';
 import { PersonalModelPanel } from './PersonalModelPanel';
 import { TailoringBiddingPanel } from './TailoringBiddingPanel';
 
-type SidePanel = 'none' | 'styles' | 'elements' | 'fabrics' | 'body' | 'done';
+type SidePanel = 'none' | 'styles' | 'elements' | 'fabrics' | 'sketch' | 'body' | 'done';
+
+interface AiInterviewQuestion {
+  id: 'garment' | 'fit' | 'fabric' | 'decor' | 'inside';
+  title: string;
+  options: readonly string[];
+}
+
+const AI_INTERVIEW_QUESTIONS: readonly AiInterviewQuestion[] = [
+  {
+    id: 'garment',
+    title: '1. Какое изделие создаём?',
+    options: ['Платье', 'Юбка-шорты с запахом', 'Джинсы клёш', 'Пиджак', 'Пальто', 'Футболка', 'Худи'],
+  },
+  {
+    id: 'fit',
+    title: '2. Посадка, силуэт и длина?',
+    options: ['Приталенный миди', 'Свободный оверсайз', 'Укороченный / мини', 'Низкая посадка', 'Высокая посадка', 'Макси в пол'],
+  },
+  {
+    id: 'fabric',
+    title: '3. Цвет и материал?',
+    options: ['Бордовый хлопок', 'Чёрная эко-кожа', 'Синий деним', 'Молочный шёлк', 'Серый кашемир', 'Бежевый лён'],
+  },
+  {
+    id: 'decor',
+    title: '4. Детали и акцент?',
+    options: ['Кружево на рукавах и подоле', 'Стразы / блеск', 'Цветочный принт', 'Пояс + карманы', 'Без лишнего декора'],
+  },
+  {
+    id: 'inside',
+    title: '5. Изнанка и отделка для ателье?',
+    options: ['Шёлковая подкладка', 'Внутренний карман', 'Бирка SAMMI', 'Французские швы', 'Стандартная изнанка'],
+  },
+];
 
 interface DesignHistoryEntry {
   garmentType: CreateGarmentType;
@@ -179,6 +214,9 @@ export function CreateWizardPage() {
   const t = useT();
   const lang = useI18nStore((s) => s.lang);
   const allFabrics = usePlatformStore((s) => s.fabrics);
+  const allAteliers = usePlatformStore((s) => s.ateliers);
+  const materialCatalogRequests = usePlatformStore((s) => s.materialCatalogRequests);
+  const requestAtelierMaterialCatalog = usePlatformStore((s) => s.requestAtelierMaterialCatalog);
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
   const registeredUser = usePlatformStore((s) => s.registeredUser);
   const authRegisterRemote = usePlatformStore((s) => s.authRegisterRemote);
@@ -311,6 +349,10 @@ export function CreateWizardPage() {
   const [aiBusy, setAiBusy] = useState(false);
   const [showKeyInput, setShowKeyInput] = useState(false);
   const [geminiKeyInput, setGeminiKeyInput] = useState(() => getSavedBrowserGeminiKey());
+  const [interviewOpen, setInterviewOpen] = useState(false);
+  const [interviewStep, setInterviewStep] = useState(0);
+  const [interviewAnswers, setInterviewAnswers] = useState<Partial<Record<AiInterviewQuestion['id'], string>>>({});
+  const [catalogReqNotice, setCatalogReqNotice] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -932,12 +974,25 @@ export function CreateWizardPage() {
     if (aiStatus?.configured) {
       setAiBusy(true);
       try {
+        const currentSummaryParts = [
+          details.styleName ? `style=${details.styleName}` : `type=${garmentType}`,
+          `fit=${details.fit}`,
+          `length=${details.length}`,
+          `sleeves=${details.sleeves}`,
+          `collar=${details.collar}`,
+          details.pattern !== 'solid' ? `pattern=${details.pattern}` : '',
+          details.laceZones && details.laceZones.length > 0 ? `laceZones=${details.laceZones.join(',')}` : '',
+          details.belted ? 'belted=true' : '',
+          details.doubleBreasted ? 'doubleBreasted=true' : '',
+          placedDetails.length > 0 ? `placedDetails=${placedDetails.map((d) => d.label).join(',')}` : '',
+        ].filter(Boolean);
         const res = await sendGeminiCreateChat(
           {
             message: text,
             imageDataUrl: attached,
             currentGarment: garmentType,
             currentFabricName: selectedFabric.name,
+            currentDetailsSummary: currentSummaryParts.join('; '),
             lang,
             history: nextHistory.slice(-6).map((m) => ({
               role: m.sender === 'user' ? 'user' : 'assistant',
@@ -2062,6 +2117,19 @@ export function CreateWizardPage() {
 
           <button
             type="button"
+            onClick={() => setActivePanel((p) => (p === 'sketch' ? 'none' : 'sketch'))}
+            aria-expanded={activePanel === 'sketch'}
+            className={`border px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 sm:py-2.5 sm:text-sm ${
+              activePanel === 'sketch'
+                ? 'border-ink bg-ink text-paper'
+                : 'border-gray-300 bg-paper text-ink hover:border-ink'
+            }`}
+          >
+            📐 {lang === 'en' ? 'Tech Sketch' : lang === 'kz' ? 'Эскиз / Ішкі жағы' : 'Эскиз / Изнанка'}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActivePanel((p) => (p === 'body' ? 'none' : 'body'))}
             aria-expanded={activePanel === 'body'}
             className={`border px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 sm:py-2.5 ${
@@ -2127,7 +2195,100 @@ export function CreateWizardPage() {
             />
           </div>
 
-          {/* Sleek non-overlapping Reference & 3D Photo Print bar below the 3D viewer (never blocks 3D Физика tabs on mobile!) */}
+          {/* Incremental Edit Bar: Remove individual elements or Undo 1 step without regenerating from scratch */}
+          {hasCreatedGarment ? (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border border-gray-200 bg-paper px-3 py-2 text-[11px]">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={historyIdx <= 0}
+                className="border border-gray-300 bg-milk px-2 py-1 font-semibold text-ink hover:border-ink disabled:opacity-35"
+                title="Отменить последнее изменение без пересборки"
+              >
+                ↩ Шаг назад
+              </button>
+              <span className="text-gray-500">Состав:</span>
+              {details.pattern !== 'solid' ? (
+                <button
+                  type="button"
+                  onClick={() => handleUpdateDetails({ pattern: 'solid' })}
+                  className="inline-flex items-center gap-1 border border-gray-300 bg-milk px-2 py-0.5 text-ink hover:border-danger hover:text-danger"
+                  title="Убрать узор"
+                >
+                  Узор: {details.pattern} <span aria-hidden="true">✕</span>
+                </button>
+              ) : null}
+              {(details.laceZones ?? []).map((lz) => (
+                <button
+                  key={lz}
+                  type="button"
+                  onClick={() =>
+                    handleUpdateDetails({ laceZones: (details.laceZones ?? []).filter((x) => x !== lz) })
+                  }
+                  className="inline-flex items-center gap-1 border border-pink-300 bg-pink-50 px-2 py-0.5 text-pink-800 hover:border-danger hover:text-danger"
+                  title="Убрать кружево с этой зоны"
+                >
+                  Кружево ({t(`lace_${lz}`)}) <span aria-hidden="true">✕</span>
+                </button>
+              ))}
+              {details.belted ? (
+                <button
+                  type="button"
+                  onClick={() => handleUpdateDetails({ belted: false })}
+                  className="inline-flex items-center gap-1 border border-gray-300 bg-milk px-2 py-0.5 text-ink hover:border-danger hover:text-danger"
+                >
+                  Пояс <span aria-hidden="true">✕</span>
+                </button>
+              ) : null}
+              {details.doubleBreasted ? (
+                <button
+                  type="button"
+                  onClick={() => handleUpdateDetails({ doubleBreasted: false })}
+                  className="inline-flex items-center gap-1 border border-gray-300 bg-milk px-2 py-0.5 text-ink hover:border-danger hover:text-danger"
+                >
+                  Двубортный <span aria-hidden="true">✕</span>
+                </button>
+              ) : null}
+              {details.pockets !== 'none' ? (
+                <button
+                  type="button"
+                  onClick={() => handleUpdateDetails({ pockets: 'none' })}
+                  className="inline-flex items-center gap-1 border border-gray-300 bg-milk px-2 py-0.5 text-ink hover:border-danger hover:text-danger"
+                >
+                  Карманы ({details.pockets}) <span aria-hidden="true">✕</span>
+                </button>
+              ) : null}
+              {details.buttons !== 'none' ? (
+                <button
+                  type="button"
+                  onClick={() => handleUpdateDetails({ buttons: 'none' })}
+                  className="inline-flex items-center gap-1 border border-gray-300 bg-milk px-2 py-0.5 text-ink hover:border-danger hover:text-danger"
+                >
+                  Пуговицы <span aria-hidden="true">✕</span>
+                </button>
+              ) : null}
+              {details.insideSpecs?.liningFabric || (details.insideSpecs?.innerPocket && details.insideSpecs.innerPocket !== 'none') ? (
+                <button
+                  type="button"
+                  onClick={() => setActivePanel('sketch')}
+                  className="inline-flex items-center gap-1 border border-brand-500/40 bg-brand-50 px-2 py-0.5 font-medium text-brand-700 hover:border-brand-600"
+                >
+                  📐 Изнанка настроена
+                </button>
+              ) : null}
+              {placedDetails.map((pd) => (
+                <button
+                  key={pd.id}
+                  type="button"
+                  onClick={() => handleRemovePlacedDetail(pd.id)}
+                  className="inline-flex items-center gap-1 border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-emerald-800 hover:border-danger hover:text-danger"
+                  title="Убрать эту 3D-деталь"
+                >
+                  {pd.label} <span aria-hidden="true">✕</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
           {referenceImageUrl ? (
             <div className="mt-2.5 flex flex-wrap items-center gap-3 border border-gray-200 bg-paper px-3 py-2 shadow-xs">
               <img
@@ -2572,7 +2733,86 @@ export function CreateWizardPage() {
                     );
                   })}
                 </div>
+
+                {/* Real Partner Atelier Material Catalog & Request */}
+                <div className="space-y-2.5 border-t border-gray-200 pt-4 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold text-ink">📦 Материалы в наличии у ателье</p>
+                    <span className="text-[10px] text-gray-500">Реальный сток</span>
+                  </div>
+                  {catalogReqNotice ? <Notice kind="success">{catalogReqNotice}</Notice> : null}
+                  {(() => {
+                    const approved = allAteliers.filter((a) => a.verificationStatus === 'approved');
+                    const realMaterials = approved.flatMap((at) =>
+                      (at.materials ?? [])
+                        .filter((m) => m.inStock)
+                        .map((m) => ({ ...m, atelierName: at.name, atelierCity: at.city })),
+                    );
+                    return (
+                      <div className="space-y-2">
+                        {realMaterials.length > 0 ? (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {realMaterials.slice(0, 6).map((mat) => (
+                              <div key={mat.id} className="border border-gray-200 bg-milk p-2">
+                                {mat.photoUrl ? (
+                                  <img src={mat.photoUrl} alt={mat.name} className="mb-1.5 h-12 w-full object-cover" />
+                                ) : null}
+                                <p className="truncate font-semibold text-ink">{mat.name}</p>
+                                <p className="truncate text-[10px] text-gray-600">{mat.atelierName} · {mat.atelierCity}</p>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-gray-600">
+                            Ателье загружают реальные образцы тканей в своём кабинете. Вы можете запросить актуальный каталог наличия прямо сейчас:
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetAtelier = approved[0];
+                            if (targetAtelier) {
+                              requestAtelierMaterialCatalog({
+                                atelierId: targetAtelier.id,
+                                atelierName: targetAtelier.name,
+                                city: targetAtelier.city,
+                                buyerContact: registeredUser?.contact || buyerProfile.phone || buyerProfile.email || 'Клиент SAMMI',
+                                garmentTitle: projectTitle,
+                                note: `Интересует ткань: ${selectedFabric.name} (${selectedFabric.shadeName})`,
+                              });
+                              setCatalogReqNotice(
+                                `Запрос каталога материалов отправлен в ателье «${targetAtelier.name}» (${targetAtelier.city}).`,
+                              );
+                            } else {
+                              setCatalogReqNotice(
+                                'Заявка на каталог материалов зафиксирована — как только ателье-партнёр подключится в вашем городе, вы получите список доступных тканей.',
+                              );
+                            }
+                          }}
+                          className="w-full border border-ink bg-milk py-2 text-xs font-semibold text-ink hover:bg-ink hover:text-paper"
+                        >
+                          📦 Запросить каталог материалов у ателье ({materialCatalogRequests.length > 0 ? `отправлено: ${materialCatalogRequests.length}` : 'бесплатно'})
+                        </button>
+                      </div>
+                    );
+                  })()}
+                </div>
               </div>
+            ) : null}
+
+            {/* PANEL: TECHNICAL ATELIER SKETCH (FRONT / BACK / INSIDE + LINING, INNER POCKET & LABEL) */}
+            {activePanel === 'sketch' ? (
+              <AtelierTechSketchPanel
+                garmentType={garmentType}
+                title={projectTitle}
+                fabric={selectedFabric}
+                details={details}
+                placedDetails={placedDetails}
+                measurements={customMeasurements}
+                bodyType={bodyType}
+                onUpdateInsideSpecs={(insideSpecs) => handleUpdateDetails({ insideSpecs })}
+                onClose={() => setActivePanel('none')}
+              />
             ) : null}
 
             {/* PANEL: BODY & MEASUREMENTS (howheight.com-inspired live 3D reshaping) */}
@@ -2844,7 +3084,20 @@ export function CreateWizardPage() {
       {/* BOTTOM CHAT AREA ON THE SAME CANVAS (matching wireframe sketch!) */}
       <section aria-label="Диалог с AI и загрузка фото" className="mt-4 border border-gray-200 bg-paper">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-2.5 text-xs">
-          <span className="font-semibold text-ink">{t('create_chat_title')}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-ink">{t('create_chat_title')}</span>
+            <button
+              type="button"
+              onClick={() => setInterviewOpen((v) => !v)}
+              className={`border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                interviewOpen
+                  ? 'border-ink bg-ink text-paper'
+                  : 'border-brand-500/50 bg-brand-50 text-brand-700 hover:bg-brand-100'
+              }`}
+            >
+              🎯 {interviewOpen ? 'Скрыть интервью AI' : 'Интервью AI (собрать базу)'}
+            </button>
+          </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <span className={aiStatus?.configured ? 'font-medium text-emerald-700' : 'text-gray-600'}>
               {aiStatus?.configured ? t('create_chat_connected') : t('create_chat_offline')}
@@ -2860,6 +3113,103 @@ export function CreateWizardPage() {
             ) : null}
           </div>
         </div>
+
+        {/* AI Clarifying Interview Mode: collect structured base (up to 5 questions) -> generate from base */}
+        {interviewOpen ? (
+          <div className="space-y-3 border-b border-gray-200 bg-milk/80 px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-ink">
+                {AI_INTERVIEW_QUESTIONS[interviewStep]?.title}
+              </p>
+              <span className="text-[11px] text-gray-500">
+                Шаг {interviewStep + 1} из {AI_INTERVIEW_QUESTIONS.length}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {AI_INTERVIEW_QUESTIONS[interviewStep]?.options.map((opt) => {
+                const qId = AI_INTERVIEW_QUESTIONS[interviewStep]!.id;
+                const active = interviewAnswers[qId] === opt;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => {
+                      setInterviewAnswers((prev) => ({ ...prev, [qId]: opt }));
+                      if (interviewStep < AI_INTERVIEW_QUESTIONS.length - 1) {
+                        setInterviewStep((s) => s + 1);
+                      }
+                    }}
+                    className={`border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                      active
+                        ? 'border-brand-600 bg-brand-500 text-paper'
+                        : 'border-gray-300 bg-paper text-ink hover:border-ink'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
+            {Object.keys(interviewAnswers).length > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="font-semibold text-gray-600">База:</span>
+                  {Object.entries(interviewAnswers).map(([k, val]) => (
+                    <span key={k} className="border border-gray-300 bg-paper px-2 py-0.5 text-[10px] text-ink">
+                      {val}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInterviewAnswers({});
+                      setInterviewStep(0);
+                    }}
+                    className="border border-gray-300 bg-paper px-2.5 py-1 text-[11px] text-gray-600 hover:border-ink"
+                  >
+                    Сбросить
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const insideAns = interviewAnswers.inside ?? '';
+                      if (insideAns) {
+                        const nextInside = { ...(details.insideSpecs ?? {}) };
+                        if (/шёлк|подклад/i.test(insideAns)) {
+                          nextInside.liningFabric = 'silk_satin';
+                          nextInside.liningColorHex = nextInside.liningColorHex || '#D8B4C8';
+                        }
+                        if (/карман/i.test(insideAns)) nextInside.innerPocket = 'chest_zip';
+                        if (/бирк/i.test(insideAns)) nextInside.labelType = 'sammi_standard';
+                        if (/француз/i.test(insideAns)) nextInside.seamFinish = 'french_luxury';
+                        handleUpdateDetails({ insideSpecs: nextInside });
+                      }
+                      const assembled = [
+                        interviewAnswers.garment,
+                        interviewAnswers.fit,
+                        interviewAnswers.fabric,
+                        interviewAnswers.decor && interviewAnswers.decor !== 'Без лишнего декора'
+                          ? interviewAnswers.decor
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(', ');
+                      if (assembled) {
+                        setChatInput(assembled);
+                        setInterviewOpen(false);
+                      }
+                    }}
+                    className="bg-brand-500 px-3 py-1.5 text-[11px] font-semibold text-paper hover:bg-brand-600"
+                  >
+                    ✨ Собрать промпт из базы
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {showKeyInput ? (
           <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 bg-milk px-4 py-2.5 text-xs">

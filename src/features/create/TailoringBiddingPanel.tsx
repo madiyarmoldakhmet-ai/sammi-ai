@@ -35,6 +35,9 @@ export function TailoringBiddingPanel({
   const buyerSelectAtelierOfferRemote = usePlatformStore((s) => s.buyerSelectAtelierOfferRemote);
   const retryTailoringRequestRemote = usePlatformStore((s) => s.retryTailoringRequestRemote);
   const markKaspiTransferSent = usePlatformStore((s) => s.markKaspiTransferSent);
+  const requestAtelierMaterialCatalog = usePlatformStore((s) => s.requestAtelierMaterialCatalog);
+  const materialCatalogRequests = usePlatformStore((s) => s.materialCatalogRequests);
+  const [catalogSentNotice, setCatalogSentNotice] = useState<string | null>(null);
 
   const approvedAteliers = useMemo(
     () => allAteliers.filter((a) => a.verificationStatus === 'approved'),
@@ -207,6 +210,7 @@ export function TailoringBiddingPanel({
         </ol>
 
         {error ? <Notice kind="error">{error}</Notice> : null}
+      {catalogSentNotice ? <Notice kind="success">{catalogSentNotice}</Notice> : null}
 
         {/* Step 4: Waiting message (exact wording requested by Symbat!) */}
         {activeRequest.status === 'awaiting_responses' ? (
@@ -361,6 +365,7 @@ export function TailoringBiddingPanel({
       </div>
 
       {error ? <Notice kind="error">{error}</Notice> : null}
+      {catalogSentNotice ? <Notice kind="success">{catalogSentNotice}</Notice> : null}
 
       {/* Step 1: City */}
       <div>
@@ -396,43 +401,77 @@ export function TailoringBiddingPanel({
             {cityAteliers.map((at) => {
               const checked = selectedAtelierIds.includes(at.id);
               const rating = averageRating(at.reviews);
+              const inStockMats = (at.materials ?? []).filter((m) => m.inStock);
+              const alreadyRequestedCatalog = materialCatalogRequests.some(
+                (r) => r.atelierId === at.id && r.garmentTitle === project.title,
+              );
               return (
-                <button
+                <div
                   key={at.id}
-                  type="button"
-                  onClick={() => toggleAtelier(at.id)}
-                  className={`block w-full border p-3.5 text-left transition-colors ${
+                  className={`border p-3.5 transition-colors ${
                     checked ? 'border-brand-500 bg-brand-50' : 'border-gray-200 bg-milk hover:border-ink'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-bold text-ink">
-                        {checked ? '✓ ' : ''}
-                        {at.name}
-                      </p>
-                      <p className="text-[11px] text-gray-600">
-                        {at.city} · {t('tb_turnaround')}: {at.turnaroundDays} · {rating ? `★ ${rating}` : t('tb_new_partner')}
-                      </p>
+                  <button
+                    type="button"
+                    onClick={() => toggleAtelier(at.id)}
+                    className="block w-full text-left"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-ink">
+                          {checked ? '✓ ' : ''}
+                          {at.name}
+                        </p>
+                        <p className="text-[11px] text-gray-600">
+                          {at.city} · {t('tb_turnaround')}: {at.turnaroundDays} · {rating ? `★ ${rating}` : t('tb_new_partner')}
+                        </p>
+                      </div>
+                      <span className={`border px-2 py-0.5 text-[10px] font-semibold ${checked ? 'border-brand-500 bg-brand-500 text-paper' : 'border-gray-300 bg-paper text-gray-600'}`}>
+                        {checked ? t('tb_chosen') : t('tb_choose')}
+                      </span>
                     </div>
-                    <span className={`border px-2 py-0.5 text-[10px] font-semibold ${checked ? 'border-brand-500 bg-brand-500 text-paper' : 'border-gray-300 bg-paper text-gray-600'}`}>
-                      {checked ? t('tb_chosen') : t('tb_choose')}
+                    <p className="mt-1 text-[11px] text-gray-700">{at.description}</p>
+                    {at.portfolio.length > 0 ? (
+                      <div className="mt-2 flex gap-1.5 overflow-x-auto">
+                        {at.portfolio.slice(0, 3).map((ph, idx) => (
+                          <img
+                            key={`${ph.image}-${idx}`}
+                            src={ph.image}
+                            alt={ph.title}
+                            className="h-14 w-12 shrink-0 border border-gray-200 object-cover"
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                  </button>
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-gray-200/80 pt-2 text-[11px]">
+                    <span className="text-gray-600">
+                      Материалы в наличии:{' '}
+                      <strong className="text-ink">{inStockMats.length > 0 ? `${inStockMats.length} поз.` : 'по запросу'}</strong>
                     </span>
+                    <button
+                      type="button"
+                      disabled={alreadyRequestedCatalog}
+                      onClick={() => {
+                        requestAtelierMaterialCatalog({
+                          atelierId: at.id,
+                          atelierName: at.name,
+                          city: at.city,
+                          buyerContact: buyerPhone || buyerProfile.phone || buyerProfile.email || 'Клиент SAMMI',
+                          garmentTitle: project.title,
+                          note: `Нужны образцы/наличие: ${fabric.name} (${fabric.shadeName})`,
+                        });
+                        setCatalogSentNotice(
+                          `Запрос каталога материалов отправлен в «${at.name}». Мастер обновит наличие в кабинете ателье.`,
+                        );
+                      }}
+                      className="border border-gray-300 bg-paper px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-ink disabled:opacity-50"
+                    >
+                      {alreadyRequestedCatalog ? '✓ Каталог запрошен' : '📦 Запросить каталог материалов'}
+                    </button>
                   </div>
-                  <p className="mt-1 text-[11px] text-gray-700">{at.description}</p>
-                  {at.portfolio.length > 0 ? (
-                    <div className="mt-2 flex gap-1.5 overflow-x-auto">
-                      {at.portfolio.slice(0, 3).map((ph, idx) => (
-                        <img
-                          key={`${ph.image}-${idx}`}
-                          src={ph.image}
-                          alt={ph.title}
-                          className="h-14 w-12 shrink-0 border border-gray-200 object-cover"
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                </button>
+                </div>
               );
             })}
           </div>

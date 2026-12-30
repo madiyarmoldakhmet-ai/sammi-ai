@@ -18,6 +18,7 @@ import {
 } from './platformData';
 import {
   SAMMI_OWNER_EMAIL,
+  type AtelierMaterialCatalogRequest,
   type AtelierOrganization,
   type AuditLogEntry,
   type BrandStoreProfile,
@@ -78,6 +79,7 @@ export interface PlatformStoreState {
   favorites: string[];
   savedDesigns: CustomDesignProject[];
   tailoringRequests: TailoringRequestRecord[];
+  materialCatalogRequests: AtelierMaterialCatalogRequest[];
   activeDesignToEdit: CustomDesignProject | null;
   addresses: DeliveryAddress[];
   buyerProfile: BuyerProfileState;
@@ -170,6 +172,17 @@ export interface PlatformStoreState {
   // Saved designs
   saveDesignProject: (project: CustomDesignProject) => void;
   deleteDesignProject: (projectId: string) => void;
+
+  // Atelier material catalog requests
+  requestAtelierMaterialCatalog: (args: {
+    atelierId: string;
+    atelierName: string;
+    city: string;
+    buyerContact: string;
+    garmentTitle: string;
+    note?: string;
+  }) => AtelierMaterialCatalogRequest;
+  fulfillAtelierMaterialCatalogRequest: (requestId: string) => void;
 
   // Buyer profile & addresses
   updateBuyerProfile: (patch: Partial<BuyerProfileState>) => void;
@@ -353,6 +366,7 @@ export const usePlatformStore = create<PlatformStoreState>()(
       favorites: [],
       savedDesigns: [],
       tailoringRequests: [],
+      materialCatalogRequests: [],
       activeDesignToEdit: null,
       addresses: [],
       buyerProfile: EMPTY_BUYER_PROFILE,
@@ -606,6 +620,32 @@ export const usePlatformStore = create<PlatformStoreState>()(
           registeredUser: s.registeredUser ? { ...s.registeredUser, hasSeenSizePrompt: true } : null,
         }));
         bgSync('update_profile', { hasSeenSizePrompt: true });
+      },
+
+      requestAtelierMaterialCatalog: ({ atelierId, atelierName, city, buyerContact, garmentTitle, note }) => {
+        const req: AtelierMaterialCatalogRequest = {
+          id: `mreq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          atelierId,
+          atelierName,
+          city,
+          buyerContact: buyerContact.trim() || 'Клиент SAMMI',
+          garmentTitle: garmentTitle.trim() || 'Индивидуальный дизайн',
+          note: note?.trim() || undefined,
+          status: 'requested',
+          createdAt: new Date().toISOString(),
+        };
+        set((s) => ({
+          materialCatalogRequests: [req, ...s.materialCatalogRequests].slice(0, 50),
+        }));
+        return req;
+      },
+
+      fulfillAtelierMaterialCatalogRequest: (requestId) => {
+        set((s) => ({
+          materialCatalogRequests: s.materialCatalogRequests.map((r) =>
+            r.id === requestId ? { ...r, status: 'fulfilled' as const } : r,
+          ),
+        }));
       },
 
       signOutCreateUser: () => {

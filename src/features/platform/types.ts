@@ -373,6 +373,28 @@ export interface GarmentConstructionSpecs {
   decorativeTypes?: string[];
 }
 
+export interface GarmentInsideSpecs {
+  liningFabric?: 'none' | 'viscose' | 'silk_satin' | 'cotton_batiste' | 'fleece_warm' | 'contrast_custom';
+  liningColorHex?: string;
+  liningNotes?: string;
+  innerPocket?: 'none' | 'chest_button' | 'chest_zip' | 'double_hidden';
+  labelType?: 'sammi_standard' | 'custom_name' | 'care_side_only' | 'none';
+  labelCustomText?: string;
+  seamFinish?: 'french_luxury' | 'overlock_topstitch' | 'bias_bound';
+}
+
+export interface AtelierMaterialCatalogRequest {
+  id: string;
+  atelierId: string;
+  atelierName: string;
+  city: string;
+  buyerContact: string;
+  garmentTitle: string;
+  note?: string;
+  status: 'requested' | 'fulfilled';
+  createdAt: string;
+}
+
 export interface CreateGarmentDetails {
   pockets: 'none' | 'patch' | 'welt' | 'kangaroo' | 'cargo';
   buttons: 'none' | 'minimal' | 'horn' | 'metal' | 'concealed';
@@ -393,6 +415,8 @@ export interface CreateGarmentDetails {
   garmentForm?: GarmentFormVariant;
   skirtSilhouette?: SkirtSilhouetteStyle;
   neckline?: NecklineVariant;
+  /** Inside / lining / hidden pocket / label / seam finish specifications for atelier Tech Pack */
+  insideSpecs?: GarmentInsideSpecs;
   sleeveStyle?: SleeveStyleVariant;
   hemline?: HemlineVariant;
   surfaceFinish?: SurfaceFinishVariant;
