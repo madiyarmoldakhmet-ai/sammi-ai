@@ -446,6 +446,12 @@ export function detectServerRenderProvider(): { provider: ImageRenderProviderId;
   const fal = process.env.FAL_KEY?.trim();
   if (fal) return { provider: 'fal', key: fal };
 
+  const cfWorkerUrl = process.env.CLOUDFLARE_AI_WORKER_URL?.trim();
+  const cfWorkerSecret = process.env.CLOUDFLARE_AI_WORKER_SECRET?.trim();
+  if (cfWorkerUrl && cfWorkerSecret) {
+    return { provider: 'cloudflare', key: `worker|${cfWorkerUrl.replace(/\/+$/, '')}|${cfWorkerSecret}` };
+  }
+
   const cfAcc = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
   const cfTok = process.env.CLOUDFLARE_API_TOKEN?.trim();
   if (cfAcc && cfTok) return { provider: 'cloudflare', key: `${cfAcc}:${cfTok}` };
@@ -466,7 +472,62 @@ export function inferProviderFromKey(rawKey: string, hint?: string): ImageRender
   return 'fal';
 }
 
-async function runCloudflareRender(prompt: string, accountAndToken: string, seed: number): Promise<RenderResult> {
+async function runCloudflareRender(
+  req: RenderRequest,
+  prompt: string,
+  accountAndToken: string,
+  seed: number,
+): Promise<RenderResult> {
+  if (accountAndToken.startsWith('worker|')) {
+    const firstSep = accountAndToken.indexOf('|');
+    const secondSep = accountAndToken.indexOf('|', firstSep + 1);
+    const workerUrl = accountAndToken.slice(firstSep + 1, secondSep);
+    const workerSecret = accountAndToken.slice(secondSep + 1);
+    const refInline = req.referenceImageDataUrl ? await resolveImageToInline(req.referenceImageDataUrl) : null;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 28_000);
+    let res: Response;
+    try {
+      res = await fetch(`${workerUrl}/_cf-ai/flux`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Sammi-Edge-Secret': workerSecret,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          prompt,
+          steps: 4,
+          seed,
+          ...(refInline
+            ? { referenceImageBase64: refInline.data, referenceMimeType: refInline.mime_type }
+            : {}),
+        }),
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new ApiError(
+        res.status === 401 || res.status === 403 ? 401 : 502,
+        'cf_render_error',
+        `Cloudflare Workers AI HTTP ${res.status}: ${txt.slice(0, 160)}`,
+      );
+    }
+    const json = (await res.json()) as { imageBase64?: string; model?: string };
+    const b64 = json.imageBase64;
+    if (!b64) throw new ApiError(502, 'cf_empty_image', 'Cloudflare AI не вернул изображение.');
+    return {
+      provider: 'cloudflare',
+      model: json.model || 'FLUX.1-schnell (Cloudflare AI)',
+      imageDataUrl: `data:image/jpeg;base64,${b64}`,
+      promptUsed: prompt,
+    };
+  }
+
   const sep = accountAndToken.indexOf(':');
   const accountId = accountAndToken.slice(0, sep);
   const token = accountAndToken.slice(sep + 1);
@@ -893,7 +954,13 @@ export async function runPhotorealisticRender(
   const prompt = buildEditorialRenderPrompt(req);
   const seed = computeDesignSeed(req);
   if (auth.provider === 'fal') return runFalRender(prompt, auth.key, seed);
-  if (auth.provider === 'cloudflare') return runCloudflareRender(prompt, auth.key, seed);
+  if (auth.provider === 'cloudflare') {
+    try {
+      return await runCloudflareRender(req, prompt, auth.key, seed);
+    } catch {
+      // Fall through cleanly to public FLUX / Z-Image / AI Horde chain if daily free neurons cap is reached
+    }
+  }
   if (auth.provider === 'huggingface') return runHuggingFaceRender(prompt, auth.key, seed);
   if (auth.provider === 'gemini') return runGeminiImageRender(req, prompt, auth.key);
 
