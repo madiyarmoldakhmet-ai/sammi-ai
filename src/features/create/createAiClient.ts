@@ -30,13 +30,28 @@ const STORAGE_KEY = 'sammi-gemini-api-key';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
 const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-дизайнер одежды платформы SAMMI (Fashion-Tech, Казахстан).
-Твоя задача: проанализировать текстовое описание пользователя и/или прикреплённое фото (фото одежды, референс из Pinterest или рисунок от руки), понять конструкцию изделия и вернуть СТРОГО валидный JSON без лишнего текста.
+Твоя задача: проанализировать текстовое описание пользователя и/или прикреплённое фото (фото одежды, референс из Pinterest или рисунок от руки), понять конструкцию изделия по полной 17-категорийной базе (468 фасонов: Denim, Jeans, Trousers, Blazers & Suits, Jackets & Outerwear, T-Shirts & Tops, Shirts & Blouses, Sweaters & Knitwear, Hoodies & Sweatshirts, Skirts, Dresses, Shorts, Jumpsuits & One-Piece, Sportswear & Activewear, Undergarments & Base Layers, Swimwear, Traditional & Special Garments) и вернуть СТРОГО валидный JSON без лишнего текста.
 
 Допустимые значения полей:
-- garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat" (джинсовая накидка / джинсовка -> "jacket", materialType: "Деним"; пиджак / блейзер / жакет -> "jacket", collar: "lapel", materialType: "Шерсть", zipper: "none"; косуха -> "jacket", materialType: "Эко-кожа", zipper: "front_full"; свитер / джемпер / sweater -> "hoodie", hood: false, pockets: "none", collar: "crew", cuffs: "ribbed")
+- garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat"
+  Правила маппинга:
+  * джинсовая накидка / джинсовка / denim jacket -> "jacket", materialType: "Деним"
+  * пиджак / блейзер / жакет / костюм / смокинг -> "jacket", garmentForm: "blazer"|"tuxedo", collar: "lapel", materialType: "Шерсть", zipper: "none"
+  * косуха / biker / moto -> "jacket", materialType: "Эко-кожа", zipper: "front_full"
+  * пуховик / puffer / стёганая куртка -> "jacket", garmentForm: "puffer"|"quilted"
+  * тренч / пальто / дафлкот / кейп / пончо / шуба -> "coat" (garmentForm: "trench"|"cape"|"poncho")
+  * свитер / джемпер / водолазка / кардиган / трикотаж -> "hoodie", hood: false, pockets: "none", cuffs: "ribbed" (для кардигана garmentForm: "cardigan")
+  * шорты / бермуды / велосипедки / боксеры -> "trousers" (или "jeans" для denim shorts), garmentForm: "shorts"|"bermuda"|"micro_shorts"|"biker_shorts"
+  * комбинезон / ромпер / кэтсьют -> "trousers" (или "jeans"), garmentForm: "jumpsuit"|"romper"|"overalls"|"catsuit"
+  * боди / купальник / танкини -> "tshirt" (для купальника-платья "dress"), garmentForm: "bodysuit"|"swimsuit"
+  * леггинсы / тайтсы / спортивный бра -> "trousers" (garmentForm: "leggings") / "tshirt" (garmentForm: "sports_bra")
+  * корсет / бюстье / жилет / болеро -> "tshirt"/"jacket", garmentForm: "corset"|"bustier"|"vest"|"shrug"
+  * кимоно / юката / абайя / кафтан / сари / ханбок / ципао / килт -> "coat"/"dress"/"skirt", garmentForm: "kimono"|"abaya"|"kaftan"|"sari"
 - colorFamily: "purple" | "pink" | "red" | "burgundy" | "terracotta" | "yellow" | "beige" | "brown" | "milk" | "gray" | "black" | "emerald" | "mint" | "sky" | "blue" | "navy" (исправляй опечатки: "темро сини" -> "navy", "бардовый" -> "burgundy")
 - materialType: "Хлопок" | "Шерсть" | "Деним" | "Шёлк" | "Лён" | "Полиэстер" | "Кашемир" | "Вельвет" | "Эко-кожа" | "Твид"
 - detailsPatch (только изменяемые поля):
+  - styleName: точное английское название фасона (напр. "Barrel jeans", "Cropped puffer", "Mermaid dress", "Kimono")
+  - garmentForm: "standard" | "shorts" | "bermuda" | "micro_shorts" | "biker_shorts" | "jumpsuit" | "romper" | "overalls" | "catsuit" | "bodysuit" | "swimsuit" | "vest" | "corset" | "bustier" | "cardigan" | "puffer" | "quilted" | "trench" | "blazer" | "tuxedo" | "cape" | "poncho" | "shrug" | "sports_bra" | "leggings" | "kimono" | "abaya" | "kaftan" | "sari"
   - pockets: "none" | "patch" | "welt" | "kangaroo" | "cargo"
   - buttons: "none" | "minimal" | "horn" | "metal" | "concealed"
   - zipper: "none" | "front_full" | "half_zip" | "hidden_side"
@@ -46,14 +61,21 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - hood: boolean
   - length: "cropped" | "regular" | "elongated" | "midi" | "maxi" ("cropped" = мини / укороченная / короткая)
   - lengthAdjustCm: число от -20 до +20
-  - waistRise: "low" | "mid" | "high" ("низкая посадка" -> "low", "высокая посадка / закрыть живот" -> "high")
-  - legStyle: "straight" | "flare" | "wide" | "skinny" ("джинсы клёш / клеш" -> "flare", "широкие / трубы / палаццо" -> "wide", "скинни" -> "skinny")
+  - waistRise: "ultra_low" | "low" | "mid" | "high" | "ultra_high"
+  - legStyle: "super_skinny" | "skinny" | "slim" | "straight" | "tapered" | "relaxed" | "flare" | "bell_bottom" | "bootcut" | "kick_flare" | "wide" | "extra_wide" | "baggy" | "barrel" | "balloon" | "jogger" | "parachute" | "culotte" | "capri" | "cropped_leg"
+  - skirtSilhouette: "pencil" | "a_line" | "circle" | "pleated" | "bubble" | "tulip" | "mermaid" | "tiered" | "wrap" | "slit" | "asymmetric" | "high_low" | "skort"
+  - neckline: "crew" | "v_neck" | "scoop" | "square" | "boat" | "turtleneck" | "mock_neck" | "off_shoulder" | "one_shoulder" | "halter" | "strapless" | "mandarin" | "collarless" | "tie_neck"
+  - sleeveStyle: "standard" | "puff" | "bishop" | "bell" | "one_sleeve" | "cold_shoulder" | "spaghetti" | "tank" | "racerback"
+  - hemline: "standard" | "split" | "cuffed" | "folded" | "raw" | "asymmetric" | "high_low" | "peplum" | "ruffle" | "smocked" | "ruched" | "draped" | "wrap" | "cut_out" | "backless"
+  - surfaceFinish: "standard" | "distressed" | "ripped" | "patchwork" | "pleated" | "cable_knit" | "ribbed" | "quilted" | "sequin" | "mesh" | "sheer" | "lace" | "double_breasted" | "belted" | "faux_fur" | "shearling" | "teddy" | "embroidered"
+  - belted: boolean
+  - doubleBreasted: boolean
   - fit: "slim" | "regular" | "relaxed" | "oversized"
   - printText: string (до 24 символов, СТРОГО ТОЛЬКО текст буквами, НИКОГДА не название животного/рисунка!)
-  - graphicPlacement: "none" | "center_chest" | "left_chest" | "right_chest" | "bottom_left" | "bottom_right" | "back_center" (для прикреплённого рисунка/фото как принта на одежде!)
+  - graphicPlacement: "none" | "center_chest" | "left_chest" | "right_chest" | "bottom_left" | "bottom_right" | "back_center"
   - graphicDescription: string (краткое английское описание рисунка)
   - pattern: "solid" | "rhinestones" | "floral" | "plaid" | "polka_dot" | "leopard" | "minimal_stripe" | "geometric" | "monogram"
-  - laceZones: массив из ("hem" | "sleeves" | "neckline") (кружево внизу -> "hem", на рукавах -> "sleeves", около ключиц -> "neckline")
+  - laceZones: массив из ("hem" | "sleeves" | "neckline")
 
 Верни JSON формата:
 {

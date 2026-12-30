@@ -201,11 +201,32 @@ export function buildClientPrompt(input: {
   const isMaxi = input.details.length === 'maxi';
   const isMidi = input.details.length === 'midi';
   const isElongated = input.details.length === 'elongated';
-  const isLowRise = input.details.waistRise === 'low' || /низк\w*\s+посадк|low[- ]?rise/i.test(promptTxt);
-  const isHighRise = input.details.waistRise === 'high' || /высок\w*\s+посадк|high[- ]?rise/i.test(promptTxt);
-  const isFlare = input.details.legStyle === 'flare' || /кл[её]ш|flare|bell[- ]?bottom/i.test(promptTxt);
-  const isWide = input.details.legStyle === 'wide' || /труб|палаццо|широк|wide[- ]?leg/i.test(promptTxt);
-  const isSkinny = input.details.legStyle === 'skinny';
+  const isLowRise =
+    input.details.waistRise === 'low' ||
+    input.details.waistRise === 'ultra_low' ||
+    /низк\w*\s+посадк|low[- ]?rise/i.test(promptTxt);
+  const isHighRise =
+    input.details.waistRise === 'high' ||
+    input.details.waistRise === 'ultra_high' ||
+    /высок\w*\s+посадк|high[- ]?rise/i.test(promptTxt);
+  const isFlare =
+    input.details.legStyle === 'flare' ||
+    input.details.legStyle === 'bell_bottom' ||
+    input.details.legStyle === 'bootcut' ||
+    input.details.legStyle === 'kick_flare' ||
+    /кл[её]ш|flare|bell[- ]?bottom/i.test(promptTxt);
+  const isWide =
+    input.details.legStyle === 'wide' ||
+    input.details.legStyle === 'extra_wide' ||
+    input.details.legStyle === 'baggy' ||
+    input.details.legStyle === 'balloon' ||
+    input.details.legStyle === 'barrel' ||
+    input.details.legStyle === 'parachute' ||
+    /труб|палаццо|широк|wide[- ]?leg|barrel|baggy/i.test(promptTxt);
+  const isSkinny =
+    input.details.legStyle === 'skinny' ||
+    input.details.legStyle === 'super_skinny' ||
+    input.details.legStyle === 'slim';
 
   const fitAdj =
     input.details.fit === 'oversized'
@@ -243,8 +264,40 @@ export function buildClientPrompt(input: {
     3: 'left-side profile view (body turned 90 degrees facing left)',
   };
 
+  const styleNameClean = input.details.styleName?.trim();
+  const garmentForm = input.details.garmentForm;
+  const isOnePieceForm =
+    garmentForm === 'jumpsuit' ||
+    garmentForm === 'romper' ||
+    garmentForm === 'overalls' ||
+    garmentForm === 'catsuit' ||
+    garmentForm === 'bodysuit' ||
+    garmentForm === 'swimsuit' ||
+    garmentForm === 'kimono' ||
+    garmentForm === 'abaya' ||
+    garmentForm === 'kaftan' ||
+    garmentForm === 'sari';
+
   let garmentHero = `${isCropped ? 'cropped waist-length ' : ''}${fitAdj || 'fitted '}${colorEn} ${patternAdj}${materialEn} t-shirt${sleevePhrase}`;
-  if (input.garmentType === 'jacket') {
+  if (styleNameClean) {
+    const riseHint =
+      input.details.waistRise === 'ultra_low'
+        ? 'ultra low-rise '
+        : input.details.waistRise === 'low'
+          ? 'low-rise '
+          : input.details.waistRise === 'ultra_high'
+            ? 'ultra high-rise '
+            : input.details.waistRise === 'high'
+              ? 'high-waisted '
+              : '';
+    const finishHint =
+      input.details.surfaceFinish && input.details.surfaceFinish !== 'standard'
+        ? `${input.details.surfaceFinish.replace('_', ' ')} `
+        : '';
+    const beltHint = input.details.belted ? ' with matching waist belt' : '';
+    const dbHint = input.details.doubleBreasted ? ' double-breasted' : '';
+    garmentHero = `${riseHint}${fitAdj}${colorEn} ${patternAdj}${finishHint}${materialEn} ${styleNameClean.toLowerCase()}${dbHint}${beltHint}${sleevePhrase}`;
+  } else if (input.garmentType === 'jacket') {
     if (isBlazer) {
       const blazerMat = materialEn === 'matte technical fabric' ? 'wool suiting' : materialEn;
       garmentHero = `${isCropped ? 'cropped waist-length ' : isElongated ? 'longline ' : ''}${fitAdj}tailored structured ${colorEn} ${patternAdj}${blazerMat} blazer suit jacket with crisp notched lapels${sleevePhrase}`;
@@ -379,22 +432,26 @@ export function buildClientPrompt(input: {
     }
   }
 
-  const isBottom = input.garmentType === 'jeans' || input.garmentType === 'trousers' || input.garmentType === 'skirt';
+  const isBottom =
+    !isOnePieceForm && (input.garmentType === 'jeans' || input.garmentType === 'trousers' || input.garmentType === 'skirt');
   const isFullLength =
+    isOnePieceForm ||
     input.garmentType === 'jeans' ||
     input.garmentType === 'trousers' ||
     input.garmentType === 'coat' ||
     isMaxi ||
     isMidi;
-  const companion = isBottom
-    ? input.bodyType === 'male'
-      ? 'bare torso'
-      : isLowRise
-        ? 'paired with a completely plain solid black cropped ribbed tank top showing bare waist above the low waistband'
-        : 'paired with a completely plain solid black ribbed tank top'
-    : input.garmentType === 'dress'
-      ? 'clean studio styling'
-      : 'paired with completely plain solid black fitted athletic shorts (zero prints, zero graphics, zero logos on the shorts)';
+  const companion = isOnePieceForm
+    ? 'clean studio styling (one-piece full garment)'
+    : isBottom
+      ? input.bodyType === 'male'
+        ? 'bare torso'
+        : isLowRise
+          ? 'paired with a completely plain solid black cropped ribbed tank top showing bare waist above the low waistband'
+          : 'paired with a completely plain solid black ribbed tank top'
+      : input.garmentType === 'dress'
+        ? 'clean studio styling'
+        : 'paired with completely plain solid black fitted athletic shorts (zero prints, zero graphics, zero logos on the shorts)';
   const frameBounds =
     input.directionIndex === 2
       ? isBottom

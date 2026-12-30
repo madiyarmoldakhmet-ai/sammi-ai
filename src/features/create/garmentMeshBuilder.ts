@@ -246,6 +246,88 @@ export function buildFabricPbrMaps(
       }
     }
 
+    // Surface finish procedural micro-details (cable knit, ribbed, quilted, distressed/ripped, patchwork, mesh, embroidered)
+    const surf = details.surfaceFinish;
+    if (surf === 'cable_knit') {
+      for (let x = 16; x < 512; x += 44) {
+        ctx.strokeStyle = light ? 'rgba(15,15,20,0.14)' : 'rgba(255,255,255,0.15)';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        for (let y = 0; y <= 512; y += 16) {
+          const ox = Math.sin((y / 512) * Math.PI * 12) * 8;
+          if (y === 0) ctx.moveTo(x + ox, y);
+          else ctx.lineTo(x + ox, y);
+        }
+        ctx.stroke();
+      }
+    } else if (surf === 'ribbed') {
+      for (let x = 0; x < 512; x += 8) {
+        ctx.fillStyle = x % 16 === 0 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.07)';
+        ctx.fillRect(x, 0, 4, 512);
+      }
+    } else if (surf === 'quilted') {
+      ctx.strokeStyle = light ? 'rgba(15,15,20,0.16)' : 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 2;
+      for (let y = 32; y < 512; y += 64) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(512, y);
+        ctx.stroke();
+      }
+    } else if (surf === 'patchwork') {
+      const shades = ['rgba(255,255,255,0.14)', 'rgba(15,23,42,0.18)', 'rgba(180,205,240,0.16)', 'rgba(0,0,0,0.10)'];
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 4; c++) {
+          ctx.fillStyle = shades[(r * 3 + c) % shades.length]!;
+          ctx.fillRect(c * 128, r * 128, 128, 128);
+          ctx.strokeStyle = 'rgba(217,155,67,0.45)';
+          ctx.setLineDash([5, 4]);
+          ctx.strokeRect(c * 128 + 2, r * 128 + 2, 124, 124);
+          ctx.setLineDash([]);
+        }
+      }
+    } else if (surf === 'ripped' || surf === 'distressed') {
+      const rips = surf === 'ripped' ? [140, 240, 340] : [180, 310];
+      for (const ry of rips) {
+        ctx.fillStyle = 'rgba(244,244,246,0.34)';
+        ctx.fillRect(108, ry - 9, 108, 18);
+        ctx.fillRect(296, ry + 16, 104, 16);
+        ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+        ctx.lineWidth = 1.4;
+        for (let line = -6; line <= 6; line += 3) {
+          ctx.beginPath();
+          ctx.moveTo(110, ry + line);
+          ctx.lineTo(214, ry + line);
+          ctx.moveTo(298, ry + 24 + line * 0.8);
+          ctx.lineTo(398, ry + 24 + line * 0.8);
+          ctx.stroke();
+        }
+      }
+    } else if (surf === 'mesh' || surf === 'sheer') {
+      ctx.strokeStyle = light ? 'rgba(15,15,20,0.16)' : 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 512; i += 10) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, 512);
+        ctx.moveTo(0, i);
+        ctx.lineTo(512, i);
+        ctx.stroke();
+      }
+    } else if (surf === 'embroidered') {
+      ctx.strokeStyle = 'rgba(218,175,78,0.62)';
+      ctx.lineWidth = 2.2;
+      for (let x = 24; x < 512; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x, 452);
+        ctx.lineTo(x + 20, 428);
+        ctx.lineTo(x + 40, 452);
+        ctx.lineTo(x + 20, 476);
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+
     if (details.pattern === 'floral') {
       // Lush editorial botanical floral fabric print (roses, blossoms, leaves & delicate stems)
       const flowerPalettes = light
@@ -1845,6 +1927,11 @@ export function buildShrinkwrappedGarment(
     rings: number;
     segs: number;
     skipClothSim?: boolean;
+    silhouette?: string;
+    isPuffer?: boolean;
+    isPeplum?: boolean;
+    isCape?: boolean;
+    hemMode?: 'standard' | 'high_low' | 'asymmetric';
   }): { mesh: THREE.Mesh; sampleR: (y: number, theta: number) => number; sampleCollar: (theta: number) => { r: number; y: number } } => {
     const {
       yBottom,
@@ -1857,6 +1944,11 @@ export function buildShrinkwrappedGarment(
       foldAmp,
       rings,
       segs,
+      silhouette,
+      isPuffer,
+      isPeplum,
+      isCape,
+      hemMode,
     } = opts;
 
     const anchorY = Math.max(env.yMin + 0.04, env.hipsY - 0.035);
@@ -1909,19 +2001,60 @@ export function buildShrinkwrappedGarment(
         const startR = anchorRef[segIdx]!;
         const bodyFloorR = y >= env.yMin ? sampleTorsoBodyR(env, y, theta) + baseEase * 0.9 : 0;
         const baseDrapeR = Math.max(startR, bodyFloorR);
-        const flaredR = baseDrapeR * (1 + hemFlare * smoothFlare);
-        // Organic multi-frequency Blender cloth gravity folds radiating smoothly down to the hem
-        const pleatWave =
-          Math.sin(theta * 8) * 0.50 +
-          Math.sin(theta * 13 + 0.7) * 0.32 +
-          Math.sin(theta * 5 - 0.5) * 0.18;
-        const pleat = pleatWave * pleatAmp * smoothFlare;
-        r = flaredR + pleat;
+
+        let extraSilhouetteR = 0;
+        let localFlare = hemFlare;
+        let pleat = 0;
+
+        if (silhouette === 'pencil') {
+          localFlare = -0.04;
+          pleat = Math.sin(theta * 6) * 0.002 * smoothFlare;
+        } else if (silhouette === 'circle') {
+          localFlare = Math.max(hemFlare, 0.56);
+          pleat = (Math.sin(theta * 10) * 0.55 + Math.sin(theta * 15) * 0.45) * 0.026 * smoothFlare;
+        } else if (silhouette === 'pleated') {
+          localFlare = Math.max(hemFlare, 0.36);
+          pleat = Math.sin(theta * 26) * 0.013 * Math.pow(belowHipFrac, 0.85);
+        } else if (silhouette === 'mermaid') {
+          if (belowHipFrac < 0.56) {
+            localFlare = -0.02;
+          } else {
+            const tailFrac = (belowHipFrac - 0.56) / 0.44;
+            localFlare = Math.pow(tailFrac, 1.3) * 0.52;
+            pleat = Math.sin(theta * 9) * 0.020 * tailFrac;
+          }
+        } else if (silhouette === 'bubble' || silhouette === 'tulip') {
+          localFlare = 0.04;
+          extraSilhouetteR = Math.sin(belowHipFrac * Math.PI) * (silhouette === 'bubble' ? 0.068 : 0.042);
+        } else if (silhouette === 'tiered') {
+          localFlare = Math.max(hemFlare, 0.42);
+          extraSilhouetteR = Math.abs(Math.sin(belowHipFrac * 3 * Math.PI)) * 0.020;
+          pleat = Math.sin(theta * 12) * 0.014 * smoothFlare;
+        } else {
+          const pleatWave =
+            Math.sin(theta * 8) * 0.50 +
+            Math.sin(theta * 13 + 0.7) * 0.32 +
+            Math.sin(theta * 5 - 0.5) * 0.18;
+          pleat = pleatWave * pleatAmp * smoothFlare;
+        }
+
+        const flaredR = baseDrapeR * (1 + localFlare * smoothFlare) + extraSilhouetteR;
+        r = Math.max(bodyFloorR, flaredR + pleat);
       }
 
-      // Keep full outer shoulder coverage all the way to yTopBack — shoulder-to-neck closure
-      // is sculpted cleanly by the dedicated domed shoulder-yoke rings above yTopBack!
+      // Structured garment modifiers: puffer quilted baffles, peplum waist flare, cape/poncho sweep
       const heightFrac = THREE.MathUtils.clamp((yTopBack - y) / Math.max(0.2, yTopBack - yBottom), 0, 1);
+      if (isPuffer) {
+        r += 0.020 + Math.abs(Math.sin(heightFrac * 6 * Math.PI)) * 0.016;
+      }
+      if (isPeplum && heightFrac > 0.68) {
+        const pepFrac = (heightFrac - 0.68) / 0.32;
+        r += Math.pow(pepFrac, 1.15) * 0.056 + Math.sin(theta * 9) * 0.009 * pepFrac;
+      }
+      if (isCape) {
+        r += Math.pow(heightFrac, 0.9) * 0.135;
+      }
+
       const borderFade = Math.sin(heightFrac * Math.PI);
       const subtleFolds =
         (Math.sin(theta * 7 + y * 5) * 0.6 + Math.sin(theta * 13 - y * 3) * 0.4) * foldAmp * borderFade;
@@ -1943,7 +2076,13 @@ export function buildShrinkwrappedGarment(
         const theta = (j / segs) * Math.PI * 2 - Math.PI;
         const frontMask = Math.pow(Math.max(0, Math.cos(theta)), 1.6);
         const yTopAtAngle = yTopBack - neckDropFront * frontMask;
-        const y = THREE.MathUtils.lerp(yBottom, yTopAtAngle, v);
+        let yBottomAtAngle = yBottom;
+        if (hemMode === 'high_low') {
+          yBottomAtAngle = yBottom + Math.max(0, Math.cos(theta)) * 0.15;
+        } else if (hemMode === 'asymmetric') {
+          yBottomAtAngle = yBottom + Math.sin(theta) * 0.075;
+        }
+        const y = THREE.MathUtils.lerp(yBottomAtAngle, yTopAtAngle, v);
         yRow[j] = y;
         rRow[j] = evalRadius(y, theta);
       }
@@ -2565,16 +2704,24 @@ export function buildShrinkwrappedGarment(
   }
 
   // =========================================================================
-  // 1. BOTTOMS: TROUSERS, JEANS, SKIRT
+  // 1. BOTTOMS: TROUSERS, JEANS, SKIRT, SHORTS, LEGGINGS & ONE-PIECE JUMPSUITS
   // =========================================================================
+  const gForm = details.garmentForm ?? 'standard';
+  const isOnePieceLegged =
+    gForm === 'jumpsuit' || gForm === 'romper' || gForm === 'overalls' || gForm === 'catsuit';
+
   if (isBottom) {
     const waistRiseOffset =
-      details.waistRise === 'low'
-        ? -0.095 // True low-rise sitting low on hip bones (~9.5cm below natural waist)
-        : details.waistRise === 'high'
-          ? 0.045 // True high-rise above natural waist
-          : 0;
-    const waistTopY = env.waistY + 0.005 + waistRiseOffset;
+      details.waistRise === 'ultra_low'
+        ? -0.118
+        : details.waistRise === 'low'
+          ? -0.095 // True low-rise sitting low on hip bones (~9.5cm below natural waist)
+          : details.waistRise === 'high'
+            ? 0.045 // True high-rise above natural waist
+            : details.waistRise === 'ultra_high'
+              ? 0.075
+              : 0;
+    const waistTopY = env.waistY + 0.005 + (isOnePieceLegged ? 0.025 : waistRiseOffset);
 
     if (garmentType === 'skirt') {
       const baseSkirtLen =
@@ -2601,6 +2748,14 @@ export function buildShrinkwrappedGarment(
         foldAmp: 0.0022,
         rings: 42,
         segs: 64,
+        silhouette: details.skirtSilhouette,
+        isPeplum: details.hemline === 'peplum',
+        hemMode:
+          details.hemline === 'high_low' || details.skirtSilhouette === 'high_low'
+            ? 'high_low'
+            : details.hemline === 'asymmetric' || details.skirtSilhouette === 'asymmetric'
+              ? 'asymmetric'
+              : 'standard',
       });
       group.add(mesh);
       if (details.pattern === 'rhinestones') addRhinestoneScatter(group, mesh, 140);
@@ -2608,29 +2763,52 @@ export function buildShrinkwrappedGarment(
         group.add(buildHemLaceBand(sampleR, yBottom, 0.068, 0.016, 64, laceMat));
       }
       group.add(buildTrimBand(sampleR, waistTopY + 0.004, 0, 0.036, 0.003, 56, trimMat));
+      if (details.belted) {
+        group.add(buildTrimBand(sampleR, waistTopY - 0.010, 0, 0.032, 0.007, 56, hardwareMat));
+      }
     } else {
-      // TRUE REAL-WORLD TAILORED TROUSERS & JEANS:
-      // Left & Right continuous seamless trouser panels running uninterrupted from ankle -> knee -> thigh -> hip -> waist,
-      // joined cleanly along the center front fly & center back seat seam (x = 0) above the crotch —
-      // ZERO separate pelvis box, ZERO horizontal shelf, ZERO saddlebag double-bump, ZERO rear glute undercut!
+      // TRUE REAL-WORLD TAILORED TROUSERS, JEANS, SHORTS, LEGGINGS & ONE-PIECE LEGS:
       const isJeans = garmentType === 'jeans';
       const legStyle = details.legStyle ?? 'straight';
-      const ease = (legStyle === 'flare' || legStyle === 'skinny' ? 0.006 : 0.011) + fitAdd * 0.6;
+      const isTightLeg =
+        legStyle === 'skinny' ||
+        legStyle === 'super_skinny' ||
+        gForm === 'leggings' ||
+        gForm === 'biker_shorts' ||
+        gForm === 'catsuit';
+      const isFlaredLeg =
+        legStyle === 'flare' ||
+        legStyle === 'bell_bottom' ||
+        legStyle === 'bootcut' ||
+        legStyle === 'kick_flare';
+      const isWideLeg = legStyle === 'wide' || legStyle === 'extra_wide' || legStyle === 'baggy' || legStyle === 'culotte';
+      const ease = (isFlaredLeg || isTightLeg ? 0.0055 : 0.011) + fitAdd * (isTightLeg ? 0.25 : 0.6);
       const crotchY = env.hipsY - 0.125;
-      const baseLegEndT = details.length === 'cropped' ? 0.72 : 0.99;
-      const legEndT = THREE.MathUtils.clamp(baseLegEndT + lengthAdjustM * 1.4, 0.24, 0.995);
+
+      let baseLegEndT = details.length === 'cropped' ? 0.72 : 0.99;
+      if (gForm === 'micro_shorts') baseLegEndT = 0.16;
+      else if (gForm === 'shorts' || gForm === 'romper') baseLegEndT = 0.24;
+      else if (gForm === 'biker_shorts') baseLegEndT = 0.36;
+      else if (gForm === 'bermuda') baseLegEndT = 0.48;
+      else if (legStyle === 'capri') baseLegEndT = 0.66;
+      else if (legStyle === 'culotte') baseLegEndT = 0.72;
+      else if (legStyle === 'cropped_leg' || legStyle === 'kick_flare') baseLegEndT = 0.84;
+
+      const legEndT = THREE.MathUtils.clamp(baseLegEndT + lengthAdjustM * 1.1, 0.15, 0.995);
       const straightness =
-        legStyle === 'skinny'
-          ? 0.05
-          : legStyle === 'flare'
+        isTightLeg
+          ? 0.03
+          : isFlaredLeg
             ? 0.10
-            : legStyle === 'wide'
-              ? 0.85
-              : isJeans
-                ? details.fit === 'slim'
-                  ? 0.14
-                  : 0.34
-                : 0.30;
+            : isWideLeg
+              ? 0.88
+              : legStyle === 'tapered' || legStyle === 'slim'
+                ? 0.12
+                : isJeans
+                  ? details.fit === 'slim'
+                    ? 0.14
+                    : 0.34
+                  : 0.30;
 
       const waistSampleR = (y: number, theta: number) => sampleTorsoBodyR(env, y, theta) + ease;
 
@@ -2674,15 +2852,34 @@ export function buildShrinkwrappedGarment(
               bodyR + localEase,
               THREE.MathUtils.lerp(bodyR + localEase, thighAvgR * 0.88 + localEase, straightness * (1 - fracFromAnkle)),
             );
-            // TRUE FLARE / BELL-BOTTOM GEOMETRY: fitted to knee, dramatic bell flare from knee down to ankle!
-            if (legStyle === 'flare' && fracFromAnkle < 0.52) {
+            // TRUE SILHOUETTE GEOMETRY FOR ALL 20 JEANS & TROUSERS CUTS
+            if (isFlaredLeg && fracFromAnkle < 0.52) {
               const flareFrac = 1 - fracFromAnkle / 0.52; // 0 at knee -> 1 at ankle hem
-              const flareBell = Math.pow(flareFrac, 1.38) * 0.078;
+              const bellAmp =
+                legStyle === 'bell_bottom'
+                  ? 0.104
+                  : legStyle === 'bootcut'
+                    ? 0.038
+                    : legStyle === 'kick_flare'
+                      ? 0.054
+                      : 0.078;
+              const flareBell = Math.pow(flareFrac, 1.36) * bellAmp;
               const flareWave = Math.sin(phi * 5) * 0.0055 * flareFrac;
               targetR += flareBell + flareWave;
-            } else if (legStyle === 'wide') {
-              const wideBoost = (1 - fracFromAnkle * 0.65) * 0.044;
-              targetR += wideBoost;
+            } else if (legStyle === 'extra_wide' || legStyle === 'baggy') {
+              targetR += (1 - fracFromAnkle * 0.55) * 0.068;
+            } else if (isWideLeg) {
+              targetR += (1 - fracFromAnkle * 0.65) * 0.044;
+            } else if (legStyle === 'barrel' || legStyle === 'balloon') {
+              // Bowed sculptural mid-calf/knee curve tapering cleanly back toward ankle
+              const bow = Math.sin(fracFromAnkle * Math.PI);
+              targetR += bow * (legStyle === 'balloon' ? 0.066 : 0.052);
+            } else if (legStyle === 'jogger' || legStyle === 'parachute') {
+              // Relaxed volume tapering into snug cuffed ankle
+              const puff = Math.sin(Math.pow(fracFromAnkle, 0.72) * Math.PI);
+              targetR += puff * (legStyle === 'parachute' ? 0.056 : 0.028);
+            } else if (legStyle === 'tapered') {
+              targetR += fracFromAnkle * 0.016;
             }
             const fold = Math.sin(phi * 4 + t * 7) * 0.0014 * Math.sin(fracFromAnkle * Math.PI);
             radii[j] = targetR + fold;
@@ -3175,11 +3372,52 @@ export function buildShrinkwrappedGarment(
       }
     }
 
+    // ONE-PIECE JUMPSUIT / ROMPER / OVERALLS / CATSUIT: render matching fabric upper bodice seamlessly!
+    if (isOnePieceLegged) {
+      const isStraplessJump = details.neckline === 'strapless';
+      const jumpTopY = isStraplessJump ? env.chestY + 0.032 : env.neckY + 0.002;
+      const jumpNeckDrop =
+        details.neckline === 'v_neck' || details.collar === 'v_neck'
+          ? 0.095
+          : details.neckline === 'halter'
+            ? 0.025
+            : 0.045;
+      const { mesh: jumpTorso, sampleR: jumpSampleR, sampleCollar: jumpCollar } = buildContouredTorsoMesh({
+        yBottom: waistTopY - 0.035,
+        yTopBack: jumpTopY,
+        neckDropFront: isStraplessJump ? 0 : jumpNeckDrop,
+        baseEase: gForm === 'catsuit' ? 0.005 : 0.010 + fitAdd * 0.6,
+        drapeFromChest: gForm === 'catsuit' ? 0.02 : 0.14,
+        hemFlare: 0,
+        pleatAmp: 0,
+        foldAmp: 0.0014,
+        rings: 32,
+        segs: 56,
+      });
+      group.add(jumpTorso);
+      if (!isStraplessJump && gForm !== 'overalls') {
+        group.add(buildCollarRingBand(jumpCollar, details.collar === 'stand' ? 0.042 : 0.018, 0.003, 56, trimMat));
+      }
+      if (details.sleeves !== 'sleeveless' && !isStraplessJump && gForm !== 'overalls') {
+        const isShort = details.sleeves === 'short';
+        const endT = isShort ? 0.36 : 0.90;
+        for (const arm of [env.leftArm, env.rightArm]) {
+          group.add(
+            buildShrinkwrappedLimbMesh(arm, 0.02, endT, 0.011, 0.009, 0.05, 0.002, isShort ? 14 : 24, 24, fabricMat, null, 0),
+          );
+        }
+      }
+      if (details.belted) {
+        group.add(buildTrimBand(jumpSampleR, waistTopY + 0.006, 0, 0.034, 0.007, 56, hardwareMat));
+      }
+      return { group, textures: allTextures, clothSims, physicsProfile };
+    }
+
     // Female mannequin: clean fitted black tank top WITH visible vertical straps (NOT a bandeau crop top, NO cap-sleeve wings!).
     // Male mannequin: bare torso (fitted black shorts only when no top is worn).
     if (bodyType !== 'male') {
       const tankBottomY =
-        details.waistRise === 'low'
+        details.waistRise === 'low' || details.waistRise === 'ultra_low'
           ? env.waistY + 0.015
           : Math.max(waistTopY - 0.012, env.waistY - 0.025);
       addFittedBlackTankTop(tankBottomY);
@@ -3189,7 +3427,7 @@ export function buildShrinkwrappedGarment(
   }
 
   // =========================================================================
-  // 2. TOPS, OUTERWEAR & DRESSES
+  // 2. TOPS, OUTERWEAR, DRESSES, CORSETS, BODYSUITS, SWIMSUITS & TRADITIONAL
   // =========================================================================
   const isTshirt = garmentType === 'tshirt';
   const isHoodie = garmentType === 'hoodie';
@@ -3197,64 +3435,101 @@ export function buildShrinkwrappedGarment(
   const isJacket = garmentType === 'jacket';
   const isCoat = garmentType === 'coat';
   const isDress = garmentType === 'dress';
+  const isStraplessTop =
+    details.neckline === 'strapless' || gForm === 'corset' || gForm === 'bustier';
+  const isOffShoulder = details.neckline === 'off_shoulder';
+  const isBodysuitOrSwim = gForm === 'bodysuit' || gForm === 'swimsuit';
+  const isPuffer = gForm === 'puffer' || gForm === 'quilted' || details.surfaceFinish === 'quilted';
+  const isCapeOrPoncho = gForm === 'cape' || gForm === 'poncho';
+  const isShrug = gForm === 'shrug';
+  const isSportsBra = gForm === 'sports_bra';
 
   // Tailored, body-hugging ease by default so garments conform cleanly to bust, waist, and hips
   const baseEase =
-    (isTshirt ? 0.0075 : isShirt ? 0.009 : isDress ? 0.007 : isHoodie ? 0.013 : isJacket ? 0.0105 : 0.016) +
-    fitAdd * 0.75;
+    (isBodysuitOrSwim || isSportsBra || gForm === 'corset' || gForm === 'bustier'
+      ? 0.0045
+      : isTshirt
+        ? 0.0075
+        : isShirt
+          ? 0.009
+          : isDress
+            ? 0.007
+            : isHoodie
+              ? 0.013
+              : isJacket
+                ? 0.0105
+                : 0.016) +
+    fitAdd * (isBodysuitOrSwim ? 0.25 : 0.75);
 
-  const yBottom = isDress
-    ? THREE.MathUtils.clamp(
-        (details.length === 'cropped'
-          ? 0.70 // True mini dress (mid-thigh)
-          : details.length === 'regular'
-            ? 0.57 // Above-knee
-            : details.length === 'elongated'
-              ? 0.48 // Knee length
-              : details.length === 'midi'
-                ? 0.33 // Midi
-                : 0.15) - lengthAdjustM,
-        0.13,
-        0.80,
-      )
-    : isCoat
-      ? THREE.MathUtils.clamp(
-          (details.length === 'cropped'
-            ? 0.70
-            : details.length === 'regular'
-              ? 0.52
-              : details.length === 'elongated'
-                ? 0.38
-                : details.length === 'midi'
-                  ? 0.30
-                  : 0.18) - lengthAdjustM,
-          0.16,
-          0.86,
-        )
-      : isJacket
-        ? THREE.MathUtils.clamp(
-            (details.length === 'cropped'
-              ? env.waistY + 0.015 // True cropped waist-length jacket ending cleanly above hips!
-              : details.length === 'elongated'
-                ? env.hipsY - 0.14
-                : env.hipsY - 0.02) - lengthAdjustM,
-            0.55,
-            1.14,
-          )
-        : THREE.MathUtils.clamp(
-            (isHoodie ? 0.84 : 0.88) - lenDelta * 0.65 - lengthAdjustM,
-            0.52,
-            1.12,
-          );
-  const yTopBack = env.neckY + 0.002;
-  const neckDropFront =
-    details.collar === 'v_neck'
-      ? 0.090
-      : details.collar === 'lapel'
-        ? 0.068
-        : details.collar === 'stand' || details.collar === 'hood' || details.hood
-          ? 0.020
-          : 0.042;
+  const yBottom = isBodysuitOrSwim
+    ? env.hipsY - 0.125
+    : isShrug
+      ? env.chestY + 0.015
+      : isSportsBra
+        ? env.chestY - 0.055
+        : isDress
+          ? THREE.MathUtils.clamp(
+              (details.length === 'cropped'
+                ? 0.70 // True mini dress (mid-thigh)
+                : details.length === 'regular'
+                  ? 0.57 // Above-knee
+                  : details.length === 'elongated'
+                    ? 0.48 // Knee length
+                    : details.length === 'midi'
+                      ? 0.33 // Midi
+                      : 0.15) - lengthAdjustM,
+              0.13,
+              0.80,
+            )
+          : isCoat
+            ? THREE.MathUtils.clamp(
+                (details.length === 'cropped'
+                  ? 0.70
+                  : details.length === 'regular'
+                    ? 0.52
+                    : details.length === 'elongated'
+                      ? 0.38
+                      : details.length === 'midi'
+                        ? 0.30
+                        : 0.18) - lengthAdjustM,
+                0.16,
+                0.86,
+              )
+            : isJacket
+              ? THREE.MathUtils.clamp(
+                  (details.length === 'cropped'
+                    ? env.waistY + 0.015 // True cropped waist-length jacket ending cleanly above hips!
+                    : details.length === 'elongated'
+                      ? env.hipsY - 0.14
+                      : env.hipsY - 0.02) - lengthAdjustM,
+                  0.55,
+                  1.14,
+                )
+              : THREE.MathUtils.clamp(
+                  (isHoodie ? 0.84 : 0.88) - lenDelta * 0.65 - lengthAdjustM,
+                  0.52,
+                  1.12,
+                );
+  const yTopBack = isStraplessTop
+    ? env.chestY + 0.032
+    : isOffShoulder
+      ? env.shoulderY - 0.042
+      : env.neckY + 0.002;
+  const neckDropFront = isStraplessTop || isOffShoulder
+    ? 0.008
+    : details.neckline === 'v_neck' || details.collar === 'v_neck'
+      ? 0.092
+      : details.neckline === 'scoop'
+        ? 0.074
+        : details.neckline === 'square'
+          ? 0.068
+          : details.neckline === 'boat'
+            ? 0.032
+            : details.collar === 'lapel'
+              ? 0.068
+              : details.neckline === 'turtleneck' || details.neckline === 'mock_neck' || details.collar === 'stand' || details.collar === 'hood' || details.hood
+                ? 0.018
+                : 0.042;
 
   const { mesh: torsoMesh, sampleR, sampleCollar } = buildContouredTorsoMesh({
     yBottom,
@@ -3262,26 +3537,38 @@ export function buildShrinkwrappedGarment(
     neckDropFront,
     baseEase,
     drapeFromChest:
-      details.fit === 'oversized'
-        ? isCoat
-          ? 0.82
-          : 0.62
-        : isTshirt
-          ? 0.14
-          : isShirt
-            ? 0.18
-            : isDress
-              ? 0.06
-              : isHoodie
-                ? 0.36
-                : isJacket
-                  ? 0.18
-                  : 0.55,
+      isBodysuitOrSwim || gForm === 'corset' || gForm === 'bustier'
+        ? 0.0
+        : details.fit === 'oversized'
+          ? isCoat
+            ? 0.82
+            : 0.62
+          : isTshirt
+            ? 0.14
+            : isShirt
+              ? 0.18
+              : isDress
+                ? 0.06
+                : isHoodie
+                  ? 0.36
+                  : isJacket
+                    ? 0.18
+                    : 0.55,
     hemFlare: isDress ? 0.38 : isCoat ? 0.22 : 0.0,
     pleatAmp: isDress ? 0.022 : isCoat ? 0.010 : 0.0,
     foldAmp: isTshirt || isShirt ? 0.0016 : 0.0024,
     rings: isCoat || isDress ? 56 : 44,
     segs: 64,
+    silhouette: details.skirtSilhouette,
+    isPuffer,
+    isPeplum: details.hemline === 'peplum',
+    isCape: isCapeOrPoncho,
+    hemMode:
+      details.hemline === 'high_low' || details.skirtSilhouette === 'high_low'
+        ? 'high_low'
+        : details.hemline === 'asymmetric' || details.skirtSilhouette === 'asymmetric'
+          ? 'asymmetric'
+          : 'standard',
   });
   group.add(torsoMesh);
   if (details.pattern === 'rhinestones') addRhinestoneScatter(group, torsoMesh, 170);
@@ -3307,15 +3594,20 @@ export function buildShrinkwrappedGarment(
     group.add(buildTrimBand(sampleR, yBottom + 0.018, 0, 0.020, 0.0015, 64, fabricMat));
   }
 
-  // ===== SHRINKWRAPPED ANATOMICAL SLEEVES =====
-  if (details.sleeves !== 'sleeveless') {
+  // ===== SHRINKWRAPPED ANATOMICAL SLEEVES (including puff, bishop, kimono, puffer & one-sleeve) =====
+  if (details.sleeves !== 'sleeveless' && !isStraplessTop && !isCapeOrPoncho && gForm !== 'vest') {
     const isShort = details.sleeves === 'short';
     const sleeveEndT = isShort ? 0.36 : 0.90;
-    const sleeveEaseTop = baseEase + 0.002;
-    const sleeveEaseBot = isShort ? baseEase + 0.005 : baseEase * 0.72 + (details.cuffs === 'ribbed' ? -0.001 : 0.003);
+    const isPuff = details.sleeveStyle === 'puff';
+    const isBishopOrKimono = details.sleeveStyle === 'bishop' || details.sleeveStyle === 'bell' || gForm === 'kimono';
+    const sleeveEaseTop = baseEase + (isPuff ? 0.036 : isPuffer ? 0.026 : 0.002);
+    const sleeveEaseBot = isShort
+      ? baseEase + (isPuff ? 0.012 : 0.005)
+      : baseEase * 0.72 + (isBishopOrKimono ? 0.038 : isPuffer ? 0.022 : details.cuffs === 'ribbed' ? -0.001 : 0.003);
     const hasCuff = !isShort && details.cuffs !== 'none' && !(laceMat && laceZones.includes('sleeves'));
+    const sleeveArms = details.sleeveStyle === 'one_sleeve' ? [env.rightArm] : [env.leftArm, env.rightArm];
 
-    for (const arm of [env.leftArm, env.rightArm]) {
+    for (const arm of sleeveArms) {
       group.add(
         buildShrinkwrappedLimbMesh(
           arm,
@@ -3338,8 +3630,14 @@ export function buildShrinkwrappedGarment(
     }
   }
 
-  // ===== REAL CONTOURED COLLAR / NECKLINE RIB / FLUSH LAPELS / HOOD =====
-  if (details.hood || details.collar === 'hood') {
+  // ===== REAL CONTOURED COLLAR / TURTLENECK / OFF-SHOULDER BARDOT / FLUSH LAPELS / HOOD =====
+  if (isStraplessTop) {
+    // Sleek straight strapless bustline edge (no neck collar)
+    group.add(buildTrimBand(sampleR, yTopBack + 0.002, 0, 0.018, 0.0025, 64, trimMat));
+  } else if (isOffShoulder) {
+    // Draped off-shoulder bardot collar band
+    group.add(buildTrimBand(sampleR, yTopBack + 0.010, 0, 0.048, 0.008, 64, trimMat));
+  } else if (details.hood || details.collar === 'hood') {
     const hood = new THREE.Mesh(
       new THREE.SphereGeometry(0.135 + fitAdd * 0.6, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.66),
       trimMat,
@@ -3348,7 +3646,9 @@ export function buildShrinkwrappedGarment(
     hood.rotation.x = -0.52;
     group.add(hood);
     group.add(buildCollarRingBand(sampleCollar, 0.022, 0.003, 64, trimMat));
-  } else if (details.collar === 'stand') {
+  } else if (details.neckline === 'turtleneck') {
+    group.add(buildCollarRingBand(sampleCollar, 0.088, 0.0045, 64, trimMat));
+  } else if (details.collar === 'stand' || details.neckline === 'mock_neck' || details.neckline === 'mandarin') {
     group.add(buildCollarRingBand(sampleCollar, 0.052, 0.0035, 64, trimMat));
   } else if (details.collar === 'lapel' || details.collar === 'classic') {
     group.add(buildCollarRingBand(sampleCollar, 0.024, 0.0035, 64, trimMat));
@@ -3362,6 +3662,18 @@ export function buildShrinkwrappedGarment(
   } else if (!(laceMat && laceZones.includes('neckline'))) {
     // Crisp curved crewneck / V-neck rib band hugging the real neck base (omitted when delicate neckline lace is active)
     group.add(buildCollarRingBand(sampleCollar, 0.016, 0.0025, 64, trimMat));
+  }
+
+  // Sculpted waist belt / obi sash when belted (trench coats, wrap dresses, kimono, belted blazers)
+  if (details.belted && yBottom < env.waistY - 0.04) {
+    const beltH = gForm === 'kimono' ? 0.088 : 0.036;
+    group.add(buildTrimBand(sampleR, env.waistY + beltH * 0.5, 0, beltH, 0.008, 64, trimMat));
+    if (gForm !== 'kimono') {
+      const buckleR = sampleR(env.waistY, 0) + 0.011;
+      const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.044, 0.008), hardwareMat);
+      buckle.position.set(0, env.waistY, buckleR);
+      group.add(buckle);
+    }
   }
 
   // ===== SURFACE-CONFORMING HARDWARE (ZIPPER, BUTTONS, POCKETS) =====
@@ -3384,19 +3696,23 @@ export function buildShrinkwrappedGarment(
   if (details.buttons !== 'none' && details.buttons !== 'concealed') {
     const isLapelFront = details.collar === 'lapel';
     const startBtnY = isLapelFront ? Math.min(frontTopY - 0.08, env.chestY - 0.115) : frontTopY - 0.08;
-    const count = isLapelFront && isJacket ? 2 : Math.min(5, Math.max(2, Math.floor(frontBodyH * 4.5)));
+    const count = isLapelFront && isJacket ? (details.doubleBreasted ? 3 : 2) : Math.min(5, Math.max(2, Math.floor(frontBodyH * 4.5)));
     const btnMat =
       isLapelFront && isJacket && details.buttons === 'metal' && !isLightHex(fabric.hex)
         ? new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.24, metalness: 0.86 })
         : hardwareMat;
-    for (let i = 0; i < count; i++) {
-      const btnY = startBtnY - i * 0.095;
-      if (btnY < yBottom + 0.06) break;
-      const r = sampleR(btnY, 0) + 0.0052;
-      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.005, 16), btnMat);
-      btn.rotation.x = Math.PI / 2;
-      btn.position.set(0, btnY, r);
-      group.add(btn);
+    const btnCols = details.doubleBreasted ? [-0.24, 0.24] : [0];
+    for (const colTheta of btnCols) {
+      for (let i = 0; i < count; i++) {
+        const btnY = startBtnY - i * 0.095;
+        if (btnY < yBottom + 0.06) break;
+        const r = sampleR(btnY, colTheta) + 0.0052;
+        const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.005, 16), btnMat);
+        btn.rotation.x = Math.PI / 2;
+        btn.rotation.z = -colTheta;
+        btn.position.set(Math.sin(colTheta) * r, btnY, Math.cos(colTheta) * r);
+        group.add(btn);
+      }
     }
   }
 
@@ -3456,8 +3772,8 @@ export function buildShrinkwrappedGarment(
     }
   }
 
-  // Fitted short black base shorts for non-dress tops (reuses seamless gusset + short fitted thigh legs — ZERO white gap, ZERO skirt flare!)
-  if (garmentType !== 'dress') {
+  // Fitted short black base shorts for non-dress / non-bodysuit / non-swimsuit tops
+  if (garmentType !== 'dress' && !isBodysuitOrSwim) {
     addFittedBlackBaseShorts(Math.min(env.hipsY + 0.068, yBottom + 0.02));
   }
 

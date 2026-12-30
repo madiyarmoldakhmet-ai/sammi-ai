@@ -31,8 +31,19 @@ export const RenderRequestSchema = z.object({
     hood: z.boolean(),
     length: z.string().max(40),
     lengthAdjustCm: z.number().min(-25).max(25).optional(),
-    waistRise: z.enum(['low', 'mid', 'high']).optional(),
-    legStyle: z.enum(['straight', 'flare', 'wide', 'skinny']).optional(),
+    waistRise: z.enum(['ultra_low', 'low', 'mid', 'high', 'ultra_high']).optional(),
+    legStyle: z.string().max(40).optional(),
+    skirtSilhouette: z.string().max(40).optional(),
+    garmentForm: z.string().max(40).optional(),
+    neckline: z.string().max(40).optional(),
+    sleeveStyle: z.string().max(40).optional(),
+    hemline: z.string().max(40).optional(),
+    surfaceFinish: z.string().max(40).optional(),
+    belted: z.boolean().optional(),
+    doubleBreasted: z.boolean().optional(),
+    styleId: z.string().max(100).optional(),
+    styleName: z.string().max(100).optional(),
+    styleCategory: z.string().max(40).optional(),
     fit: z.string().max(40),
     pattern: z.string().max(40),
     printText: z.string().max(40),
@@ -201,11 +212,90 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
   const isMaxi = req.details.length === 'maxi';
   const isMidi = req.details.length === 'midi';
   const isElongated = req.details.length === 'elongated';
-  const isFlare = req.details.legStyle === 'flare' || /кл[её]ш|flare|bell[- ]?bottom/i.test(promptTxt);
-  const isWide = req.details.legStyle === 'wide' || /труб|палаццо|широк|wide[- ]?leg/i.test(promptTxt);
-  const isSkinny = req.details.legStyle === 'skinny';
-  const isLowRise = req.details.waistRise === 'low' || /низк\w*\s+посадк|low[- ]?rise/i.test(promptTxt);
-  const isHighRise = req.details.waistRise === 'high' || /высок\w*\s+посадк|high[- ]?rise/i.test(promptTxt);
+  const isFlare =
+    req.details.legStyle === 'flare' ||
+    req.details.legStyle === 'bell_bottom' ||
+    req.details.legStyle === 'bootcut' ||
+    req.details.legStyle === 'kick_flare' ||
+    /кл[её]ш|flare|bell[- ]?bottom/i.test(promptTxt);
+  const isWide =
+    req.details.legStyle === 'wide' ||
+    req.details.legStyle === 'extra_wide' ||
+    req.details.legStyle === 'baggy' ||
+    /труб|палаццо|широк|wide[- ]?leg/i.test(promptTxt);
+  const isSkinny = req.details.legStyle === 'skinny' || req.details.legStyle === 'super_skinny';
+  const isLowRise =
+    req.details.waistRise === 'low' ||
+    req.details.waistRise === 'ultra_low' ||
+    /низк\w*\s+посадк|low[- ]?rise/i.test(promptTxt);
+  const isHighRise =
+    req.details.waistRise === 'high' ||
+    req.details.waistRise === 'ultra_high' ||
+    /высок\w*\s+посадк|high[- ]?rise/i.test(promptTxt);
+
+  // If the user selected or matched a specific style from the 468-style 17-category catalog, build a hyper-accurate phrase!
+  const explicitStyle = req.details.styleName?.trim();
+  if (explicitStyle) {
+    const finishAdj =
+      req.details.surfaceFinish === 'ripped'
+        ? 'ripped distressed '
+        : req.details.surfaceFinish === 'distressed'
+          ? 'distressed washed '
+          : req.details.surfaceFinish === 'patchwork'
+            ? 'patchwork '
+            : req.details.surfaceFinish === 'cable_knit'
+              ? 'chunky cable-knit '
+              : req.details.surfaceFinish === 'ribbed'
+                ? 'ribbed-knit '
+                : req.details.surfaceFinish === 'pleated'
+                  ? 'crisp pleated '
+                  : req.details.surfaceFinish === 'sequin'
+                    ? 'sparkling sequined '
+                    : req.details.surfaceFinish === 'mesh'
+                      ? 'semi-sheer mesh '
+                      : req.details.surfaceFinish === 'sheer'
+                        ? 'delicate sheer '
+                        : req.details.surfaceFinish === 'embroidered'
+                          ? 'ornately embroidered '
+                          : '';
+    const riseAdj =
+      req.details.waistRise === 'ultra_low'
+        ? 'ultra low-rise '
+        : req.details.waistRise === 'low'
+          ? 'low-rise '
+          : req.details.waistRise === 'ultra_high'
+            ? 'ultra high-waisted '
+            : req.details.waistRise === 'high'
+              ? 'high-waisted '
+              : '';
+    const extraTraits = [
+      req.details.doubleBreasted ? 'double-breasted' : '',
+      req.details.belted ? 'with a matching waist belt' : '',
+      req.details.hemline === 'peplum' ? 'with sculpted peplum hem' : '',
+      req.details.hemline === 'split' ? 'with split hem' : '',
+      req.details.hemline === 'cuffed' || req.details.hemline === 'folded' ? 'with cuffed hems' : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+    const styleLower = explicitStyle.toLowerCase();
+    const needsMat =
+      !/(denim|jeans|leather|satin|silk|linen|wool|velvet|suede|chiffon|poplin|flannel|knit|sequin|lace|mesh|fur|shearling|teddy)/i.test(
+        styleLower,
+      );
+    const patternPre =
+      req.details.pattern === 'plaid'
+        ? 'tartan plaid '
+        : req.details.pattern === 'floral'
+          ? 'botanical floral-print '
+          : req.details.pattern === 'polka_dot'
+            ? 'polka-dot '
+            : req.details.pattern === 'leopard'
+              ? 'leopard-print '
+              : req.details.pattern === 'minimal_stripe'
+                ? 'pinstripe '
+                : '';
+    return `${riseAdj}${colorEn} ${patternPre}${finishAdj}${needsMat ? `${materialEn} ` : ''}${styleLower}${extraTraits ? ` ${extraTraits}` : ''}`;
+  }
 
   const fitAdj =
     req.details.fit === 'oversized'
@@ -321,8 +411,14 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const garmentHero = buildGarmentHeroPhrase(req, colorEn, materialEn);
   const angle = ANGLE_EN[req.angle];
 
-  const isBottom = req.garmentType === 'trousers' || req.garmentType === 'jeans' || req.garmentType === 'skirt';
+  const gForm = req.details.garmentForm ?? 'standard';
+  const isOnePiece =
+    req.garmentType === 'dress' ||
+    ['jumpsuit', 'romper', 'overalls', 'catsuit', 'bodysuit', 'swimsuit', 'kimono', 'abaya', 'kaftan', 'sari'].includes(gForm);
+  const isBottom =
+    !isOnePiece && (req.garmentType === 'trousers' || req.garmentType === 'jeans' || req.garmentType === 'skirt');
   const isFullLengthBottom =
+    isOnePiece ||
     req.garmentType === 'jeans' ||
     req.garmentType === 'trousers' ||
     req.garmentType === 'coat' ||
@@ -346,15 +442,15 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
       ? `athletic male body (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`
       : `slim female body (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`;
 
-  const isLowRise = req.details.waistRise === 'low';
-  const companion = isBottom
-    ? req.bodyType === 'male'
-      ? 'bare torso'
-      : isLowRise
-        ? 'paired with a completely plain solid black cropped ribbed tank top showing bare waist above the low waistband'
-        : 'paired with a completely plain solid black ribbed tank top'
-    : req.garmentType === 'dress'
-      ? 'clean studio styling'
+  const isLowRise = req.details.waistRise === 'low' || req.details.waistRise === 'ultra_low';
+  const companion = isOnePiece
+    ? 'clean studio styling'
+    : isBottom
+      ? req.bodyType === 'male'
+        ? 'bare torso'
+        : isLowRise
+          ? 'paired with a completely plain solid black cropped ribbed tank top showing bare waist above the low waistband'
+          : 'paired with a completely plain solid black ribbed tank top'
       : 'paired with completely plain solid black fitted athletic shorts (zero prints, zero graphics, zero logos on the shorts)';
 
   // Build crisp, high-visibility placed detail phrases filtered to the visible side of the current camera angle!

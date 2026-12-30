@@ -5,6 +5,7 @@ import type {
   FabricItem,
   FabricMaterialType,
 } from '@/features/platform/types';
+import { findGarmentStyleByPrompt } from './garmentCatalog';
 
 export interface ParsedPromptResult {
   garmentType?: CreateGarmentType;
@@ -72,21 +73,71 @@ export function interpretDesignPrompt(
   const patch: Partial<CreateGarmentDetails> = {};
   const notes: string[] = [];
 
+  // 1. Match against the full 17-category / 468-style master garment catalog first (EN / RU / KZ)
+  const matchedStyle = findGarmentStyleByPrompt(prompt);
   let garmentType: CreateGarmentType | undefined;
   let isSweater = false;
-  if (/(пальто|тренч|coat|overcoat)/i.test(q)) garmentType = 'coat';
-  else if (/(куртк|накидк|джинсовк|косух|ветровк|бомбер|жакет|пиджак|блейзер|кардиган|жилет|jacket|blazer|bomber|cardigan)/i.test(q)) garmentType = 'jacket';
-  else if (/(свитер|джемпер|пуловер|кофт|лонгслив|sweater|jumper|pullover|knitwear)/i.test(q)) {
-    garmentType = 'hoodie';
+
+  if (matchedStyle) {
+    garmentType = matchedStyle.baseType;
+    Object.assign(patch, matchedStyle.detailsPatch);
+    notes.push(`Фасон: ${matchedStyle.ru} (${matchedStyle.en})`);
+  }
+
+  if (!garmentType) {
+    if (/(пальто|тренч|шуб|дафлкот|пончо|кимоно|coat|overcoat|trench|parka|peacoat|kimono|poncho)/i.test(q)) garmentType = 'coat';
+    else if (/(куртк|накидк|джинсовк|косух|ветровк|бомбер|пуховик|дубл[её]нк|жакет|пиджак|блейзер|смокинг|кардиган|жилет|камзол|болеро|jacket|blazer|bomber|puffer|cardigan|vest|shacket|anorak)/i.test(q)) garmentType = 'jacket';
+    else if (/(свитер|джемпер|пуловер|кофт|водолазк|шраг|sweater|jumper|pullover|knitwear|turtleneck|shrug)/i.test(q)) {
+      garmentType = 'hoodie';
+      isSweater = true;
+    }
+    else if (/(худи|свитшот|толстовк|зипк|hoodie|sweatshirt)/i.test(q)) garmentType = 'hoodie';
+    else if (/(рубашк|сорочк|блузк|туник|курта|shirt|blouse|tunic|kurta)/i.test(q)) garmentType = 'shirt';
+    else if (/(комбинезон|ромпер|плейсьют|кэтсьют|юнитард|полукомбинезон|jumpsuit|romper|playsuit|catsuit|unitard|overalls|boiler\s*suit)/i.test(q)) {
+      garmentType = /(деним|джинс|denim)/i.test(q) ? 'jeans' : 'trousers';
+      if (!patch.garmentForm) {
+        patch.garmentForm = /(ромпер|плейсьют|romper|playsuit)/i.test(q)
+          ? 'romper'
+          : /(полукомбинезон|overalls)/i.test(q)
+            ? 'overalls'
+            : /(кэтсьют|юнитард|catsuit|unitard)/i.test(q)
+              ? 'catsuit'
+              : 'jumpsuit';
+      }
+    }
+    else if (/(шорт|бермуд|велосипедк|shorts|bermuda|biker\s*short|cycling\s*short)/i.test(q)) {
+      garmentType = /(деним|джинс|denim)/i.test(q) ? 'jeans' : 'trousers';
+      if (!patch.garmentForm) {
+        patch.garmentForm = /(бермуд|bermuda)/i.test(q)
+          ? 'bermuda'
+          : /(велосипедк|biker|cycling)/i.test(q)
+            ? 'biker_shorts'
+            : /(микро|micro)/i.test(q)
+              ? 'micro_shorts'
+              : 'shorts';
+      }
+    }
+    else if (/(купальник|боди|корсет|бюстье|футболк|майк|топик|кроп-?топ|лонгслив|бра|рашгард|t-?shirt|tee|tank\s*top|corset|bustier|bodysuit|swimsuit|camisole|bandeau|tube\s*top|sports\s*bra|rash\s*guard)/i.test(q)) {
+      garmentType = 'tshirt';
+      if (!patch.garmentForm) {
+        if (/(купальник|swimsuit)/i.test(q)) patch.garmentForm = 'swimsuit';
+        else if (/(боди|bodysuit)/i.test(q)) patch.garmentForm = 'bodysuit';
+        else if (/(корсет|corset)/i.test(q)) patch.garmentForm = 'corset';
+        else if (/(бюстье|bustier)/i.test(q)) patch.garmentForm = 'bustier';
+        else if (/(спортивн\w*\s+бра|sports\s*bra)/i.test(q)) patch.garmentForm = 'sports_bra';
+      }
+    }
+    else if (/(джинс|jeans)/i.test(q)) garmentType = 'jeans';
+    else if (/(брюк|штан|леггинс|лосин|кюлот|джоггер|палаццо|шаровар|trouser|pant|legging|jogger|culotte|palazzo)/i.test(q)) {
+      garmentType = 'trousers';
+      if (/(леггинс|лосин|legging)/i.test(q) && !patch.garmentForm) patch.garmentForm = 'leggings';
+    }
+    else if (/(юбк|килт|парео|саронг|skirt|skort|kilt|sarong)/i.test(q)) garmentType = 'skirt';
+    else if (/(плать|сарафан|абай|абая|кафтан|шапан|ханбок|ципао|чонсам|сари|дирндль|dress|gown|sundress|abaya|kaftan|caftan|hanbok|qipao|cheongsam|sari|dirndl)/i.test(q)) garmentType = 'dress';
+  }
+  if (/(свитер|джемпер|пуловер|кофт|водолазк|sweater|jumper|pullover|turtleneck)/i.test(q) && garmentType === 'hoodie') {
     isSweater = true;
   }
-  else if (/(худи|свитшот|толстовк|hoodie)/i.test(q)) garmentType = 'hoodie';
-  else if (/(рубашк|сорочк|блузк|shirt|blouse)/i.test(q)) garmentType = 'shirt';
-  else if (/(футболк|майк|топик|кроп-?топ|t-?shirt|tee|tank\s*top)/i.test(q)) garmentType = 'tshirt';
-  else if (/(джинс|jeans)/i.test(q)) garmentType = 'jeans';
-  else if (/(брюк|штан|trouser|pant)/i.test(q)) garmentType = 'trousers';
-  else if (/(юбк|skirt)/i.test(q)) garmentType = 'skirt';
-  else if (/(плать|сарафан|dress)/i.test(q)) garmentType = 'dress';
 
   // Strip hardware color adjectives (e.g. "с золотыми пуговицами") so they don't hijack the garment's base fabric color
   const colorQuery = q.replace(
@@ -158,6 +209,16 @@ export function interpretDesignPrompt(
   else if (/(хлоп|футер|трикотаж|cotton|fleece)/i.test(q)) materialType = 'Хлопок';
   if (materialType) notes.push(`Рекомендуемый материал: ${materialType}`);
 
+  // Apply matched catalog defaults when the user didn't specify an explicit material or color
+  if (matchedStyle) {
+    if (!materialType && matchedStyle.materialHint) {
+      materialType = matchedStyle.materialHint;
+    }
+    if (!colorFamily && matchedStyle.colorHint) {
+      colorFamily = matchedStyle.colorHint;
+    }
+  }
+
   // If the user asked for jeans OR denim jacket/garment without specifying another color, default to real blue/indigo denim!
   if (garmentType === 'jeans' || materialType === 'Деним') {
     if (!materialType) {
@@ -170,7 +231,7 @@ export function interpretDesignPrompt(
     }
   }
 
-  // Waist rise (low-rise / mid-rise / high-rise for jeans, trousers, skirts) & "закрыть живот"
+  // Waist rise (5 levels: ultra_low / low / mid / high / ultra_high) & "закрыть живот"
   if (/(закр[оы][йть]+[\s-]*живот|прикр[оы][йть]+[\s-]*живот|не[\s-]*оголя[\w]*[\s-]*живот|cover[\s-]*belly|cover[\s-]*stomach)/i.test(q)) {
     const targetG = garmentType ?? currentGarment;
     if (targetG === 'jeans' || targetG === 'trousers' || targetG === 'skirt') {
@@ -181,6 +242,12 @@ export function interpretDesignPrompt(
       patch.lengthAdjustCm = 6;
       notes.push('Длина: удлинённая (полностью закрывает живот)');
     }
+  } else if (/(ультра[\s-]*низк|супер[\s-]*низк|ultra[\s-]*low[\s-]*rise)/i.test(q)) {
+    patch.waistRise = 'ultra_low';
+    notes.push('Посадка пояса: ультранизкая');
+  } else if (/(ультра[\s-]*высок|супер[\s-]*высок|ultra[\s-]*high[\s-]*rise)/i.test(q)) {
+    patch.waistRise = 'ultra_high';
+    notes.push('Посадка пояса: ультравысокая');
   } else if (/(низк[а-яё]*[\s-]*посад|занижен|на[\s-]*б[её]др|low[\s-]*rise|low[\s-]*waist)/i.test(q)) {
     patch.waistRise = 'low';
     notes.push('Посадка пояса: низкая (на бёдрах)');
@@ -192,17 +259,131 @@ export function interpretDesignPrompt(
     notes.push('Посадка пояса: средняя');
   }
 
-  // Leg silhouette for jeans & trousers (flare / wide / skinny / straight)
-  if (/(кл[её]ш|раскл[её]ш|flare|bootcut|bell[\s-]*bottom)/i.test(q)) {
+  // Leg silhouette for jeans & trousers (all 20 silhouettes)
+  if (/(колокол|bell[\s-]*bottom)/i.test(q)) {
+    patch.legStyle = 'bell_bottom';
+    notes.push('Крой штанин: клёш-колокол (bell-bottom)');
+  } else if (/(кик[\s-]*фл[еэ]р|kick[\s-]*flare)/i.test(q)) {
+    patch.legStyle = 'kick_flare';
+    notes.push('Крой штанин: укороченный клёш (kick-flare)');
+  } else if (/(буткат|bootcut)/i.test(q)) {
+    patch.legStyle = 'bootcut';
+    notes.push('Крой штанин: буткат (bootcut)');
+  } else if (/(кл[её]ш|раскл[её]ш|flare)/i.test(q)) {
     patch.legStyle = 'flare';
     notes.push('Крой штанин: клёш от колена (flare)');
-  } else if (/(труб|палаццо|багги|baggy|wide[\s-]*leg|широк[а-яё]*[\s-]*(джинс|брюк|штан))/i.test(q)) {
-    patch.legStyle = 'wide';
-    notes.push('Крой штанин: широкие / трубы');
+  } else if (/(баррел|бочк|бочонк|подков|barrel|horseshoe)/i.test(q)) {
+    patch.legStyle = 'barrel';
+    notes.push('Крой штанин: бочки / barrel');
+  } else if (/(баллон|слоучи|шаровар|алладин|balloon|slouchy|harem)/i.test(q)) {
+    patch.legStyle = 'balloon';
+    notes.push('Крой штанин: баллон / объёмные');
+  } else if (/(парашют|parachute)/i.test(q)) {
+    patch.legStyle = 'parachute';
+    notes.push('Крой штанин: парашюты');
+  } else if (/(джоггер|jogger)/i.test(q)) {
+    patch.legStyle = 'jogger';
+    notes.push('Крой штанин: джоггеры на манжете');
+  } else if (/(кюлот|гаучо|culotte|gaucho)/i.test(q)) {
+    patch.legStyle = 'culotte';
+    notes.push('Крой штанин: кюлоты');
+  } else if (/(капри|capri)/i.test(q)) {
+    patch.legStyle = 'capri';
+    notes.push('Крой штанин: капри');
+  } else if (/(супер[\s-]*скинни|super[\s-]*skinny)/i.test(q)) {
+    patch.legStyle = 'super_skinny';
+    notes.push('Крой штанин: супер-скинни');
   } else if (/(скинни|skinny|в[\s-]*обтяжк|обтягивающ)/i.test(q)) {
     patch.legStyle = 'skinny';
     notes.push('Крой штанин: скинни (облегающие)');
+  } else if (/(заужен|сигарет|мом[\s-]*джинс|момс|tapered|cigarette|mom\s+jeans)/i.test(q)) {
+    patch.legStyle = 'tapered';
+    notes.push('Крой штанин: зауженные (tapered)');
+  } else if (/(супер[\s-]*багги|сверхширок|extra[\s-]*wide|super[\s-]*baggy)/i.test(q)) {
+    patch.legStyle = 'extra_wide';
+    notes.push('Крой штанин: сверхширокие (extra wide)');
+  } else if (/(багги|бэгги|baggy)/i.test(q)) {
+    patch.legStyle = 'baggy';
+    notes.push('Крой штанин: багги');
+  } else if (/(труб|палаццо|palazzo|wide[\s-]*leg|широк[а-яё]*[\s-]*(джинс|брюк|штан))/i.test(q)) {
+    patch.legStyle = 'wide';
+    notes.push('Крой штанин: широкие / палаццо');
   }
+
+  // Skirt & dress silhouettes
+  if (/(плиссе|плиссиров|гофре|аккордеон|теннисн|pleated|accordion|tennis\s+skirt)/i.test(q)) {
+    patch.skirtSilhouette = 'pleated';
+    patch.surfaceFinish = 'pleated';
+    notes.push('Силуэт: плиссировка / складки');
+  } else if (/(русалк|годе|трампет|mermaid|trumpet|godet)/i.test(q)) {
+    patch.skirtSilhouette = 'mermaid';
+    notes.push('Силуэт: русалка / годе');
+  } else if (/(карандаш|футляр|бодикон|pencil|sheath|bodycon)/i.test(q)) {
+    patch.skirtSilhouette = 'pencil';
+    patch.fit = 'slim';
+    notes.push('Силуэт: облегающий карандаш / футляр');
+  } else if (/(солнц|бальн|принцесс|circle\s+skirt|ball\s+gown|princess\s+dress)/i.test(q)) {
+    patch.skirtSilhouette = 'circle';
+    notes.push('Силуэт: пышный солнце / принцесса');
+  } else if (/(пузыр|bubble\s+(?:skirt|dress))/i.test(q)) {
+    patch.skirtSilhouette = 'bubble';
+    notes.push('Силуэт: юбка-баллон (bubble)');
+  } else if (/(тюльпан|tulip\s+skirt)/i.test(q)) {
+    patch.skirtSilhouette = 'tulip';
+    notes.push('Силуэт: тюльпан');
+  } else if (/(ярусн|волан|оборк|tiered|ruffle)/i.test(q)) {
+    patch.skirtSilhouette = 'tiered';
+    notes.push('Силуэт: ярусный / с воланами');
+  } else if (/(с\s+разрез|разрезом|slit\s+skirt)/i.test(q)) {
+    patch.skirtSilhouette = 'slit';
+    notes.push('Деталь: высокий разрез');
+  } else if (/(high[\s-]*low|спереди\s+короче)/i.test(q)) {
+    patch.skirtSilhouette = 'high_low';
+    patch.hemline = 'high_low';
+    notes.push('Крой подола: high-low');
+  } else if (/(а[\s-]*силуэт|трапец|a[\s-]*line)/i.test(q)) {
+    patch.skirtSilhouette = 'a_line';
+    notes.push('Силуэт: А-силуэт');
+  }
+
+  // Necklines, sleeves & finishes
+  if (/(открыт\w*\s+плеч|off[\s-]*shoulder)/i.test(q)) patch.neckline = 'off_shoulder';
+  else if (/(на\s+одно\s+плеч|one[\s-]*shoulder)/i.test(q)) patch.neckline = 'one_shoulder';
+  else if (/(халтер|halter)/i.test(q)) patch.neckline = 'halter';
+  else if (/(без\s+бретел|бандо|труба|strapless|bandeau|tube\s+top)/i.test(q)) patch.neckline = 'strapless';
+  else if (/(водолазк|высокое\s+горл|turtleneck)/i.test(q)) { patch.neckline = 'turtleneck'; patch.collar = 'stand'; }
+  else if (/(квадратн\w*\s+вырез|square[\s-]*neck)/i.test(q)) patch.neckline = 'square';
+  else if (/(лодочк|boat[\s-]*neck)/i.test(q)) patch.neckline = 'boat';
+  else if (/(мандарин|mandarin)/i.test(q)) { patch.neckline = 'mandarin'; patch.collar = 'stand'; }
+  else if (/(без\s+воротник|collarless)/i.test(q)) patch.neckline = 'collarless';
+
+  if (/(фонарик|puff[\s-]*sleeve)/i.test(q)) patch.sleeveStyle = 'puff';
+  else if (/(епископ|bishop[\s-]*sleeve)/i.test(q)) patch.sleeveStyle = 'bishop';
+  else if (/(на\s+тонких\s+бретел|спагетти|камисоль|spaghetti|camisole)/i.test(q)) {
+    patch.sleeveStyle = 'spaghetti';
+    patch.sleeves = 'sleeveless';
+  }
+
+  if (/(баск|peplum)/i.test(q)) patch.hemline = 'peplum';
+  else if (/(разрез\w*\s+внизу|split[\s-]*hem)/i.test(q)) patch.hemline = 'split';
+  else if (/(подворот|отворот|cuffed|folded[\s-]*hem)/i.test(q)) patch.hemline = 'cuffed';
+  else if (/(на\s+запах|wrap\s+(?:dress|skirt|coat|top|blouse|cardigan|jumpsuit|trousers))/i.test(q)) { patch.hemline = 'wrap'; patch.belted = true; }
+  else if (/(асимметр|asymmetric)/i.test(q)) patch.hemline = 'asymmetric';
+  else if (/(с\s+вырезами|cut[\s-]*out)/i.test(q)) patch.hemline = 'cut_out';
+  else if (/(открыт\w*\s+спин|backless)/i.test(q)) patch.hemline = 'backless';
+
+  if (/(рван|с\s+дырк|ripped)/i.test(q)) patch.surfaceFinish = 'ripped';
+  else if (/(пот[её]рт|distressed)/i.test(q)) patch.surfaceFinish = 'distressed';
+  else if (/(пэчворк|patchwork)/i.test(q)) patch.surfaceFinish = 'patchwork';
+  else if (/(с\s+косами|крупн\w*\s+вязк|cable[\s-]*knit)/i.test(q)) patch.surfaceFinish = 'cable_knit';
+  else if (/(в\s+рубчик|ribbed)/i.test(q)) patch.surfaceFinish = 'ribbed';
+  else if (/(пуховик|ст[её]ган|puffer|quilted)/i.test(q)) patch.surfaceFinish = 'quilted';
+  else if (/(сетк|сетчат|mesh)/i.test(q)) patch.surfaceFinish = 'mesh';
+  else if (/(полупрозрачн|прозрачн|шифон|sheer|chiffon)/i.test(q)) patch.surfaceFinish = 'sheer';
+  else if (/(вышивк|орнамент|embroidered)/i.test(q)) patch.surfaceFinish = 'embroidered';
+
+  if (/(с\s+поясом|на\s+поясе|belted)/i.test(q)) patch.belted = true;
+  if (/(двубортн|double[\s-]*breasted)/i.test(q)) patch.doubleBreasted = true;
 
   // Fit (do NOT let "широкие джинсы/брюки" falsely set fit="oversized" when legStyle="wide" already captured it)
   if (/(оверсайз|oversize|объ[её]мн)/i.test(q) || (/(широк)/i.test(q) && patch.legStyle !== 'wide')) {

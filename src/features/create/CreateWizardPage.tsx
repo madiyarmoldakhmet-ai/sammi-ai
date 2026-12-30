@@ -14,6 +14,7 @@ import {
   type CustomDesignProject,
   type CustomMeasurements,
   type FabricMaterialType,
+  type GarmentCategoryId,
   type GraphicPlacement,
   type PlacedDetailKind,
   type PlacedGarmentDetail,
@@ -54,10 +55,15 @@ import {
   type ViewDirectionIndex,
 } from './ThreeGarmentViewer';
 import { DEFAULT_GARMENT_DETAILS, interpretDesignPrompt, pickMatchingFabric } from './promptParser';
+import {
+  GARMENT_CATEGORIES,
+  GARMENT_STYLE_CATALOG,
+  type GarmentStyleEntry,
+} from './garmentCatalog';
 import { PersonalModelPanel } from './PersonalModelPanel';
 import { TailoringBiddingPanel } from './TailoringBiddingPanel';
 
-type SidePanel = 'none' | 'fabrics' | 'body' | 'done';
+type SidePanel = 'none' | 'styles' | 'fabrics' | 'body' | 'done';
 
 interface DesignHistoryEntry {
   garmentType: CreateGarmentType;
@@ -279,6 +285,10 @@ export function CreateWizardPage() {
   const [selectedMaterialType, setSelectedMaterialType] = useState<'Все' | FabricMaterialType>('Все');
   const [fabricSearch, setFabricSearch] = useState('');
 
+  // 17-category / 468-style catalog drawer filters
+  const [selectedStyleCategory, setSelectedStyleCategory] = useState<'all' | GarmentCategoryId>('all');
+  const [styleSearch, setStyleSearch] = useState('');
+
   // AI Chat state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
@@ -333,6 +343,18 @@ export function CreateWizardPage() {
       return true;
     });
   }, [fabrics, selectedColorFamily, selectedMaterialType, fabricSearch]);
+
+  const filteredStyles = useMemo(() => {
+    const q = styleSearch.trim().toLowerCase();
+    return GARMENT_STYLE_CATALOG.filter((item) => {
+      if (selectedStyleCategory !== 'all' && item.categoryId !== selectedStyleCategory) return false;
+      if (q) {
+        const hay = `${item.en} ${item.ru} ${item.categoryId} ${(item.aliases ?? []).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [selectedStyleCategory, styleSearch]);
 
   // 1. MANDATORY Cloud Registration / Sign-In Gate with required body parameters before CREATE
   if (!registeredUser) {
@@ -712,6 +734,33 @@ export function CreateWizardPage() {
     setProjectTitle(`Мой дизайн: ${label}`);
   }
 
+  function handleSelectCatalogStyle(entry: GarmentStyleEntry) {
+    if (detailsLocked) {
+      setSavedNotice(t('create_locked_notice'));
+      return;
+    }
+    const nextDetails: CreateGarmentDetails = {
+      ...DEFAULT_GARMENT_DETAILS[entry.baseType],
+      ...entry.detailsPatch,
+      styleId: entry.id,
+      styleName: entry.en,
+      styleCategory: entry.categoryId,
+    };
+    setHasCreatedGarment(true);
+    setGarmentType(entry.baseType);
+    setDetails(nextDetails);
+    setDraftDetail(null);
+    if (entry.colorHint) setSelectedColorFamily(entry.colorHint);
+    const matchedFabric = pickMatchingFabric(fabrics, entry.colorHint, entry.materialHint);
+    if (matchedFabric) {
+      setFabricId(matchedFabric.id);
+      setSelectedColorFamily(matchedFabric.colorFamily);
+    }
+    pushHistory(entry.baseType, nextDetails, placedDetails);
+    setProjectTitle(lang === 'en' ? entry.en : entry.ru);
+    setActiveDesignPrompt(entry.en);
+  }
+
   function handleUpdateDetails(patch: Partial<CreateGarmentDetails>) {
     if (detailsLocked) {
       setSavedNotice(t('create_locked_notice'));
@@ -843,8 +892,63 @@ export function CreateWizardPage() {
           aiStatus.mode,
         );
 
-        const nextGarment = res.garmentType ?? garmentType;
-        const patchWithLength = { ...res.detailsPatch };
+        const localParsed = text ? interpretDesignPrompt(text, garmentType, details) : null;
+        const resolvedGarmentType: CreateGarmentType | undefined =
+          res.garmentType ?? localParsed?.garmentType;
+        const nextGarment = resolvedGarmentType ?? garmentType;
+        const patchWithLength: Partial<CreateGarmentDetails> = { ...res.detailsPatch };
+        // Merge rich 17-category / 468-style taxonomy fields parsed locally whenever Gemini omitted them
+        if (localParsed) {
+          const lp = localParsed.detailsPatch;
+          const extendedKeys = [
+            'styleId',
+            'styleName',
+            'styleCategory',
+            'garmentForm',
+            'skirtSilhouette',
+            'neckline',
+            'sleeveStyle',
+            'hemline',
+            'surfaceFinish',
+            'belted',
+            'doubleBreasted',
+          ] as const;
+          for (const k of extendedKeys) {
+            if (patchWithLength[k] === undefined && lp[k] !== undefined) {
+              (patchWithLength as Record<string, unknown>)[k] = lp[k];
+            }
+          }
+          if (!patchWithLength.waistRise && lp.waistRise) {
+            patchWithLength.waistRise = lp.waistRise;
+          } else if (lp.waistRise === 'ultra_low' || lp.waistRise === 'ultra_high') {
+            patchWithLength.waistRise = lp.waistRise;
+          }
+          if (!patchWithLength.legStyle && lp.legStyle) {
+            patchWithLength.legStyle = lp.legStyle;
+          } else if (
+            lp.legStyle &&
+            lp.legStyle !== 'straight' &&
+            (!patchWithLength.legStyle || patchWithLength.legStyle === 'straight')
+          ) {
+            patchWithLength.legStyle = lp.legStyle;
+          }
+          const hasMatchedCatalogStyle = Boolean(lp.styleId);
+          if (lp.hood !== undefined && patchWithLength.hood === undefined) {
+            patchWithLength.hood = lp.hood;
+          }
+          if (lp.length && !patchWithLength.length && hasMatchedCatalogStyle) {
+            patchWithLength.length = lp.length;
+          }
+          if (lp.sleeves && !patchWithLength.sleeves && hasMatchedCatalogStyle) {
+            patchWithLength.sleeves = lp.sleeves;
+          }
+          if (lp.collar && !patchWithLength.collar && hasMatchedCatalogStyle) {
+            patchWithLength.collar = lp.collar;
+          }
+          if (lp.fit && !patchWithLength.fit && hasMatchedCatalogStyle) {
+            patchWithLength.fit = lp.fit;
+          }
+        }
         // Ensure comparative Russian "короче / ещё короче" ALWAYS visibly shortens even if already cropped
         if (/(ещ[её]\s+короч|сильно\s+короч|ультра-?мини|супер-?мини)/i.test(text) && patchWithLength.lengthAdjustCm === undefined) {
           patchWithLength.length = 'cropped';
@@ -938,11 +1042,11 @@ export function CreateWizardPage() {
           patchWithLength.laceZones = lz.length > 0 ? lz : ['neckline', 'hem'];
         }
         const nextDetailsFinal =
-          res.garmentType && res.garmentType !== garmentType
-            ? { ...DEFAULT_GARMENT_DETAILS[res.garmentType], ...patchWithLength }
+          resolvedGarmentType && resolvedGarmentType !== garmentType
+            ? { ...DEFAULT_GARMENT_DETAILS[resolvedGarmentType], ...patchWithLength }
             : { ...details, ...patchWithLength };
-        if (res.garmentType && res.garmentType !== garmentType) {
-          setGarmentType(res.garmentType);
+        if (resolvedGarmentType && resolvedGarmentType !== garmentType) {
+          setGarmentType(resolvedGarmentType);
           setActiveDesignPrompt(text);
         } else if (text) {
           setActiveDesignPrompt((prev) => (prev ? `${prev}. ${text}` : text));
@@ -950,14 +1054,18 @@ export function CreateWizardPage() {
         setDetails(nextDetailsFinal);
         setHasCreatedGarment(true);
         pushHistory(nextGarment, nextDetailsFinal, placedDetails);
-        const isDenimReq = res.materialType === 'Деним' || nextGarment === 'jeans';
-        const effectiveColor = res.colorFamily ?? (isDenimReq ? 'blue' : undefined);
-        const effectiveMaterial = res.materialType ?? (nextGarment === 'jeans' && selectedFabric.materialType !== 'Деним' ? 'Деним' : undefined);
+        const resolvedMaterial = res.materialType ?? localParsed?.materialType;
+        const resolvedColor = res.colorFamily ?? localParsed?.colorFamily;
+        const isDenimReq = resolvedMaterial === 'Деним' || nextGarment === 'jeans';
+        const effectiveColor = resolvedColor ?? (isDenimReq ? 'blue' : undefined);
+        const effectiveMaterial = resolvedMaterial ?? (nextGarment === 'jeans' && selectedFabric.materialType !== 'Деним' ? 'Деним' : undefined);
         if (effectiveColor) setSelectedColorFamily(effectiveColor);
         const matchedFabric = pickMatchingFabric(fabrics, effectiveColor, effectiveMaterial);
         if (matchedFabric) setFabricId(matchedFabric.id);
         if (res.suggestedTitle) setProjectTitle(res.suggestedTitle);
-        else {
+        else if (localParsed?.detailsPatch.styleName) {
+          setProjectTitle(localParsed.detailsPatch.styleName);
+        } else {
           const label = CREATE_GARMENT_OPTIONS.find((g) => g.id === nextGarment)?.label ?? 'Изделие';
           setProjectTitle(`${label} — ${matchedFabric?.shadeName ?? selectedFabric.shadeName}`);
         }
@@ -1619,9 +1727,11 @@ export function CreateWizardPage() {
                         }
                         className="w-full border border-gray-200 bg-milk px-2 py-1.5"
                       >
+                        <option value="ultra_low">{lang === 'en' ? 'Ultra low-rise' : 'Ультранизкая'}</option>
                         <option value="low">{t('rise_low')}</option>
                         <option value="mid">{t('rise_mid')}</option>
                         <option value="high">{t('rise_high')}</option>
+                        <option value="ultra_high">{lang === 'en' ? 'Ultra high-rise' : 'Ультравысокая'}</option>
                       </select>
                     </label>
                   ) : null}
@@ -1638,9 +1748,54 @@ export function CreateWizardPage() {
                         className="w-full border border-gray-200 bg-milk px-2 py-1.5"
                       >
                         <option value="straight">{t('create_leg_straight')}</option>
-                        <option value="flare">{t('create_leg_flare')}</option>
-                        <option value="wide">{t('create_leg_wide')}</option>
                         <option value="skinny">{t('create_leg_skinny')}</option>
+                        <option value="super_skinny">Super skinny</option>
+                        <option value="slim">Slim fit</option>
+                        <option value="relaxed">Relaxed</option>
+                        <option value="baggy">Baggy</option>
+                        <option value="wide">{t('create_leg_wide')}</option>
+                        <option value="extra_wide">Extra wide / Palazzo</option>
+                        <option value="flare">{t('create_leg_flare')}</option>
+                        <option value="bell_bottom">Bell-bottom</option>
+                        <option value="bootcut">Bootcut</option>
+                        <option value="kick_flare">Kick-flare</option>
+                        <option value="tapered">Tapered</option>
+                        <option value="barrel">Barrel / Horseshoe</option>
+                        <option value="balloon">Balloon</option>
+                        <option value="parachute">Parachute</option>
+                        <option value="jogger">Jogger</option>
+                        <option value="culotte">Culotte</option>
+                        <option value="capri">Capri</option>
+                        <option value="cropped_leg">Cropped / Ankle</option>
+                      </select>
+                    </label>
+                  ) : null}
+                  {garmentType === 'skirt' || garmentType === 'dress' ? (
+                    <label className="space-y-0.5">
+                      <span className="font-semibold">{lang === 'en' ? 'Silhouette' : lang === 'kz' ? 'Силуэт' : 'Силуэт'}</span>
+                      <select
+                        value={details.skirtSilhouette ?? ''}
+                        onChange={(e) =>
+                          handleUpdateDetails({
+                            skirtSilhouette: (e.target.value || undefined) as CreateGarmentDetails['skirtSilhouette'],
+                          })
+                        }
+                        className="w-full border border-gray-200 bg-milk px-2 py-1.5"
+                      >
+                        <option value="">{lang === 'en' ? 'Classic' : 'Классический'}</option>
+                        <option value="pencil">{lang === 'en' ? 'Pencil' : 'Карандаш'}</option>
+                        <option value="a_line">{lang === 'en' ? 'A-line' : 'А-силуэт'}</option>
+                        <option value="circle">{lang === 'en' ? 'Circle' : 'Солнце'}</option>
+                        <option value="pleated">{lang === 'en' ? 'Pleated' : 'Плиссе / складки'}</option>
+                        <option value="mermaid">{lang === 'en' ? 'Mermaid' : 'Русалка'}</option>
+                        <option value="bubble">{lang === 'en' ? 'Bubble' : 'Баллон'}</option>
+                        <option value="tulip">{lang === 'en' ? 'Tulip' : 'Тюльпан'}</option>
+                        <option value="tiered">{lang === 'en' ? 'Tiered' : 'Ярусный'}</option>
+                        <option value="wrap">{lang === 'en' ? 'Wrap' : 'На запах'}</option>
+                        <option value="slit">{lang === 'en' ? 'With slit' : 'С разрезом'}</option>
+                        <option value="asymmetric">{lang === 'en' ? 'Asymmetric' : 'Асимметричный'}</option>
+                        <option value="high_low">High-low</option>
+                        <option value="skort">Skort</option>
                       </select>
                     </label>
                   ) : null}
@@ -1782,9 +1937,22 @@ export function CreateWizardPage() {
         </div>
       ) : null}
 
-      {/* Top Single-Canvas Control Bar: "Ткани", "Фигура", "Размеры", PINK "Готово" (Green "Детали" now lives on the 3D canvas!) */}
+      {/* Top Single-Canvas Control Bar: "Фасоны (468)", "Ткани", "Фигура", "Размеры", PINK "Готово" */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border border-gray-200 bg-paper px-3.5 py-2.5 sm:px-4 sm:py-3">
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActivePanel((p) => (p === 'styles' ? 'none' : 'styles'))}
+            aria-expanded={activePanel === 'styles'}
+            className={`border px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 sm:py-2.5 sm:text-sm ${
+              activePanel === 'styles'
+                ? 'border-ink bg-ink text-paper'
+                : 'border-ink/80 bg-paper text-ink hover:bg-ink hover:text-paper'
+            }`}
+          >
+            {lang === 'en' ? 'Styles' : lang === 'kz' ? 'Үлгілер' : 'Фасоны'} ({GARMENT_STYLE_CATALOG.length})
+          </button>
+
           <button
             type="button"
             onClick={() => setActivePanel((p) => (p === 'fabrics' ? 'none' : 'fabrics'))}
@@ -1853,7 +2021,7 @@ export function CreateWizardPage() {
               bodyType={bodyType}
               heightCm={heightCm}
               weightKg={weightKg}
-              userPrompt={messages.filter((m) => m.sender === 'user').slice(-1)[0]?.text}
+              userPrompt={activeDesignPrompt || messages.filter((m) => m.sender === 'user').slice(-1)[0]?.text}
               referenceImageUrl={referenceImageUrl}
               placedDetails={placedDetails}
               basewearOnly={!hasCreatedGarment}
@@ -1918,9 +2086,118 @@ export function CreateWizardPage() {
           ) : null}
         </div>
 
-        {/* Inline Right Panel inside the same canvas (Fabrics / Body / Done) */}
+        {/* Inline Right Panel inside the same canvas (Styles / Fabrics / Body / Done) */}
         {activePanel !== 'none' ? (
           <aside ref={drawerRef} className="max-h-[580px] overflow-y-auto border border-gray-200 bg-paper p-5 lg:col-span-5">
+            {/* PANEL: 17-CATEGORY / 468-STYLE CATALOG */}
+            {activePanel === 'styles' ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                  <div>
+                    <h2 className="font-display text-2xl font-bold">
+                      {lang === 'en' ? 'Garment Styles' : lang === 'kz' ? 'Киім үлгілері' : 'Каталог фасонов'}
+                    </h2>
+                    <p className="text-[11px] text-gray-500">
+                      {GARMENT_CATEGORIES.length}{' '}
+                      {lang === 'en' ? 'categories' : lang === 'kz' ? 'санат' : 'категорий'} ·{' '}
+                      {GARMENT_STYLE_CATALOG.length}{' '}
+                      {lang === 'en' ? 'styles' : lang === 'kz' ? 'үлгі' : 'фасонов'}
+                    </p>
+                  </div>
+                  <button type="button" onClick={() => setActivePanel('none')} className="text-xs text-gray-600 hover:text-ink">
+                    {t('hide')}
+                  </button>
+                </div>
+
+                {details.styleName ? (
+                  <div className="flex items-center justify-between border border-brand-500/30 bg-brand-50/70 px-3 py-2 text-xs">
+                    <span className="font-semibold text-brand-700">
+                      {lang === 'en' ? 'Selected:' : lang === 'kz' ? 'Таңдалған:' : 'Выбран:'} {details.styleName}
+                    </span>
+                    <span className="text-[10px] uppercase tracking-wider text-brand-600">3D + AI</span>
+                  </div>
+                ) : null}
+
+                <input
+                  type="search"
+                  value={styleSearch}
+                  onChange={(e) => setStyleSearch(e.target.value)}
+                  placeholder={
+                    lang === 'en'
+                      ? 'Search 468 styles (barrel jeans, puffer, corset, kimono...)'
+                      : lang === 'kz'
+                        ? '468 үлгіден іздеу (barrel, пуховик, корсет, кимоно...)'
+                        : 'Поиск по 468 фасонам (barrel, пуховик, корсет, кимоно...)'
+                  }
+                  className="w-full border border-gray-200 bg-milk px-3 py-2 text-xs text-ink outline-none focus:border-ink"
+                />
+
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStyleCategory('all')}
+                    className={`border px-2.5 py-1 text-[11px] font-medium ${
+                      selectedStyleCategory === 'all'
+                        ? 'border-ink bg-ink text-paper'
+                        : 'border-gray-200 bg-milk text-gray-700 hover:border-ink'
+                    }`}
+                  >
+                    {t('all')} ({GARMENT_STYLE_CATALOG.length})
+                  </button>
+                  {GARMENT_CATEGORIES.map((cat, idx) => {
+                    const count = GARMENT_STYLE_CATALOG.filter((s) => s.categoryId === cat.id).length;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setSelectedStyleCategory(cat.id)}
+                        className={`border px-2.5 py-1 text-[11px] ${
+                          selectedStyleCategory === cat.id
+                            ? 'border-brand-500 bg-brand-50 font-semibold text-brand-700'
+                            : 'border-gray-200 bg-milk text-gray-700 hover:border-ink'
+                        }`}
+                      >
+                        {idx + 1}. {lang === 'en' ? cat.en : lang === 'kz' ? cat.kz : cat.ru} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {filteredStyles.map((item) => {
+                    const active = details.styleId === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectCatalogStyle(item)}
+                        className={`border p-2.5 text-left transition-colors ${
+                          active
+                            ? 'border-brand-500 bg-brand-50/70'
+                            : 'border-gray-200 bg-milk/60 hover:border-ink hover:bg-paper'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold text-ink">
+                          {lang === 'en' ? item.en : item.ru}
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-gray-500">
+                          {lang === 'en' ? item.ru : item.en}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {filteredStyles.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-gray-500">
+                    {lang === 'en'
+                      ? 'No matching styles. Try another search or describe it in AI chat.'
+                      : 'По запросу фасоны не найдены. Попробуйте другое слово или опишите в AI-чате.'}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             {/* PANEL: FABRICS (NO PRICES SHOWN DURING DESIGN!) */}
             {activePanel === 'fabrics' ? (
               <div className="space-y-4">

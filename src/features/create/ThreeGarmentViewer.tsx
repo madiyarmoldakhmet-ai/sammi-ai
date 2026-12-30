@@ -725,6 +725,11 @@ export function ThreeGarmentViewer({
             <span className="border border-gray-200 bg-milk px-2.5 py-1 text-xs font-semibold text-ink">
               {t(`create_dir_${directionIndex}`)}
             </span>
+            {!basewearOnly && details.styleName ? (
+              <span className="border border-ink/20 bg-paper px-2.5 py-1 text-xs font-semibold text-ink">
+                {details.styleName}
+              </span>
+            ) : null}
             {!basewearOnly ? (
               <span className="inline-flex items-center gap-1.5 border border-gray-200 bg-milk px-2.5 py-1 text-xs text-gray-800">
                 <span

@@ -195,6 +195,159 @@ export type GraphicPlacement =
   | 'bottom_right'
   | 'back_center';
 
+export type GarmentCategoryId =
+  | 'denim'
+  | 'jeans'
+  | 'trousers'
+  | 'blazers_suits'
+  | 'jackets_outerwear'
+  | 'tshirts_tops'
+  | 'shirts_blouses'
+  | 'sweaters_knitwear'
+  | 'hoodies_sweatshirts'
+  | 'skirts'
+  | 'dresses'
+  | 'shorts'
+  | 'jumpsuits'
+  | 'sportswear'
+  | 'undergarments'
+  | 'swimwear'
+  | 'traditional';
+
+export type WaistRiseLevel = 'ultra_low' | 'low' | 'mid' | 'high' | 'ultra_high';
+
+export type LegSilhouetteStyle =
+  | 'super_skinny'
+  | 'skinny'
+  | 'slim'
+  | 'straight'
+  | 'tapered'
+  | 'relaxed'
+  | 'flare'
+  | 'bell_bottom'
+  | 'bootcut'
+  | 'kick_flare'
+  | 'wide'
+  | 'extra_wide'
+  | 'baggy'
+  | 'barrel'
+  | 'balloon'
+  | 'jogger'
+  | 'parachute'
+  | 'culotte'
+  | 'capri'
+  | 'cropped_leg';
+
+export type SkirtSilhouetteStyle =
+  | 'pencil'
+  | 'a_line'
+  | 'circle'
+  | 'pleated'
+  | 'bubble'
+  | 'tulip'
+  | 'mermaid'
+  | 'tiered'
+  | 'wrap'
+  | 'slit'
+  | 'asymmetric'
+  | 'high_low'
+  | 'skort';
+
+export type GarmentFormVariant =
+  | 'standard'
+  | 'shorts'
+  | 'bermuda'
+  | 'micro_shorts'
+  | 'biker_shorts'
+  | 'jumpsuit'
+  | 'romper'
+  | 'overalls'
+  | 'catsuit'
+  | 'bodysuit'
+  | 'swimsuit'
+  | 'vest'
+  | 'corset'
+  | 'bustier'
+  | 'cardigan'
+  | 'puffer'
+  | 'quilted'
+  | 'trench'
+  | 'blazer'
+  | 'tuxedo'
+  | 'cape'
+  | 'poncho'
+  | 'shrug'
+  | 'sports_bra'
+  | 'leggings'
+  | 'kimono'
+  | 'abaya'
+  | 'kaftan'
+  | 'sari';
+
+export type NecklineVariant =
+  | 'crew'
+  | 'v_neck'
+  | 'scoop'
+  | 'square'
+  | 'boat'
+  | 'turtleneck'
+  | 'mock_neck'
+  | 'off_shoulder'
+  | 'one_shoulder'
+  | 'halter'
+  | 'strapless'
+  | 'mandarin'
+  | 'collarless'
+  | 'tie_neck';
+
+export type SleeveStyleVariant =
+  | 'standard'
+  | 'puff'
+  | 'bishop'
+  | 'bell'
+  | 'one_sleeve'
+  | 'cold_shoulder'
+  | 'spaghetti'
+  | 'tank'
+  | 'racerback';
+
+export type HemlineVariant =
+  | 'standard'
+  | 'split'
+  | 'cuffed'
+  | 'folded'
+  | 'raw'
+  | 'asymmetric'
+  | 'high_low'
+  | 'peplum'
+  | 'ruffle'
+  | 'smocked'
+  | 'ruched'
+  | 'draped'
+  | 'wrap'
+  | 'cut_out'
+  | 'backless';
+
+export type SurfaceFinishVariant =
+  | 'standard'
+  | 'distressed'
+  | 'ripped'
+  | 'patchwork'
+  | 'pleated'
+  | 'cable_knit'
+  | 'ribbed'
+  | 'quilted'
+  | 'sequin'
+  | 'mesh'
+  | 'sheer'
+  | 'lace'
+  | 'double_breasted'
+  | 'belted'
+  | 'faux_fur'
+  | 'shearling'
+  | 'teddy'
+  | 'embroidered';
+
 export interface CreateGarmentDetails {
   pockets: 'none' | 'patch' | 'welt' | 'kangaroo' | 'cargo';
   buttons: 'none' | 'minimal' | 'horn' | 'metal' | 'concealed';
@@ -205,9 +358,21 @@ export interface CreateGarmentDetails {
   hood: boolean;
   length: 'cropped' | 'regular' | 'elongated' | 'midi' | 'maxi';
   lengthAdjustCm?: number; // Fine continuous adjustment in cm (-20 .. +20)
-  waistRise?: 'low' | 'mid' | 'high'; // Посадка пояса для джинсов, брюк, юбок
-  legStyle?: 'straight' | 'flare' | 'wide' | 'skinny'; // Силуэт штанин: прямые, клёш, широкие/трубы, скинни
+  waistRise?: WaistRiseLevel; // Посадка пояса (5 уровней: ultra_low .. ultra_high)
+  legStyle?: LegSilhouetteStyle; // Силуэт штанин (skinny, straight, flare, bell_bottom, barrel, baggy, jogger, ...)
   fit: 'slim' | 'regular' | 'relaxed' | 'oversized';
+  /** Matched catalog style ID & canonical English fashion name for 3D + Cloudflare FLUX */
+  styleId?: string;
+  styleName?: string;
+  styleCategory?: GarmentCategoryId;
+  garmentForm?: GarmentFormVariant;
+  skirtSilhouette?: SkirtSilhouetteStyle;
+  neckline?: NecklineVariant;
+  sleeveStyle?: SleeveStyleVariant;
+  hemline?: HemlineVariant;
+  surfaceFinish?: SurfaceFinishVariant;
+  belted?: boolean;
+  doubleBreasted?: boolean;
   printText: string;
   /** Placement of user-uploaded artwork / photo print directly on the 3D garment texture */
   graphicPlacement?: GraphicPlacement;

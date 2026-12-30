@@ -16,8 +16,39 @@ const COLLARS = ['crew', 'classic', 'stand', 'lapel', 'v_neck', 'hood'] as const
 const SLEEVES = ['short', 'long', 'dropped', 'sleeveless', 'raglan'] as const;
 const CUFFS = ['none', 'ribbed', 'buttoned', 'raw'] as const;
 const LENGTHS = ['cropped', 'regular', 'elongated', 'midi', 'maxi'] as const;
-const WAIST_RISES = ['low', 'mid', 'high'] as const;
-const LEG_STYLES = ['straight', 'flare', 'wide', 'skinny'] as const;
+const WAIST_RISES = ['ultra_low', 'low', 'mid', 'high', 'ultra_high'] as const;
+const LEG_STYLES = [
+  'super_skinny', 'skinny', 'slim', 'straight', 'tapered', 'relaxed',
+  'flare', 'bell_bottom', 'bootcut', 'kick_flare', 'wide', 'extra_wide',
+  'baggy', 'barrel', 'balloon', 'jogger', 'parachute', 'culotte', 'capri', 'cropped_leg',
+] as const;
+const SKIRT_SILHOUETTES = [
+  'pencil', 'a_line', 'circle', 'pleated', 'bubble', 'tulip',
+  'mermaid', 'tiered', 'wrap', 'slit', 'asymmetric', 'high_low', 'skort',
+] as const;
+const GARMENT_FORMS = [
+  'standard', 'shorts', 'bermuda', 'micro_shorts', 'biker_shorts',
+  'jumpsuit', 'romper', 'overalls', 'catsuit', 'bodysuit', 'swimsuit',
+  'vest', 'corset', 'bustier', 'cardigan', 'puffer', 'quilted', 'trench',
+  'blazer', 'tuxedo', 'cape', 'poncho', 'shrug', 'sports_bra', 'leggings',
+  'kimono', 'abaya', 'kaftan', 'sari',
+] as const;
+const NECKLINES = [
+  'crew', 'v_neck', 'scoop', 'square', 'boat', 'turtleneck', 'mock_neck',
+  'off_shoulder', 'one_shoulder', 'halter', 'strapless', 'mandarin', 'collarless', 'tie_neck',
+] as const;
+const SLEEVE_STYLES = [
+  'standard', 'puff', 'bishop', 'bell', 'one_sleeve', 'cold_shoulder', 'spaghetti', 'tank', 'racerback',
+] as const;
+const HEMLINES = [
+  'standard', 'split', 'cuffed', 'folded', 'raw', 'asymmetric', 'high_low',
+  'peplum', 'ruffle', 'smocked', 'ruched', 'draped', 'wrap', 'cut_out', 'backless',
+] as const;
+const SURFACE_FINISHES = [
+  'standard', 'distressed', 'ripped', 'patchwork', 'pleated', 'cable_knit', 'ribbed',
+  'quilted', 'sequin', 'mesh', 'sheer', 'lace', 'double_breasted', 'belted',
+  'faux_fur', 'shearling', 'teddy', 'embroidered',
+] as const;
 const FITS = ['slim', 'regular', 'relaxed', 'oversized'] as const;
 const PATTERNS = [
   'solid',
@@ -64,6 +95,15 @@ export const DetailsPatchSchema = z
     ),
     waistRise: safeEnum(WAIST_RISES),
     legStyle: safeEnum(LEG_STYLES),
+    skirtSilhouette: safeEnum(SKIRT_SILHOUETTES),
+    garmentForm: safeEnum(GARMENT_FORMS),
+    neckline: safeEnum(NECKLINES),
+    sleeveStyle: safeEnum(SLEEVE_STYLES),
+    hemline: safeEnum(HEMLINES),
+    surfaceFinish: safeEnum(SURFACE_FINISHES),
+    belted: z.unknown().transform((v) => (typeof v === 'boolean' ? v : undefined)),
+    doubleBreasted: z.unknown().transform((v) => (typeof v === 'boolean' ? v : undefined)),
+    styleName: z.unknown().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined)),
     fit: safeEnum(FITS),
     printText: z.unknown().transform((v) => (typeof v === 'string' ? v.slice(0, 24) : undefined)),
     graphicPlacement: safeEnum(GRAPHIC_PLACEMENTS),
@@ -94,6 +134,15 @@ export const DetailsPatchSchema = z
       lengthAdjustCm?: number;
       waistRise?: (typeof WAIST_RISES)[number];
       legStyle?: (typeof LEG_STYLES)[number];
+      skirtSilhouette?: (typeof SKIRT_SILHOUETTES)[number];
+      garmentForm?: (typeof GARMENT_FORMS)[number];
+      neckline?: (typeof NECKLINES)[number];
+      sleeveStyle?: (typeof SLEEVE_STYLES)[number];
+      hemline?: (typeof HEMLINES)[number];
+      surfaceFinish?: (typeof SURFACE_FINISHES)[number];
+      belted?: boolean;
+      doubleBreasted?: boolean;
+      styleName?: string;
       fit?: (typeof FITS)[number];
       printText?: string;
       graphicPlacement?: (typeof GRAPHIC_PLACEMENTS)[number];
@@ -199,8 +248,17 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - hood: boolean
   - length: "cropped" | "regular" | "elongated" | "midi" | "maxi" ("cropped" = мини / укороченная, "regular" = выше колена / стандартная, "elongated" = по колено / удлинённая, "midi" = миди, "maxi" = макси в пол)
   - lengthAdjustCm: число от -20 до +20 (точная корректировка длины в см; отрицательное значение делает изделие заметно короче — если пользователь пишет «короче», «ещё короче», «мини», «короткая юбка/платье/топ», обязательно ставь length: "cropped" и при запросе «ещё короче / очень короткая / ультра-мини» добавляй отрицательный lengthAdjustCm от -6 до -14)
-  - waistRise: "low" | "mid" | "high" (высота посадки пояса для джинсов, брюк и юбок: если пользователь пишет «низкая посадка / низкой посадке / заниженная талия / на бёдрах / low rise» — обязательно ставь waistRise: "low"; если «высокая посадка / завышенная талия / закрыть живот» — "high"; если «средняя посадка» — "mid")
-  - legStyle: "straight" | "flare" | "wide" | "skinny" (силуэт штанин для джинсов и брюк: если просят «клёш / клеш / расклешённые / flare» — ОБЯЗАТЕЛЬНО ставь legStyle: "flare"; если «трубы / широкие / палаццо / багги» — "wide"; если «скинни / узкие» — "skinny")
+  - waistRise: "ultra_low" | "low" | "mid" | "high" | "ultra_high" (5 уровней посадки пояса: ультранизкая -> "ultra_low", низкая -> "low", средняя -> "mid", высокая -> "high", ультравысокая -> "ultra_high")
+  - legStyle: "super_skinny" | "skinny" | "slim" | "straight" | "tapered" | "relaxed" | "flare" | "bell_bottom" | "bootcut" | "kick_flare" | "wide" | "extra_wide" | "baggy" | "barrel" | "balloon" | "jogger" | "parachute" | "culotte" | "capri" | "cropped_leg"
+  - garmentForm: "standard" | "shorts" | "bermuda" | "micro_shorts" | "biker_shorts" | "jumpsuit" | "romper" | "overalls" | "catsuit" | "bodysuit" | "swimsuit" | "vest" | "corset" | "bustier" | "cardigan" | "puffer" | "quilted" | "trench" | "blazer" | "tuxedo" | "cape" | "poncho" | "shrug" | "sports_bra" | "leggings" | "kimono" | "abaya" | "kaftan" | "sari" (ОБЯЗАТЕЛЬНО задавай для шорт, бермуд, велосипедок, комбинезонов, ромперов, боди, купальников, корсетов, жилетов, пуховиков, тренчей, кардиганов, кейпов, пончо, леггинсов, кимоно, абайи, кафтана!)
+  - skirtSilhouette: "pencil" | "a_line" | "circle" | "pleated" | "bubble" | "tulip" | "mermaid" | "tiered" | "wrap" | "slit" | "asymmetric" | "high_low" | "skort"
+  - neckline: "crew" | "v_neck" | "scoop" | "square" | "boat" | "turtleneck" | "mock_neck" | "off_shoulder" | "one_shoulder" | "halter" | "strapless" | "mandarin" | "collarless" | "tie_neck"
+  - sleeveStyle: "standard" | "puff" | "bishop" | "bell" | "one_sleeve" | "cold_shoulder" | "spaghetti" | "tank" | "racerback"
+  - hemline: "standard" | "split" | "cuffed" | "folded" | "raw" | "asymmetric" | "high_low" | "peplum" | "ruffle" | "smocked" | "ruched" | "draped" | "wrap" | "cut_out" | "backless"
+  - surfaceFinish: "standard" | "distressed" | "ripped" | "patchwork" | "pleated" | "cable_knit" | "ribbed" | "quilted" | "sequin" | "mesh" | "sheer" | "lace" | "double_breasted" | "belted" | "faux_fur" | "shearling" | "teddy" | "embroidered"
+  - belted: boolean (пояс/ремень на талии)
+  - doubleBreasted: boolean (двубортная застёжка)
+  - styleName: точное английское название фасона из 17 категорий (например "Cropped denim jacket", "Barrel jeans", "Palazzo trousers", "Double-breasted blazer", "Cropped puffer", "Off-shoulder top", "Puff-sleeve blouse", "Cable-knit sweater", "Bubble skirt", "Mermaid dress", "Bermuda shorts", "Wide-leg jumpsuit", "Yoga leggings", "One-piece swimsuit", "Kimono", "Abaya")!
   - fit: "slim" | "regular" | "relaxed" | "oversized"
   - ВАЖНО: пользователь создаёт СТРОГО ОДИН предмет одежды за раз. Если просят «закрыть живот» у топа/футболки/худи — ставь length: "regular" или "elongated" и lengthAdjustCm: 6; у низа — waistRise: "high". Если просят цветочное платье без уточнения цветов — сам выбери красивый цветочный вариант (pattern: "floral") и подходящую ткань. Если ткань не указана — предложи подходящую самостоятельно.
   - ВАЖНО ПО ЦВЕТАМ И ОПЕЧАТКАМ: всегда понимай разговорную речь и опечатки (например, «темро сини / темно синий / тёмно-синий / dark blue» -> colorFamily: "navy"; «бардовый / бордовый / бардо / винный» -> colorFamily: "burgundy").
