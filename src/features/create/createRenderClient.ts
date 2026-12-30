@@ -462,9 +462,17 @@ export function buildClientPrompt(input: {
     detailBits.push(cp);
   }
   if (input.details.pattern === 'rhinestones') detailBits.push('sparkling crystal rhinestones scattered over the fabric');
+  if (input.details.pattern === 'geometric') detailBits.push('intricate ornamental geometric woven pattern across the fabric');
+  if (input.details.surfaceFinish === 'lace') detailBits.push('all-over delicate floral openwork lace fabric with fine scalloped edges');
+  if (input.details.surfaceFinish === 'embroidered') detailBits.push('intricate artisanal thread embroidery pattern');
+  if (input.details.hemline === 'ruffle') detailBits.push('delicate ruffled trim detail');
   if (input.details.laceZones && input.details.laceZones.length > 0) {
     const lz = input.details.laceZones.map((z) =>
-      z === 'hem' ? 'delicate scalloped lace trim along the bottom hem' : z === 'sleeves' ? 'delicate lace trim on the sleeve cuffs' : 'scalloped lace trim at the neckline',
+      z === 'hem'
+        ? 'delicate scalloped floral lace trim along the bottom hem'
+        : z === 'sleeves'
+          ? 'delicate scalloped floral lace trim finishing the ends of the sleeves and cuffs'
+          : 'delicate scalloped floral lace trim at the neckline and collarbone',
     );
     detailBits.push(lz.join(' and '));
   }

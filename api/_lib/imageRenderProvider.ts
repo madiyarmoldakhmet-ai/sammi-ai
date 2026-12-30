@@ -374,11 +374,29 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
                               ? 'straight-leg '
                               : '';
 
+  // Special angle-aware construction for Wrap Skort (юбка-шорты: straight shorts in back/sides + flat straight wrap skirt panel with waist button in front!)
+  const isSkort =
+    req.garmentType === 'skirt' &&
+    (req.details.skirtSilhouette === 'skort' || /skort|юбк[а-яё]*[\s-]*шорт|шорт[а-яё]*[\s-]*юбк/i.test(req.details.styleName ?? ''));
+  if (isSkort) {
+    const rise = isLowRise ? 'low-rise ' : isHighRise ? 'high-waisted ' : '';
+    const btnDesc = req.details.buttons !== 'none' ? ' fastened with a neat side waist button' : '';
+    if (req.angle === 'back') {
+      return `${rise}tailored straight-cut ${colorEn} ${materialEn} mini shorts (back view of a skort showing clean tailored straight-leg shorts with two distinct short legs, NOT a skirt)`;
+    }
+    if (req.angle === 'right' || req.angle === 'left') {
+      return `${rise}tailored straight-cut ${colorEn} ${materialEn} wrap skort (straight tailored mini shorts with a crisp flat front wrap skirt overlay panel)`;
+    }
+    return `${rise}tailored straight-cut ${colorEn} ${materialEn} wrap skort (straight mini shorts with a flat straight rectangular front wrap skirt panel overlapping cleanly across the front${btnDesc}, symmetrical straight hem)`;
+  }
+
   // If the user selected or matched a specific style from the 468-style 17-category catalog, build a hyper-accurate COMBINATORIAL phrase!
   const explicitStyle = req.details.styleName?.trim();
   if (explicitStyle) {
     const finishAdj =
-      req.details.surfaceFinish === 'ripped'
+      req.details.surfaceFinish === 'lace'
+        ? 'intricate floral openwork lace '
+        : req.details.surfaceFinish === 'ripped'
         ? 'ripped distressed '
         : req.details.surfaceFinish === 'distressed'
           ? 'distressed washed '
@@ -480,7 +498,17 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
             ? 'leopard-print '
             : req.details.pattern === 'minimal_stripe'
               ? 'pinstripe '
-              : '';
+              : req.details.pattern === 'geometric'
+                ? 'ornate geometric patterned '
+                : '';
+  const surfAdj =
+    req.details.surfaceFinish === 'lace'
+      ? 'intricate floral openwork lace '
+      : req.details.surfaceFinish === 'embroidered'
+        ? 'ornately embroidered '
+        : req.details.surfaceFinish === 'sequin'
+          ? 'sparkling sequined '
+          : '';
 
   const sleevePhrase =
     req.details.sleeves === 'sleeveless'
@@ -554,7 +582,7 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
   if (req.garmentType === 'dress') {
     const len = isCropped ? 'short mini' : isMidi ? 'midi' : isMaxi ? 'floor-length maxi' : 'knee-length';
     const neck = req.details.collar === 'v_neck' ? ' with V-neckline' : '';
-    return `${len} ${fitAdj || 'tailored '}${colorEn} ${patternAdj}${materialEn} dress${neck}${sleevePhrase}`;
+    return `${len} ${fitAdj || 'tailored '}${colorEn} ${patternAdj}${surfAdj}${materialEn} dress${neck}${sleevePhrase}`;
   }
   if (req.garmentType === 'coat') {
     const len = isCropped ? 'short cropped' : isMaxi ? 'ankle-length maxi' : 'long tailored';
@@ -686,9 +714,17 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   }
 
   if (req.details.pattern === 'rhinestones') secondaryPhrases.push('sparkling crystal rhinestones scattered over the fabric');
+  if (req.details.pattern === 'geometric') secondaryPhrases.push('intricate ornamental geometric woven pattern across the fabric');
+  if (req.details.surfaceFinish === 'lace') secondaryPhrases.push('all-over delicate floral openwork lace fabric with fine scalloped edges');
+  if (req.details.surfaceFinish === 'embroidered') secondaryPhrases.push('intricate artisanal thread embroidery pattern');
+  if (req.details.hemline === 'ruffle') secondaryPhrases.push('delicate ruffled trim detail');
   if (req.details.laceZones && req.details.laceZones.length > 0) {
     const lz = req.details.laceZones.map((z) =>
-      z === 'hem' ? 'delicate scalloped lace trim along the bottom hem' : z === 'sleeves' ? 'delicate lace trim on the sleeve cuffs' : 'scalloped lace trim at the neckline',
+      z === 'hem'
+        ? 'delicate scalloped floral lace trim along the bottom hem'
+        : z === 'sleeves'
+          ? 'delicate scalloped floral lace trim on the sleeve cuffs and sleeve ends'
+          : 'delicate scalloped floral lace trim at the neckline and collarbone',
     );
     secondaryPhrases.push(lz.join(' and '));
   }
@@ -731,17 +767,20 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   // instruct FLUX.2 to replace the white plastic mannequin with a real photorealistic human body
   // while strictly preserving the EXACT camera orientation (front / 90° side profile / back), garment silhouette,
   // length, top-edge neck continuity (NEVER a floating severed neck stump!), and every visible placed detail!
+  // When a live 3D canvas snapshot is attached (Cloudflare FLUX.2-klein-4b image-guided mode):
+  // CRITICAL: NEVER mention "white plastic mannequin" or "3D mannequin" in the prompt, because repeating those words
+  // causes FLUX.2 to keep the white plastic dummy! Describe ONLY the real living human model with warm natural skin!
   if (req.garmentSnapshotDataUrl) {
     const sideLockClause = isSideAngle
-      ? 'STRICTLY preserve the exact 90-degree sideways profile orientation of the input 3D mannequin — keep the body turned completely sideways in pure profile, never turning toward the camera.'
+      ? 'Strictly maintain the exact 90-degree sideways profile orientation of the pose — body turned completely sideways in pure profile.'
       : isBackAngle
-        ? 'STRICTLY preserve the exact rear back-facing orientation of the input 3D mannequin.'
-        : 'Preserve the exact upright front-facing posture of the input 3D mannequin.';
+        ? 'Strictly maintain the exact rear back-facing orientation of the pose.'
+        : 'Maintain the exact upright front-facing posture of the pose.';
     return [
-      `Cropped neck-down fashion e-commerce studio photograph (${angle}, ${frameBounds}).`,
-      `Replace the white plastic mannequin completely with a real ${bodyPhrase} (natural realistic human skin, natural realistic hands, straight upright posture, feet together). Strictly keep the exact top-border crop of the input image: the top frame edge slices straight across the lower neck so only the collarbone and body downward appear inside the frame — continuous neck touching the very top border, solid uniform warm cream studio backdrop (#F3EFE8) only to the left and right of the body, flat seamless studio floor with soft natural shadow.`,
-      `${sideLockClause} Transform the 3D clothing into real tailored woven ${materialEn} fabric: ${topPrefixForBottom}${garmentHero}${placedClause}.${secondarySentence}`,
-      `Preserve the exact garment silhouette, exact length, and every visible detail in the exact position shown on the 3D garment. ${companion}. Consistent warm cream alabaster studio background, crisp ${materialEn} texture, soft diffused catalog lighting.`,
+      `Photorealistic fashion e-commerce studio photograph of a REAL LIVING HUMAN MODEL with natural warm human skin, real human arms, hands, and legs (${angle}, ${frameBounds}).`,
+      `A real ${bodyPhrase} wearing real tailored ${materialEn} clothing: ${topPrefixForBottom}${garmentHero}${placedClause}.${secondarySentence}`,
+      `${sideLockClause} Strictly keep the top-border crop: the top edge of the photograph slices straight across the lower neck so only the collarbone and body downward appear inside the frame — continuous real human neck touching the very top border, uniform warm cream studio backdrop (#F3EFE8), flat seamless studio floor with soft natural shadow.`,
+      `Preserve the exact garment silhouette, exact length, and every visible detail, lace trim, button, bow, pocket, and pattern. ${companion}. Crisp real ${materialEn} fabric weave, soft diffused editorial lighting.`,
     ].join(' ');
   }
 

@@ -109,7 +109,15 @@ export function interpretDesignPrompt(
               : 'jumpsuit';
       }
     }
-    else if (/(шорт|бермуд|велосипедк|shorts|bermuda|biker\s*short|cycling\s*short)/i.test(q)) {
+    else if (/(юбк[а-яё]*[\s-]*шорт|шорт[а-яё]*[\s-]*юбк|шотр[а-яё]*[\s-]*юбк|юбк[а-яё]*[\s-]*шотр|skort)/i.test(q)) {
+      garmentType = 'skirt';
+      patch.skirtSilhouette = 'skort';
+      patch.styleName = 'Wrap skort';
+      patch.length = 'cropped';
+      if (!patch.fit) patch.fit = 'regular';
+      notes.push('Фасон: юбка-шорты (сзади прямые шорты, спереди прямая запашная панель)');
+    }
+    else if (/(шорт|шотр|бермуд|велосипедк|shorts|bermuda|biker\s*short|cycling\s*short)/i.test(q)) {
       garmentType = /(деним|джинс|denim)/i.test(q) ? 'jeans' : 'trousers';
       if (!patch.garmentForm) {
         patch.garmentForm = /(бермуд|bermuda)/i.test(q)
@@ -137,7 +145,7 @@ export function interpretDesignPrompt(
       if (/(леггинс|лосин|legging)/i.test(q) && !patch.garmentForm) patch.garmentForm = 'leggings';
     }
     else if (/(юбк|килт|парео|саронг|skirt|skort|kilt|sarong)/i.test(q)) garmentType = 'skirt';
-    else if (/(плать|сарафан|абай|абая|кафтан|шапан|ханбок|ципао|чонсам|сари|дирндль|dress|gown|sundress|abaya|kaftan|caftan|hanbok|qipao|cheongsam|sari|dirndl)/i.test(q)) garmentType = 'dress';
+    else if (/(плат[ье]|сарафан|абай|абая|кафтан|шапан|ханбок|ципао|чонсам|сари|дирндль|dress|gown|sundress|abaya|kaftan|caftan|hanbok|qipao|cheongsam|sari|dirndl)/i.test(q)) garmentType = 'dress';
   }
   if (/(свитер|джемпер|пуловер|кофт|водолазк|sweater|jumper|pullover|turtleneck)/i.test(q) && garmentType === 'hoodie') {
     isSweater = true;
@@ -317,6 +325,16 @@ export function interpretDesignPrompt(
     notes.push('Крой штанин: прямые (straight)');
   }
 
+  if (/(юбк[а-яё]*[\s-]*шорт|шорт[а-яё]*[\s-]*юбк|шотр[а-яё]*[\s-]*юбк|юбк[а-яё]*[\s-]*шотр|skort)/i.test(q)) {
+    garmentType = 'skirt';
+    patch.skirtSilhouette = 'skort';
+    patch.styleName = 'Wrap skort';
+    patch.length = patch.length ?? 'cropped';
+    if (/(пугов|пугрв|кнопк|button)/i.test(q)) {
+      patch.buttons = patch.buttons ?? 'minimal';
+    }
+  }
+
   // Skirt & dress silhouettes
   if (/(плиссе|плиссиров|гофре|аккордеон|теннисн|pleated|accordion|tennis\s+skirt)/i.test(q)) {
     patch.skirtSilhouette = 'pleated';
@@ -387,7 +405,12 @@ export function interpretDesignPrompt(
   else if (/(пуховик|ст[её]ган|puffer|quilted)/i.test(q)) patch.surfaceFinish = 'quilted';
   else if (/(сетк|сетчат|mesh)/i.test(q)) patch.surfaceFinish = 'mesh';
   else if (/(полупрозрачн|прозрачн|шифон|sheer|chiffon)/i.test(q)) patch.surfaceFinish = 'sheer';
-  else if (/(вышивк|орнамент|embroidered)/i.test(q)) patch.surfaceFinish = 'embroidered';
+  else if (/(вышивк|вышит|орнамент|embroidered)/i.test(q)) patch.surfaceFinish = 'embroidered';
+  else if (/(пайетк|sequin)/i.test(q)) patch.surfaceFinish = 'sequin';
+  else if (/(кружевн|кпужевн|круживн|из\s+кружев|из\s+кпужев|ажурн|гипюр[а-яё]*\s+плат|lace\s+(?:dress|top|skirt|blouse|shirt))/i.test(q)) {
+    patch.surfaceFinish = 'lace';
+    notes.push('Фактура ткани: полностью из тонкого ажурного кружева');
+  }
 
   if (/(с\s+поясом|на\s+поясе|belted)/i.test(q)) patch.belted = true;
   if (/(двубортн|double[\s-]*breasted)/i.test(q)) {
@@ -516,7 +539,7 @@ export function interpretDesignPrompt(
     patch.zipper = /(половин|half|на груди)/i.test(q) ? 'half_zip' : 'front_full';
     notes.push('Застёжка: металлическая молния');
   }
-  if (/(пуговиц|пуговк|кнопк|button)/i.test(q)) {
+  if (/(пуговиц|пуговк|пугрвк|пугрвиц|кнопк|button)/i.test(q)) {
     patch.buttons = /(скрыт|потайн)/i.test(q) ? 'concealed' : /(метал|кнопк|золот|серебр|gold|silver)/i.test(q) ? 'metal' : 'horn';
     notes.push('Застёжка: акцентные пуговицы');
   }
@@ -557,15 +580,29 @@ export function interpretDesignPrompt(
     notes.push('Узор: геометрический акцент');
   }
 
-  if (/(кружев|кружив|ажур|гипюр|lace)/i.test(q)) {
+  if (/(кружев|кпужев|кружив|кружэв|ажур|гипюр|lace)/i.test(q)) {
+    const isFullLace = /(кружевн|кпужевн|круживн|из\s+кружев|из\s+кпужев|полностью\s+кружев|ажурн|гипюров|lace\s+(?:dress|top|skirt|blouse|shirt))/i.test(q);
+    if (isFullLace) {
+      patch.surfaceFinish = 'lace';
+    }
     const zones: Array<'hem' | 'sleeves' | 'neckline'> = [];
     if (/(внизу|подол|по низу|по краю|снизу|hem|bottom)/i.test(q)) zones.push('hem');
-    if (/(рукав|манжет|sleeve|cuff)/i.test(q)) zones.push('sleeves');
+    if (/(рукав|манжет|на\s+конц[а-яё]*\s+рукав|кра[юй]\s+рукав|sleeve|cuff)/i.test(q)) {
+      zones.push('sleeves');
+      // If user asks for lace on sleeve ends on a sleeveless garment, ensure sleeves exist so lace cuffs render!
+      const effectiveSleeves = patch.sleeves ?? currentDetails?.sleeves;
+      if (!effectiveSleeves || effectiveSleeves === 'sleeveless') {
+        patch.sleeves = 'long';
+      }
+    }
     if (/(ключиц|вырез|горловин|декольте|сверху|плеч|neckline|collarbone|chest)/i.test(q)) zones.push('neckline');
-    if (zones.length === 0) zones.push('neckline', 'hem');
+    if (zones.length === 0) {
+      if (isFullLace) zones.push('neckline', 'hem', 'sleeves');
+      else zones.push('neckline', 'hem');
+    }
     patch.laceZones = zones;
     const zoneLabels = zones.map((z) =>
-      z === 'hem' ? 'внизу (подол)' : z === 'sleeves' ? 'на рукавах' : 'около ключиц',
+      z === 'hem' ? 'внизу (подол)' : z === 'sleeves' ? 'на концах рукавов' : 'около ключиц',
     );
     notes.push(`Кружевная отделка: ${zoneLabels.join(', ')}`);
   }

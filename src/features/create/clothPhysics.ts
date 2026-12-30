@@ -30,11 +30,11 @@ export function getClothPhysicsProfile(
   }
   if (materialType === 'Эко-кожа') {
     return {
-      label: 'Эко-кожа · плотный матовый силуэт',
-      mass: 1.50,
-      stiffness: 0.88,
-      damping: 0.91,
-      windResponsiveness: 0.35,
+      label: 'Эко-кожа · плотный структурный силуэт',
+      mass: 2.0,
+      stiffness: 0.94,
+      damping: 0.86,
+      windResponsiveness: 0.08,
       gravityScale: 1.05,
     };
   }
@@ -45,10 +45,10 @@ export function getClothPhysicsProfile(
   ) {
     return {
       label: materialType === 'Твид' ? 'Твид · фактурный структурный крой' : 'Деним · плотный структурный крой',
-      mass: 1.45,
-      stiffness: 0.84,
-      damping: 0.92,
-      windResponsiveness: 0.45,
+      mass: 1.9,
+      stiffness: 0.92,
+      damping: 0.87,
+      windResponsiveness: 0.12,
       gravityScale: 1.05,
     };
   }
@@ -65,32 +65,32 @@ export function getClothPhysicsProfile(
           ? 'Кашемир · мягкий благородный драп'
           : materialType === 'Вельвет'
             ? 'Вельвет · бархатистый плотный драп'
-            : 'Шерсть / Флис · тяжёлый мягкий драп',
-      mass: 1.30,
-      stiffness: 0.72,
-      damping: 0.935,
-      windResponsiveness: 0.68,
-      gravityScale: 1.15,
+            : 'Шерсть / Флис · тяжёлый структурный драп',
+      mass: materialType === 'Кашемир' ? 1.45 : 1.75,
+      stiffness: materialType === 'Кашемир' ? 0.78 : 0.87,
+      damping: 0.89,
+      windResponsiveness: materialType === 'Кашемир' ? 0.32 : 0.20,
+      gravityScale: 1.12,
     };
   }
   if (materialType === 'Лён' || texturePattern === 'linen') {
     return {
       label: 'Лён · воздушный хрустящий драп',
-      mass: 0.88,
-      stiffness: 0.60,
-      damping: 0.95,
-      windResponsiveness: 1.15,
+      mass: 0.92,
+      stiffness: 0.64,
+      damping: 0.94,
+      windResponsiveness: 0.95,
       gravityScale: 0.95,
     };
   }
   const heavy = weightGsm >= 260;
   return {
-    label: heavy ? 'Плотный хлопок · упругий драп' : 'Хлопок · естественный мягкий драп',
-    mass: heavy ? 1.15 : 0.95,
-    stiffness: heavy ? 0.68 : 0.56,
-    damping: 0.945,
-    windResponsiveness: heavy ? 0.85 : 1.1,
-    gravityScale: 1.0,
+    label: heavy ? 'Тяжёлый хлопок · плотный структурный крой' : 'Хлопок · естественный мягкий драп',
+    mass: heavy ? 1.85 : 1.0,
+    stiffness: heavy ? 0.90 : 0.60,
+    damping: heavy ? 0.88 : 0.94,
+    windResponsiveness: heavy ? 0.14 : 0.78,
+    gravityScale: 1.02,
   };
 }
 
@@ -271,14 +271,15 @@ export class VerletClothSimulation {
           ay += centrif * 0.16; // billowing skirt rises slightly as it flares!
         }
 
-        // Ambient studio air current + interactive wind gust (traveling organic cloth waves)
+        // Ambient studio air current + interactive wind gust (heavy structured fabrics stay calm and barely sway!)
         const wave =
           Math.sin(this.time * 2.6 + py * 5.6 + px * 4.8) * 0.55 +
           Math.cos(this.time * 3.9 - pz * 6.2 + py * 3.3) * 0.45;
-        const gustWave = (0.55 + this.windGust * 6.8) * windResponsiveness * mob * invMass;
+        const ambientBase = stiffness >= 0.82 ? 0.14 : 0.42;
+        const gustWave = (ambientBase + this.windGust * 6.4) * windResponsiveness * mob * invMass;
         ax += (0.55 + wave * 0.6) * gustWave;
         az += (0.25 + Math.cos(this.time * 2.9 + px * 5.0) * 0.5) * gustWave;
-        ay += Math.abs(this.windGust) * 0.85 * mob * invMass;
+        ay += Math.abs(this.windGust) * 0.80 * windResponsiveness * mob * invMass;
 
         this.pos[ix] = px + vx + ax * dtSq;
         this.pos[ix + 1] = py + vy + ay * dtSq;
@@ -333,7 +334,8 @@ export class VerletClothSimulation {
           const rx = this.restPos[ix]!;
           const ry = this.restPos[ix + 1]!;
           const rz = this.restPos[ix + 2]!;
-          const maxShift = this.isLongDrape ? 0.02 + mob * 0.14 : 0.004 + mob * 0.022;
+          const stiffCap = THREE.MathUtils.clamp(1.18 - stiffness * 0.72, 0.35, 1.0);
+          const maxShift = (this.isLongDrape ? 0.014 + mob * 0.12 : 0.003 + mob * 0.020) * stiffCap;
           const sdx = px - rx;
           const sdy = py - ry;
           const sdz = pz - rz;

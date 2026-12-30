@@ -9,6 +9,11 @@ describe('VerletClothSimulation', () => {
     expect(silk.mass).toBeLessThan(denim.mass);
     expect(silk.stiffness).toBeLessThan(denim.stiffness);
     expect(silk.windResponsiveness).toBeGreaterThan(denim.windResponsiveness);
+
+    // Heavy cotton (e.g. Carbon Heavy 320-380gsm) must be highly structured & barely sway in wind
+    const heavyCotton = getClothPhysicsProfile('Хлопок', 'plain', 340);
+    expect(heavyCotton.stiffness).toBeGreaterThanOrEqual(0.88);
+    expect(heavyCotton.windResponsiveness).toBeLessThanOrEqual(0.2);
   });
 
   it('keeps top pinned vertices fixed, swings free hem vertices on spin/wind, and never violates body collision radius', () => {

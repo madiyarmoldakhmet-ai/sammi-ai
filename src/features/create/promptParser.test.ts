@@ -118,6 +118,26 @@ describe('interpretDesignPrompt', () => {
     expect(catSweater.detailsPatch.graphicPlacement).toBe('bottom_left');
     expect(catSweater.detailsPatch.printText).toBeUndefined();
 
+    // Full lace dress with typos ("кпужевное плате"), cuff lace ("на конце рукава кружево"), and wrap skort ("шотры юбка ... на пугрвке")
+    const fullLace = interpretDesignPrompt('кпужевное плате с узорами', 'tshirt');
+    expect(fullLace.garmentType).toBe('dress');
+    expect(fullLace.detailsPatch.surfaceFinish).toBe('lace');
+    expect(fullLace.detailsPatch.laceZones).toEqual(['neckline', 'hem', 'sleeves']);
+    expect(fullLace.detailsPatch.pattern).toBe('geometric');
+
+    const cuffLace = interpretDesignPrompt('на конце рукава кружево', 'dress', { sleeves: 'sleeveless' });
+    expect(cuffLace.detailsPatch.laceZones).toEqual(['sleeves']);
+    expect(cuffLace.detailsPatch.sleeves).toBe('long');
+
+    const wrapSkort = interpretDesignPrompt(
+      'это шотры юбка то есть шорты которые прямые смотрят и впереди ткань которая держиться на пугрвке',
+      'skirt',
+    );
+    expect(wrapSkort.garmentType).toBe('skirt');
+    expect(wrapSkort.detailsPatch.skirtSilhouette).toBe('skort');
+    expect(wrapSkort.detailsPatch.styleName).toBe('Wrap skort');
+    expect(wrapSkort.detailsPatch.buttons).not.toBe('none');
+
     // Unquoted print text on oversized hoodie
     const hoodieSammi = interpretDesignPrompt('объемное белое худи оверсайз с капюшоном и надписью SAMMI', 'tshirt');
     expect(hoodieSammi.garmentType).toBe('hoodie');

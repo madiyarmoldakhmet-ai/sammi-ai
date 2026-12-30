@@ -314,6 +314,36 @@ export function buildFabricPbrMaps(
         ctx.lineTo(512, i);
         ctx.stroke();
       }
+    } else if (surf === 'lace') {
+      // Full intricate floral openwork lace mesh across the entire garment
+      const laceStroke = light ? 'rgba(25,20,30,0.22)' : 'rgba(255,255,255,0.28)';
+      const laceHighlight = light ? 'rgba(255,255,255,0.34)' : 'rgba(255,255,255,0.42)';
+      ctx.strokeStyle = laceStroke;
+      ctx.lineWidth = 1.1;
+      for (let i = -512; i < 1024; i += 14) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + 512, 512);
+        ctx.moveTo(i + 512, 0);
+        ctx.lineTo(i, 512);
+        ctx.stroke();
+      }
+      for (let y = 24; y < 512; y += 56) {
+        for (let x = 24; x < 512; x += 56) {
+          const ox = (Math.floor(y / 56) % 2) * 28;
+          ctx.strokeStyle = laceHighlight;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(x + ox, y, 14, 0, Math.PI * 2);
+          ctx.stroke();
+          for (let p = 0; p < 6; p++) {
+            const ang = (p / 6) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.arc(x + ox + Math.cos(ang) * 9, y + Math.sin(ang) * 9, 4.2, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      }
     } else if (surf === 'embroidered') {
       ctx.strokeStyle = 'rgba(218,175,78,0.62)';
       ctx.lineWidth = 2.2;
@@ -2722,7 +2752,98 @@ export function buildShrinkwrappedGarment(
               : 0;
     const waistTopY = env.waistY + 0.005 + (isOnePieceLegged ? 0.025 : waistRiseOffset);
 
-    if (garmentType === 'skirt') {
+    const isSkort =
+      garmentType === 'skirt' &&
+      (details.skirtSilhouette === 'skort' || /skort|юбк[а-яё]*[\s-]*шорт|шорт[а-яё]*[\s-]*юбк/i.test(details.styleName ?? ''));
+
+    if (isSkort) {
+      // TRUE 3D WRAP SKORT (юбка-шорты):
+      // 1. Tailored straight shorts visible from the back (180°) & sides (90°/270°)
+      const skortEase = 0.011 + fitAdd * 0.45;
+      const skortWaistSampleR = (y: number, theta: number) => sampleTorsoBodyR(env, y, theta) + skortEase;
+      const skortLegEndT = THREE.MathUtils.clamp(0.26 + lengthAdjustM * 0.8, 0.18, 0.38);
+      const crotchY = env.hipsY - 0.125;
+      for (const limb of [env.leftLeg, env.rightLeg]) {
+        const legMesh = buildShrinkwrappedLimbMesh(
+          limb,
+          0.0,
+          skortLegEndT,
+          skortEase,
+          skortEase + 0.008,
+          0.22,
+          0.001,
+          14,
+          32,
+          fabricMat,
+          null,
+          0,
+        );
+        group.add(legMesh);
+      }
+      const { mesh: pelvisMesh } = buildContouredTorsoMesh({
+        yBottom: crotchY,
+        yTopBack: waistTopY,
+        neckDropFront: 0,
+        baseEase: skortEase,
+        drapeFromChest: 0,
+        hemFlare: 0.01,
+        pleatAmp: 0,
+        foldAmp: 0.0005,
+        rings: 18,
+        segs: 48,
+        skipClothSim: true,
+      });
+      group.add(pelvisMesh);
+
+      // 2. Straight flat tailored front wrap skirt panel overlapping the front of the shorts + fastening button!
+      const panelBottomY = Math.min(env.hipsY - 0.185, Math.max(0.56, waistTopY - 0.34 - lengthAdjustM));
+      const pRings = 20;
+      const pSegs = 28;
+      const pPos: number[] = [];
+      const pUv: number[] = [];
+      const pIdx: number[] = [];
+      for (let i = 0; i <= pRings; i++) {
+        const f = i / pRings; // 0 = bottom straight hem, 1 = waist
+        const y = THREE.MathUtils.lerp(panelBottomY, waistTopY, f);
+        const flareOut = (1 - f) * 0.014;
+        for (let j = 0; j <= pSegs; j++) {
+          const u = j / pSegs;
+          // Front wrap arc from right side seam (-0.42π) cleanly across front to left side (+0.38π)
+          const theta = THREE.MathUtils.lerp(-Math.PI * 0.42, Math.PI * 0.38, u);
+          const baseR = skortWaistSampleR(Math.max(y, crotchY), theta) + 0.0085 + flareOut;
+          pPos.push(Math.sin(theta) * baseR, y, Math.cos(theta) * baseR);
+          pUv.push(u, f);
+        }
+      }
+      const pStride = pSegs + 1;
+      for (let i = 0; i < pRings; i++) {
+        for (let j = 0; j < pSegs; j++) {
+          const a = i * pStride + j;
+          const b = a + 1;
+          const c = (i + 1) * pStride + j;
+          const d = c + 1;
+          pIdx.push(a, b, c, b, d, c);
+        }
+      }
+      const panelGeom = new THREE.BufferGeometry();
+      panelGeom.setAttribute('position', new THREE.Float32BufferAttribute(pPos, 3));
+      panelGeom.setAttribute('uv', new THREE.Float32BufferAttribute(pUv, 2));
+      panelGeom.setIndex(pIdx);
+      panelGeom.computeVertexNormals();
+      const panelMesh = new THREE.Mesh(panelGeom, fabricMat);
+      group.add(panelMesh);
+
+      // Tailored waistband + visible fastening button holding the front wrap flap at the upper-right waist
+      group.add(buildTrimBand(skortWaistSampleR, waistTopY + 0.004, 0, 0.034, 0.004, 56, trimMat));
+      const btnTheta = 0.30;
+      const btnY = waistTopY - 0.018;
+      const btnR = skortWaistSampleR(btnY, btnTheta) + 0.013;
+      const wrapBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.004, 20), hardwareMat);
+      wrapBtn.rotation.x = Math.PI / 2;
+      wrapBtn.rotation.z = -btnTheta;
+      wrapBtn.position.set(Math.sin(btnTheta) * btnR, btnY, Math.cos(btnTheta) * btnR);
+      group.add(wrapBtn);
+    } else if (garmentType === 'skirt') {
       const baseSkirtLen =
         details.length === 'cropped'
           ? 0.33 // True mini skirt (mid-thigh, ~33cm from waist)

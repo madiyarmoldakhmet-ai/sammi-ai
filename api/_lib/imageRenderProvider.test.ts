@@ -235,6 +235,33 @@ describe('imageRenderProvider', () => {
     expect(prompt).toContain('top border');
     expect(prompt.toLowerCase()).not.toContain('no head');
     expect(prompt.toLowerCase()).not.toContain('no face');
+
+    // Image-guided FLUX.2 prompt must NEVER contain "mannequin" or "plastic" (prevents white plastic dummy leak!)
+    const guidedPrompt = buildEditorialRenderPrompt({
+      ...parsed,
+      garmentSnapshotDataUrl: 'data:image/jpeg;base64,/9j/4AAQ',
+    });
+    expect(guidedPrompt.toLowerCase()).not.toContain('mannequin');
+    expect(guidedPrompt.toLowerCase()).not.toContain('plastic');
+    expect(guidedPrompt).toContain('REAL LIVING HUMAN MODEL');
+
+    // Wrap skort renders straight wrap skirt panel in front and tailored straight shorts in back!
+    const skortBase = RenderRequestSchema.parse({
+      garmentType: 'skirt',
+      fabricName: 'Тяжёлый хлопок Carbon Heavy',
+      fabricHex: '#18181B',
+      fabricShade: 'Чёрный',
+      fabricMaterial: 'Хлопок',
+      details: {
+        pockets: 'none', buttons: 'minimal', zipper: 'hidden_side', collar: 'crew',
+        sleeves: 'sleeveless', cuffs: 'none', hood: false, length: 'cropped',
+        skirtSilhouette: 'skort', styleName: 'Wrap skort',
+        fit: 'regular', pattern: 'solid', printText: '',
+      },
+      bodyType: 'female', heightCm: 168, weightKg: 54, angle: 'front',
+    });
+    expect(buildEditorialRenderPrompt(skortBase)).toContain('front wrap skirt panel');
+    expect(buildEditorialRenderPrompt({ ...skortBase, angle: 'back' })).toContain('mini shorts');
   });
 
   it('infers provider from API key prefix cleanly', () => {
