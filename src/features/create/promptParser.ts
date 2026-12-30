@@ -6,6 +6,10 @@ import type {
   FabricMaterialType,
 } from '@/features/platform/types';
 import { findGarmentStyleByPrompt } from './garmentCatalog';
+import {
+  applyConstructiveElement,
+  parseConstructiveElementsFromPrompt,
+} from './constructiveElements';
 
 export interface ParsedPromptResult {
   garmentType?: CreateGarmentType;
@@ -259,7 +263,7 @@ export function interpretDesignPrompt(
     notes.push('Посадка пояса: средняя');
   }
 
-  // Leg silhouette for jeans & trousers (all 20 silhouettes)
+  // Leg silhouette for jeans & trousers (all 20 silhouettes + explicit straight for combinatorial prompts!)
   if (/(колокол|bell[\s-]*bottom)/i.test(q)) {
     patch.legStyle = 'bell_bottom';
     notes.push('Крой штанин: клёш-колокол (bell-bottom)');
@@ -308,6 +312,9 @@ export function interpretDesignPrompt(
   } else if (/(труб|палаццо|palazzo|wide[\s-]*leg|широк[а-яё]*[\s-]*(джинс|брюк|штан))/i.test(q)) {
     patch.legStyle = 'wide';
     notes.push('Крой штанин: широкие / палаццо');
+  } else if (/(прям[а-яё]*[\s-]*(?:джинс|брюк|штан|кро[яй])|straight(?:[\s-]*leg)?)/i.test(q)) {
+    patch.legStyle = 'straight';
+    notes.push('Крой штанин: прямые (straight)');
   }
 
   // Skirt & dress silhouettes
@@ -383,13 +390,21 @@ export function interpretDesignPrompt(
   else if (/(вышивк|орнамент|embroidered)/i.test(q)) patch.surfaceFinish = 'embroidered';
 
   if (/(с\s+поясом|на\s+поясе|belted)/i.test(q)) patch.belted = true;
-  if (/(двубортн|double[\s-]*breasted)/i.test(q)) patch.doubleBreasted = true;
+  if (/(двубортн|double[\s-]*breasted)/i.test(q)) {
+    patch.doubleBreasted = true;
+    patch.buttons = patch.buttons ?? 'horn';
+    notes.push('Застёжка: двубортная (2 ряда пуговиц)');
+  } else if (/(однобортн|single[\s-]*breasted)/i.test(q)) {
+    patch.doubleBreasted = false;
+    patch.buttons = patch.buttons ?? 'minimal';
+    notes.push('Застёжка: однобортная');
+  }
 
   // Fit (do NOT let "широкие джинсы/брюки" falsely set fit="oversized" when legStyle="wide" already captured it)
-  if (/(оверсайз|oversize|объ[её]мн)/i.test(q) || (/(широк)/i.test(q) && patch.legStyle !== 'wide')) {
+  if (/(оверсайз|oversize|бокси|boxy|объ[её]мн)/i.test(q) || (/(широк)/i.test(q) && patch.legStyle !== 'wide')) {
     patch.fit = 'oversized';
-    notes.push('Посадка: свободный oversize');
-  } else if (/(притален|облега|узк|slim)/i.test(q)) {
+    notes.push('Посадка: свободный oversize / boxy');
+  } else if (/(притален|облега|узк|slim|fitted)/i.test(q)) {
     patch.fit = 'slim';
     notes.push('Посадка: приталенный силуэт');
   } else if (/(свободн|расслаб|relaxed)/i.test(q)) {
@@ -397,7 +412,7 @@ export function interpretDesignPrompt(
     notes.push('Посадка: расслабленный крой');
   }
 
-  // Length (supports comparative Russian: "короче", "ещё короче", "мини", "покороче", "длиннее")
+  // Length (supports comparative Russian: "короче", "ещё короче", "мини", "покороче", "длиннее", "longline")
   const prevLen = currentDetails?.length;
   const prevAdj = currentDetails?.lengthAdjustCm ?? 0;
   if (/(ультра-?мини|супер-?мини|очень коротк|сильно короч|ещ[её] короч|micro|ultra-?mini)/i.test(q)) {
@@ -417,7 +432,7 @@ export function interpretDesignPrompt(
     patch.length = 'maxi';
     patch.lengthAdjustCm = 0;
     notes.push('Длина: макси (в пол)');
-  } else if (/(длинн|удлин|подлиннее|elongated)/i.test(q)) {
+  } else if (/(длинн|удлин|подлиннее|elongated|longline)/i.test(q)) {
     patch.length =
       currentGarment === 'dress' || currentGarment === 'skirt'
         ? prevLen === 'midi'
@@ -425,7 +440,7 @@ export function interpretDesignPrompt(
           : 'midi'
         : 'elongated';
     patch.lengthAdjustCm = prevLen === patch.length ? Math.min(20, prevAdj + 6) : 0;
-    notes.push('Длина: удлинённая');
+    notes.push('Длина: удлинённая (longline)');
   } else if (/(миди|midi)/i.test(q)) {
     patch.length = 'midi';
     patch.lengthAdjustCm = 0;
@@ -452,12 +467,19 @@ export function interpretDesignPrompt(
   // Smart jacket subtypes: tailored blazer vs leather moto vs denim jacket
   if (garmentType === 'jacket') {
     if (/(пиджак|блейзер|жакет|blazer|suit)/i.test(q)) {
-      patch.collar = 'lapel';
+      const wantsCollarless = patch.neckline === 'collarless' || /(без\s+воротник|collarless)/i.test(q);
+      patch.garmentForm = patch.garmentForm ?? 'blazer';
+      if (wantsCollarless) {
+        patch.collar = 'crew';
+        patch.neckline = 'collarless';
+      } else {
+        patch.collar = 'lapel';
+      }
       patch.zipper = 'none';
-      patch.pockets = 'welt';
+      patch.pockets = patch.pockets ?? 'welt';
       if (!materialType) {
         materialType = 'Шерсть';
-        notes.push('Костюмная шерсть для пиджака с лацканами');
+        notes.push(wantsCollarless ? 'Костюмная шерсть для пиджака без воротника' : 'Костюмная шерсть для пиджака с лацканами');
       }
     } else if (/(косух|кожан|leather|biker|moto)/i.test(q)) {
       materialType = materialType ?? 'Эко-кожа';
@@ -505,7 +527,7 @@ export function interpretDesignPrompt(
     else patch.pockets = 'welt';
     notes.push('Деталь: функциональные карманы');
   }
-  if (/(воротник|стойк|лацкан|collar|lapel)/i.test(q)) {
+  if (/(воротник|стойк|лацкан|collar|lapel)/i.test(q) && !/(без\s+воротник|collarless)/i.test(q)) {
     if (/(стойк|stand)/i.test(q)) patch.collar = 'stand';
     else if (/(лацкан|lapel)/i.test(q)) patch.collar = 'lapel';
     else if (/(v-образ|вырез)/i.test(q)) patch.collar = 'v_neck';
@@ -582,6 +604,30 @@ export function interpretDesignPrompt(
   } else if (unquotedPrint?.[1]) {
     patch.printText = unquotedPrint[1].trim().split(/[,.!?;]/)[0]!.trim().slice(0, 24);
     notes.push(`Надпись / принт: «${patch.printText}»`);
+  }
+
+  // Section 18: orthogonal 10-group constructive elements (223 types) parsed and stacked without clobbering explicit base attributes
+  const constructiveMatches = parseConstructiveElementsFromPrompt(prompt);
+  if (constructiveMatches.length > 0) {
+    let workingDetails: CreateGarmentDetails = {
+      ...DEFAULT_GARMENT_DETAILS[garmentType ?? currentGarment],
+      ...(currentDetails ?? {}),
+      ...patch,
+    };
+    for (const el of constructiveMatches) {
+      const elPatch = applyConstructiveElement(workingDetails, el);
+      // Preserve explicit primary overrides already parsed from prompt (rise, legStyle, fit, length, doubleBreasted, belted)
+      for (const [k, v] of Object.entries(elPatch)) {
+        if (k === 'construction') {
+          patch.construction = v as CreateGarmentDetails['construction'];
+          workingDetails = { ...workingDetails, construction: v as CreateGarmentDetails['construction'] };
+        } else if ((patch as Record<string, unknown>)[k] === undefined && v !== undefined) {
+          (patch as Record<string, unknown>)[k] = v;
+          workingDetails = { ...workingDetails, [k]: v };
+        }
+      }
+      notes.push(`Конструктивный элемент: ${el.ru}`);
+    }
   }
 
   if (notes.length === 0) {

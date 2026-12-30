@@ -3592,7 +3592,12 @@ export function buildShrinkwrappedGarment(
     group.add(buildTrimBand(sampleR, yBottom + 0.042, 0, 0.044, 0.0006, 64, fabricMat));
   } else if (isJacket) {
     const isDenimJacket = fabric.materialType === 'Деним';
-    const isBlazerJacket = details.collar === 'lapel' && !isDenimJacket;
+    const isBlazerJacket =
+      (details.collar === 'lapel' ||
+        gForm === 'blazer' ||
+        gForm === 'tuxedo' ||
+        details.neckline === 'collarless') &&
+      !isDenimJacket;
     if (!isBlazerJacket) {
       const hemH = isDenimJacket ? 0.026 : 0.036;
       group.add(buildTrimBand(sampleR, yBottom + hemH, 0, hemH + 0.002, 0.0012, 64, isDenimJacket ? fabricMat : trimMat));
@@ -3658,6 +3663,9 @@ export function buildShrinkwrappedGarment(
     group.add(buildCollarRingBand(sampleCollar, 0.088, 0.0045, 64, trimMat));
   } else if (details.collar === 'stand' || details.neckline === 'mock_neck' || details.neckline === 'mandarin') {
     group.add(buildCollarRingBand(sampleCollar, 0.052, 0.0035, 64, trimMat));
+  } else if (details.neckline === 'collarless') {
+    // Ultra-clean minimalist collarless round jewel edge (zero lapels!)
+    group.add(buildCollarRingBand(sampleCollar, 0.012, 0.002, 64, trimMat));
   } else if (details.collar === 'lapel' || details.collar === 'classic') {
     group.add(buildCollarRingBand(sampleCollar, 0.024, 0.0035, 64, trimMat));
     buildFlushLapels(
@@ -3673,15 +3681,45 @@ export function buildShrinkwrappedGarment(
   }
 
   // Sculpted waist belt / obi sash when belted (trench coats, wrap dresses, kimono, belted blazers)
-  if (details.belted && yBottom < env.waistY - 0.04) {
-    const beltH = gForm === 'kimono' ? 0.088 : 0.036;
+  if (details.belted && yBottom < env.waistY - 0.01) {
+    const isWideSash =
+      gForm === 'kimono' ||
+      details.construction?.waistbandType === 'waistband__obi_wrap_sash_belt' ||
+      details.construction?.waistbandType === 'waistband__wide_corset_waist_cincher';
+    const beltH = isWideSash ? 0.088 : 0.036;
     group.add(buildTrimBand(sampleR, env.waistY + beltH * 0.5, 0, beltH, 0.008, 64, trimMat));
-    if (gForm !== 'kimono') {
+    if (!isWideSash) {
       const buckleR = sampleR(env.waistY, 0) + 0.011;
       const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.044, 0.008), hardwareMat);
       buckle.position.set(0, env.waistY, buckleR);
       group.add(buckle);
     }
+  }
+
+  // Visible tailored slit / vent seam marker on hems & skirts when slit/split-hem is active
+  if (
+    (details.hemline === 'split' ||
+      details.skirtSilhouette === 'slit' ||
+      (details.construction?.slitType && details.construction.slitType !== 'slit__closed_no_slits_vents')) &&
+    yBottom < env.hipsY - 0.05
+  ) {
+    const slitId = details.construction?.slitType ?? '';
+    const isBackVent = /back_vent/.test(slitId);
+    const slitTheta = isBackVent ? Math.PI : /side/.test(slitId) ? 0.72 : 0;
+    const slitH = isDress ? 0.28 : isJacket || isCoat ? 0.14 : 0.20;
+    const slitPts: THREE.Vector3[] = [];
+    for (let k = 0; k <= 8; k++) {
+      const y = THREE.MathUtils.lerp(yBottom + 0.008, Math.min(env.hipsY - 0.02, yBottom + slitH), k / 8);
+      const r = sampleR(y, slitTheta) + 0.004;
+      slitPts.push(new THREE.Vector3(Math.sin(slitTheta) * r, y, Math.cos(slitTheta) * r));
+    }
+    const slitCurve = new THREE.CatmullRomCurve3(slitPts);
+    const slitShadowMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(fabric.hex).multiplyScalar(0.32),
+      roughness: 0.95,
+      metalness: 0.0,
+    });
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(slitCurve, 10, 0.0038, 6, false), slitShadowMat));
   }
 
   // ===== SURFACE-CONFORMING HARDWARE (ZIPPER, BUTTONS, POCKETS) =====
@@ -3702,7 +3740,7 @@ export function buildShrinkwrappedGarment(
   }
 
   if (details.buttons !== 'none' && details.buttons !== 'concealed') {
-    const isLapelFront = details.collar === 'lapel';
+    const isLapelFront = details.collar === 'lapel' || gForm === 'blazer' || gForm === 'tuxedo';
     const startBtnY = isLapelFront ? Math.min(frontTopY - 0.08, env.chestY - 0.115) : frontTopY - 0.08;
     const count = isLapelFront && isJacket ? (details.doubleBreasted ? 3 : 2) : Math.min(5, Math.max(2, Math.floor(frontBodyH * 4.5)));
     const btnMat =

@@ -44,6 +44,20 @@ export const RenderRequestSchema = z.object({
     styleId: z.string().max(100).optional(),
     styleName: z.string().max(100).optional(),
     styleCategory: z.string().max(40).optional(),
+    construction: z
+      .object({
+        collarType: z.string().max(90).optional(),
+        sleeveType: z.string().max(90).optional(),
+        cuffType: z.string().max(90).optional(),
+        necklineType: z.string().max(90).optional(),
+        pocketType: z.string().max(90).optional(),
+        closureType: z.string().max(90).optional(),
+        waistbandType: z.string().max(90).optional(),
+        hemType: z.string().max(90).optional(),
+        slitType: z.string().max(90).optional(),
+        decorativeTypes: z.array(z.string().max(90)).max(6).optional(),
+      })
+      .optional(),
     fit: z.string().max(40),
     pattern: z.string().max(40),
     printText: z.string().max(40),
@@ -202,28 +216,27 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
   const promptTxt = req.userPrompt ?? '';
   const isDenim = req.fabricMaterial === 'Деним' || /деним|джинс|denim/i.test(req.fabricName);
   const isLeather = req.fabricMaterial === 'Эко-кожа' || /косух|кожан|leather|biker|moto/i.test(promptTxt);
+  const isCollarless = req.details.neckline === 'collarless' || /без\s+воротник|collarless/i.test(promptTxt);
   const isBlazer =
     req.garmentType === 'jacket' &&
     !isDenim &&
     !isLeather &&
-    (req.details.collar === 'lapel' || /пиджак|блейзер|жакет|blazer|suit/i.test(promptTxt));
+    (req.details.garmentForm === 'blazer' ||
+      req.details.garmentForm === 'tuxedo' ||
+      req.details.collar === 'lapel' ||
+      isCollarless ||
+      /пиджак|блейзер|жакет|blazer|suit/i.test(promptTxt));
 
   const isCropped = req.details.length === 'cropped';
   const isMaxi = req.details.length === 'maxi';
   const isMidi = req.details.length === 'midi';
   const isElongated = req.details.length === 'elongated';
+  const leg = req.details.legStyle;
   const isFlare =
-    req.details.legStyle === 'flare' ||
-    req.details.legStyle === 'bell_bottom' ||
-    req.details.legStyle === 'bootcut' ||
-    req.details.legStyle === 'kick_flare' ||
-    /кл[её]ш|flare|bell[- ]?bottom/i.test(promptTxt);
+    leg === 'flare' || leg === 'bell_bottom' || leg === 'bootcut' || leg === 'kick_flare' || /кл[её]ш|flare|bell[- ]?bottom|bootcut/i.test(promptTxt);
   const isWide =
-    req.details.legStyle === 'wide' ||
-    req.details.legStyle === 'extra_wide' ||
-    req.details.legStyle === 'baggy' ||
-    /труб|палаццо|широк|wide[- ]?leg/i.test(promptTxt);
-  const isSkinny = req.details.legStyle === 'skinny' || req.details.legStyle === 'super_skinny';
+    leg === 'wide' || leg === 'extra_wide' || leg === 'baggy' || leg === 'barrel' || leg === 'balloon' || /труб|палаццо|широк|wide[- ]?leg|baggy|barrel/i.test(promptTxt);
+  const isSkinny = leg === 'skinny' || leg === 'super_skinny';
   const isLowRise =
     req.details.waistRise === 'low' ||
     req.details.waistRise === 'ultra_low' ||
@@ -233,7 +246,36 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
     req.details.waistRise === 'ultra_high' ||
     /высок\w*\s+посадк|high[- ]?rise/i.test(promptTxt);
 
-  // If the user selected or matched a specific style from the 468-style 17-category catalog, build a hyper-accurate phrase!
+  const legPhraseEn =
+    leg === 'bell_bottom'
+      ? 'dramatic bell-bottom flare '
+      : leg === 'bootcut'
+        ? 'subtle bootcut '
+        : leg === 'kick_flare'
+          ? 'cropped kick-flare '
+          : leg === 'flare'
+            ? 'flared '
+            : leg === 'barrel'
+              ? 'curved sculptural barrel-leg '
+              : leg === 'balloon'
+                ? 'voluminous balloon-leg '
+                : leg === 'baggy'
+                  ? 'loose slouchy baggy '
+                  : leg === 'extra_wide'
+                    ? 'extra wide-leg '
+                    : leg === 'wide'
+                      ? 'wide-leg '
+                      : leg === 'super_skinny'
+                        ? 'super-skinny '
+                        : leg === 'skinny'
+                          ? 'skinny fitted '
+                          : leg === 'tapered'
+                            ? 'tapered '
+                            : leg === 'straight'
+                              ? 'straight-leg '
+                              : '';
+
+  // If the user selected or matched a specific style from the 468-style 17-category catalog, build a hyper-accurate COMBINATORIAL phrase!
   const explicitStyle = req.details.styleName?.trim();
   if (explicitStyle) {
     const finishAdj =
@@ -258,26 +300,48 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
                         : req.details.surfaceFinish === 'embroidered'
                           ? 'ornately embroidered '
                           : '';
+    const styleLower = explicitStyle.toLowerCase();
     const riseAdj =
-      req.details.waistRise === 'ultra_low'
+      req.details.waistRise === 'ultra_low' && !/low/.test(styleLower)
         ? 'ultra low-rise '
-        : req.details.waistRise === 'low'
+        : req.details.waistRise === 'low' && !/low/.test(styleLower)
           ? 'low-rise '
-          : req.details.waistRise === 'ultra_high'
+          : req.details.waistRise === 'ultra_high' && !/high/.test(styleLower)
             ? 'ultra high-waisted '
-            : req.details.waistRise === 'high'
+            : req.details.waistRise === 'high' && !/high/.test(styleLower)
               ? 'high-waisted '
-              : '';
+              : req.details.waistRise === 'mid' && !/mid/.test(styleLower) && (req.garmentType === 'jeans' || req.garmentType === 'trousers')
+                ? 'mid-rise '
+                : '';
+    const lenAdj =
+      isCropped && !/(crop|mini|short|micro)/i.test(styleLower)
+        ? 'cropped waist-length '
+        : isElongated && !/(long|maxi|midi|duster)/i.test(styleLower)
+          ? 'longline '
+          : '';
+    const fitCombAdj =
+      req.details.fit === 'oversized' && !/(oversiz|boxy|baggy|loose|wide)/i.test(styleLower)
+        ? 'oversized boxy '
+        : req.details.fit === 'slim' && !/(fitted|slim|skinny|bodycon|pencil|corset)/i.test(styleLower)
+          ? 'slim fitted '
+          : '';
+    const legCombAdj =
+      (req.garmentType === 'jeans' || req.garmentType === 'trousers') &&
+      legPhraseEn &&
+      !new RegExp(leg!.replace('_', '[- ]?'), 'i').test(styleLower)
+        ? legPhraseEn
+        : '';
     const extraTraits = [
-      req.details.doubleBreasted ? 'double-breasted' : '',
-      req.details.belted ? 'with a matching waist belt' : '',
+      req.details.doubleBreasted === true && !/double/i.test(styleLower) ? 'double-breasted' : '',
+      req.details.doubleBreasted === false && !/single/i.test(styleLower) && isBlazer ? 'single-breasted' : '',
+      isCollarless && !/collarless/i.test(styleLower) ? 'collarless clean round neckline (zero lapels)' : '',
+      req.details.belted && !/belted/i.test(styleLower) ? 'with a matching waist belt' : '',
       req.details.hemline === 'peplum' ? 'with sculpted peplum hem' : '',
-      req.details.hemline === 'split' ? 'with split hem' : '',
+      req.details.hemline === 'split' ? 'with crisp split hem' : '',
       req.details.hemline === 'cuffed' || req.details.hemline === 'folded' ? 'with cuffed hems' : '',
     ]
       .filter(Boolean)
       .join(', ');
-    const styleLower = explicitStyle.toLowerCase();
     const needsMat =
       !/(denim|jeans|leather|satin|silk|linen|wool|velvet|suede|chiffon|poplin|flannel|knit|sequin|lace|mesh|fur|shearling|teddy)/i.test(
         styleLower,
@@ -294,7 +358,7 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
               : req.details.pattern === 'minimal_stripe'
                 ? 'pinstripe '
                 : '';
-    return `${riseAdj}${colorEn} ${patternPre}${finishAdj}${needsMat ? `${materialEn} ` : ''}${styleLower}${extraTraits ? ` ${extraTraits}` : ''}`;
+    return `${riseAdj}${lenAdj}${fitCombAdj}${colorEn} ${patternPre}${finishAdj}${legCombAdj}${needsMat ? `${materialEn} ` : ''}${styleLower}${extraTraits ? ` ${extraTraits}` : ''}`;
   }
 
   const fitAdj =
@@ -331,7 +395,12 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
   if (req.garmentType === 'jacket') {
     if (isBlazer) {
       const blazerMat = materialEn === 'matte technical fabric' ? 'wool suiting' : materialEn;
-      return `${isCropped ? 'cropped waist-length ' : isElongated ? 'longline ' : ''}${fitAdj}tailored structured ${colorEn} ${patternAdj}${blazerMat} blazer suit jacket with crisp notched lapels${sleevePhrase}`;
+      const breasted = req.details.doubleBreasted === true ? 'double-breasted ' : req.details.doubleBreasted === false ? 'single-breasted ' : '';
+      const collarPhrase = isCollarless ? 'collarless round-neck ' : 'with crisp notched lapels';
+      const beltPhrase = req.details.belted ? ' belted at waist' : '';
+      return isCollarless
+        ? `${isCropped ? 'cropped waist-length ' : isElongated ? 'longline ' : ''}${fitAdj}${breasted}${collarPhrase}${colorEn} ${patternAdj}${blazerMat} tailored blazer jacket${beltPhrase}${sleevePhrase}`
+        : `${isCropped ? 'cropped waist-length ' : isElongated ? 'longline ' : ''}${fitAdj}${breasted}tailored structured ${colorEn} ${patternAdj}${blazerMat} blazer suit jacket ${collarPhrase}${beltPhrase}${sleevePhrase}`;
     }
     if (isLeather) {
       return `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}structured ${colorEn} smooth leather moto biker jacket${sleevePhrase}`;
@@ -351,13 +420,20 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
       : isHighRise
         ? 'high-waisted'
         : 'mid-rise';
-    const cut = isFlare
-      ? 'dramatic wide bell-bottom flare jeans fitted to the knee and flaring wide to the floor'
-      : isWide
-        ? 'wide-leg palazzo denim jeans'
-        : isSkinny
-          ? 'skinny fitted denim jeans'
-          : 'straight-leg denim jeans';
+    const cut =
+      leg === 'barrel'
+        ? 'sculptural curved barrel-leg denim jeans'
+        : leg === 'bootcut'
+          ? 'tailored bootcut denim jeans subtly flaring over the ankle'
+          : leg === 'baggy'
+            ? 'loose slouchy baggy denim jeans'
+            : isFlare
+              ? 'dramatic wide bell-bottom flare jeans fitted to the knee and flaring wide to the floor'
+              : isWide
+                ? 'wide-leg palazzo denim jeans'
+                : isSkinny
+                  ? 'skinny fitted denim jeans'
+                  : 'straight-leg denim jeans';
     return `${rise} ${colorEn} ${patternAdj}${cut}`;
   }
   if (req.garmentType === 'trousers') {
@@ -496,6 +572,30 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
       detailPhrases.push('front kangaroo pocket');
     }
   }
+  // Section 18: orthogonal 10-group constructive elements (collars, sleeves, cuffs, necklines, pockets, closures, waistbands, hems, slits, decor)
+  if (req.details.construction) {
+    const c = req.details.construction;
+    const rawIds = [
+      c.collarType,
+      c.necklineType,
+      c.sleeveType,
+      c.cuffType,
+      c.pocketType,
+      c.closureType,
+      c.waistbandType,
+      c.hemType,
+      c.slitType,
+      ...(c.decorativeTypes ?? []),
+    ];
+    for (const rawId of rawIds) {
+      if (!rawId) continue;
+      const clean = rawId.replace(/^[a-z]+__/, '').replace(/_/g, ' ').trim();
+      if (clean && !/^(no |closed )/.test(clean)) {
+        detailPhrases.push(clean);
+      }
+    }
+  }
+
   if (req.details.pattern === 'rhinestones') detailPhrases.push('sparkling crystal rhinestones scattered over the fabric');
   if (req.details.laceZones && req.details.laceZones.length > 0) {
     const lz = req.details.laceZones.map((z) =>

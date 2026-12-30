@@ -348,6 +348,31 @@ export type SurfaceFinishVariant =
   | 'teddy'
   | 'embroidered';
 
+export type ConstructiveElementGroupId =
+  | 'collar'
+  | 'sleeve'
+  | 'cuff'
+  | 'neckline'
+  | 'pocket'
+  | 'closure'
+  | 'waistband'
+  | 'hem'
+  | 'slit'
+  | 'decorative';
+
+export interface GarmentConstructionSpecs {
+  collarType?: string;
+  sleeveType?: string;
+  cuffType?: string;
+  necklineType?: string;
+  pocketType?: string;
+  closureType?: string;
+  waistbandType?: string;
+  hemType?: string;
+  slitType?: string;
+  decorativeTypes?: string[];
+}
+
 export interface CreateGarmentDetails {
   pockets: 'none' | 'patch' | 'welt' | 'kangaroo' | 'cargo';
   buttons: 'none' | 'minimal' | 'horn' | 'metal' | 'concealed';
@@ -373,6 +398,8 @@ export interface CreateGarmentDetails {
   surfaceFinish?: SurfaceFinishVariant;
   belted?: boolean;
   doubleBreasted?: boolean;
+  /** Section 18: orthogonal 10-group constructive elements database (223 elements) */
+  construction?: GarmentConstructionSpecs;
   printText: string;
   /** Placement of user-uploaded artwork / photo print directly on the 3D garment texture */
   graphicPlacement?: GraphicPlacement;

@@ -9,6 +9,7 @@ import {
 import { usePlatformStore } from '@/features/platform/platformStore';
 import {
   type ColorFamilyId,
+  type ConstructiveElementGroupId,
   type CreateGarmentDetails,
   type CreateGarmentType,
   type CustomDesignProject,
@@ -60,10 +61,17 @@ import {
   GARMENT_STYLE_CATALOG,
   type GarmentStyleEntry,
 } from './garmentCatalog';
+import {
+  CONSTRUCTIVE_ELEMENT_CATALOG,
+  CONSTRUCTIVE_GROUPS,
+  applyConstructiveElement,
+  getConstructiveElementById,
+  type ConstructiveElementEntry,
+} from './constructiveElements';
 import { PersonalModelPanel } from './PersonalModelPanel';
 import { TailoringBiddingPanel } from './TailoringBiddingPanel';
 
-type SidePanel = 'none' | 'styles' | 'fabrics' | 'body' | 'done';
+type SidePanel = 'none' | 'styles' | 'elements' | 'fabrics' | 'body' | 'done';
 
 interface DesignHistoryEntry {
   garmentType: CreateGarmentType;
@@ -289,6 +297,10 @@ export function CreateWizardPage() {
   const [selectedStyleCategory, setSelectedStyleCategory] = useState<'all' | GarmentCategoryId>('all');
   const [styleSearch, setStyleSearch] = useState('');
 
+  // Section 18: 10-group / 223-element constructive elements drawer filters
+  const [selectedElementGroup, setSelectedElementGroup] = useState<ConstructiveElementGroupId>('collar');
+  const [elementSearch, setElementSearch] = useState('');
+
   // AI Chat state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
@@ -355,6 +367,36 @@ export function CreateWizardPage() {
       return true;
     });
   }, [selectedStyleCategory, styleSearch]);
+
+  const filteredConstructiveElements = useMemo(() => {
+    const q = elementSearch.trim().toLowerCase();
+    return CONSTRUCTIVE_ELEMENT_CATALOG.filter((el) => {
+      if (!q && el.groupId !== selectedElementGroup) return false;
+      if (q) {
+        const hay = `${el.en} ${el.ru} ${el.renderPromptEn} ${el.aliases.join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [selectedElementGroup, elementSearch]);
+
+  const activeConstructionIds = useMemo(() => {
+    const c = details.construction;
+    if (!c) return [] as string[];
+    const ids = [
+      c.collarType,
+      c.sleeveType,
+      c.cuffType,
+      c.necklineType,
+      c.pocketType,
+      c.closureType,
+      c.waistbandType,
+      c.hemType,
+      c.slitType,
+      ...(c.decorativeTypes ?? []),
+    ].filter((x): x is string => Boolean(x));
+    return ids;
+  }, [details.construction]);
 
   // 1. MANDATORY Cloud Registration / Sign-In Gate with required body parameters before CREATE
   if (!registeredUser) {
@@ -761,6 +803,18 @@ export function CreateWizardPage() {
     setActiveDesignPrompt(entry.en);
   }
 
+  function handleToggleConstructiveElement(entry: ConstructiveElementEntry) {
+    if (detailsLocked) {
+      setSavedNotice(t('create_locked_notice'));
+      return;
+    }
+    const patch = applyConstructiveElement(details, entry);
+    const nextDetails: CreateGarmentDetails = { ...details, ...patch };
+    setHasCreatedGarment(true);
+    setDetails(nextDetails);
+    pushHistory(garmentType, nextDetails, placedDetails);
+  }
+
   function handleUpdateDetails(patch: Partial<CreateGarmentDetails>) {
     if (detailsLocked) {
       setSavedNotice(t('create_locked_notice'));
@@ -948,6 +1002,19 @@ export function CreateWizardPage() {
           if (lp.fit && !patchWithLength.fit && hasMatchedCatalogStyle) {
             patchWithLength.fit = lp.fit;
           }
+          if (lp.construction) {
+            patchWithLength.construction = {
+              ...(details.construction ?? {}),
+              ...lp.construction,
+              ...(patchWithLength.construction ?? {}),
+              decorativeTypes: [
+                ...new Set([
+                  ...(lp.construction.decorativeTypes ?? []),
+                  ...(patchWithLength.construction?.decorativeTypes ?? []),
+                ]),
+              ].slice(0, 6),
+            };
+          }
         }
         // Ensure comparative Russian "короче / ещё короче" ALWAYS visibly shortens even if already cropped
         if (/(ещ[её]\s+короч|сильно\s+короч|ультра-?мини|супер-?мини)/i.test(text) && patchWithLength.lengthAdjustCm === undefined) {
@@ -991,7 +1058,12 @@ export function CreateWizardPage() {
           }
         }
         if (nextGarment === 'jacket' && /(пиджак|блейзер|жакет|blazer)/i.test(text)) {
-          patchWithLength.collar = 'lapel';
+          if (/(без\s+воротник|collarless)/i.test(text)) {
+            patchWithLength.collar = 'crew';
+            patchWithLength.neckline = 'collarless';
+          } else if (!patchWithLength.collar) {
+            patchWithLength.collar = 'lapel';
+          }
           patchWithLength.zipper = 'none';
         }
         // Crewneck sweater guard (no hood, no kangaroo pocket!)
@@ -1955,6 +2027,20 @@ export function CreateWizardPage() {
 
           <button
             type="button"
+            onClick={() => setActivePanel((p) => (p === 'elements' ? 'none' : 'elements'))}
+            aria-expanded={activePanel === 'elements'}
+            className={`border px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 sm:py-2.5 sm:text-sm ${
+              activePanel === 'elements'
+                ? 'border-emerald-700 bg-emerald-700 text-paper'
+                : 'border-emerald-700/70 bg-emerald-50 text-emerald-800 hover:bg-emerald-700 hover:text-paper'
+            }`}
+          >
+            {lang === 'en' ? 'Elements' : lang === 'kz' ? 'Элементтер' : 'Элементы'} ({CONSTRUCTIVE_ELEMENT_CATALOG.length})
+            {activeConstructionIds.length > 0 ? ` · ${activeConstructionIds.length}` : ''}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActivePanel((p) => (p === 'fabrics' ? 'none' : 'fabrics'))}
             aria-expanded={activePanel === 'fabrics'}
             className={`border px-4 py-2 text-xs font-semibold transition-colors sm:px-5 sm:py-2.5 sm:text-sm ${
@@ -2195,6 +2281,200 @@ export function CreateWizardPage() {
                       : 'По запросу фасоны не найдены. Попробуйте другое слово или опишите в AI-чате.'}
                   </p>
                 ) : null}
+              </div>
+            ) : null}
+
+            {/* PANEL: SECTION 18 — 10-GROUP / 223 CONSTRUCTIVE ELEMENTS DATABASE */}
+            {activePanel === 'elements' ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                  <div>
+                    <h2 className="font-display text-2xl font-bold">
+                      {lang === 'en'
+                        ? 'Constructive Elements'
+                        : lang === 'kz'
+                          ? 'Конструктивті элементтер'
+                          : 'Конструктивные элементы'}
+                    </h2>
+                    <p className="text-[11px] text-gray-500">
+                      {CONSTRUCTIVE_GROUPS.length}{' '}
+                      {lang === 'en' ? 'groups' : lang === 'kz' ? 'топ' : 'групп'} ·{' '}
+                      {CONSTRUCTIVE_ELEMENT_CATALOG.length}{' '}
+                      {lang === 'en' ? 'variants' : lang === 'kz' ? 'нұсқа' : 'вариантов'}
+                    </p>
+                  </div>
+                  <button type="button" onClick={() => setActivePanel('none')} className="text-xs text-gray-600 hover:text-ink">
+                    {t('hide')}
+                  </button>
+                </div>
+
+                {/* Quick Combinatorial Toggles (Rise/Cut/Breasted/Belted/Collarless) */}
+                <div className="flex flex-wrap gap-1.5 border border-gray-200 bg-milk/70 p-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateDetails({ doubleBreasted: !details.doubleBreasted, buttons: details.buttons === 'none' ? 'horn' : details.buttons })}
+                    className={`border px-2 py-1 text-[11px] font-medium ${
+                      details.doubleBreasted ? 'border-ink bg-ink text-paper' : 'border-gray-300 bg-paper text-ink'
+                    }`}
+                  >
+                    {details.doubleBreasted ? '✓ ' : ''}
+                    {lang === 'en' ? 'Double-breasted' : 'Двубортный'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateDetails({ belted: !details.belted })}
+                    className={`border px-2 py-1 text-[11px] font-medium ${
+                      details.belted ? 'border-ink bg-ink text-paper' : 'border-gray-300 bg-paper text-ink'
+                    }`}
+                  >
+                    {details.belted ? '✓ ' : ''}
+                    {lang === 'en' ? 'Belted' : 'С поясом'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleUpdateDetails(
+                        details.neckline === 'collarless'
+                          ? { neckline: 'crew', collar: garmentType === 'jacket' ? 'lapel' : 'crew' }
+                          : { neckline: 'collarless', collar: 'crew' },
+                      )
+                    }
+                    className={`border px-2 py-1 text-[11px] font-medium ${
+                      details.neckline === 'collarless' ? 'border-ink bg-ink text-paper' : 'border-gray-300 bg-paper text-ink'
+                    }`}
+                  >
+                    {details.neckline === 'collarless' ? '✓ ' : ''}
+                    {lang === 'en' ? 'Collarless' : 'Без воротника'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleUpdateDetails({
+                        length: details.length === 'cropped' ? 'regular' : 'cropped',
+                        lengthAdjustCm: 0,
+                      })
+                    }
+                    className={`border px-2 py-1 text-[11px] font-medium ${
+                      details.length === 'cropped' ? 'border-ink bg-ink text-paper' : 'border-gray-300 bg-paper text-ink'
+                    }`}
+                  >
+                    {details.length === 'cropped' ? '✓ ' : ''}
+                    {lang === 'en' ? 'Cropped' : 'Укороченный'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleUpdateDetails({
+                        length: details.length === 'elongated' ? 'regular' : 'elongated',
+                        lengthAdjustCm: 0,
+                      })
+                    }
+                    className={`border px-2 py-1 text-[11px] font-medium ${
+                      details.length === 'elongated' ? 'border-ink bg-ink text-paper' : 'border-gray-300 bg-paper text-ink'
+                    }`}
+                  >
+                    {details.length === 'elongated' ? '✓ ' : ''}
+                    {lang === 'en' ? 'Longline' : 'Удлинённый'}
+                  </button>
+                </div>
+
+                {/* Active Combined Elements Summary */}
+                {activeConstructionIds.length > 0 ? (
+                  <div className="space-y-1.5 border border-emerald-700/25 bg-emerald-50/60 p-2.5">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-900">
+                      <span>
+                        {lang === 'en' ? 'Active combination' : lang === 'kz' ? 'Белсенді комбинация' : 'Активная комбинация'} ({activeConstructionIds.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateDetails({ construction: {} })}
+                        className="text-[10px] underline hover:text-ink"
+                      >
+                        {lang === 'en' ? 'Reset' : 'Сбросить'}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {activeConstructionIds.map((elId) => {
+                        const meta = getConstructiveElementById(elId);
+                        if (!meta) return null;
+                        return (
+                          <button
+                            key={elId}
+                            type="button"
+                            onClick={() => handleToggleConstructiveElement(meta)}
+                            className="inline-flex items-center gap-1 border border-emerald-700/40 bg-paper px-2 py-0.5 text-[10px] font-medium text-emerald-900 hover:border-red-500 hover:text-red-700"
+                          >
+                            {lang === 'en' ? meta.en : meta.ru} ×
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
+                <input
+                  type="search"
+                  value={elementSearch}
+                  onChange={(e) => setElementSearch(e.target.value)}
+                  placeholder={
+                    lang === 'en'
+                      ? 'Search 223 elements (peak lapel, bishop sleeve, cargo, slit...)'
+                      : lang === 'kz'
+                        ? '223 элементтен іздеу (лацкан, фонарик, карго, разрез...)'
+                        : 'Поиск по 223 элементам (лацкан, епископ, карго, шлица, бант...)'
+                  }
+                  className="w-full border border-gray-200 bg-milk px-3 py-2 text-xs text-ink outline-none focus:border-ink"
+                />
+
+                <div className="flex flex-wrap gap-1.5">
+                  {CONSTRUCTIVE_GROUPS.map((grp) => {
+                    const count = CONSTRUCTIVE_ELEMENT_CATALOG.filter((el) => el.groupId === grp.id).length;
+                    const isActiveGroup = !elementSearch.trim() && selectedElementGroup === grp.id;
+                    return (
+                      <button
+                        key={grp.id}
+                        type="button"
+                        onClick={() => {
+                          setElementSearch('');
+                          setSelectedElementGroup(grp.id);
+                        }}
+                        className={`border px-2.5 py-1 text-[11px] ${
+                          isActiveGroup
+                            ? 'border-emerald-700 bg-emerald-700 font-semibold text-paper'
+                            : 'border-gray-200 bg-milk text-gray-700 hover:border-ink'
+                        }`}
+                      >
+                        {grp.num}. {lang === 'en' ? grp.en : lang === 'kz' ? grp.kz : grp.ru} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {filteredConstructiveElements.map((el) => {
+                    const isSelected = activeConstructionIds.includes(el.id);
+                    return (
+                      <button
+                        key={el.id}
+                        type="button"
+                        onClick={() => handleToggleConstructiveElement(el)}
+                        className={`border p-2.5 text-left transition-colors ${
+                          isSelected
+                            ? 'border-emerald-700 bg-emerald-50/80'
+                            : 'border-gray-200 bg-milk/60 hover:border-ink hover:bg-paper'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-1 text-xs font-semibold text-ink">
+                          <span>{lang === 'en' ? el.en : el.ru}</span>
+                          {isSelected ? <span className="text-emerald-700">✓</span> : null}
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-gray-500">
+                          {lang === 'en' ? el.ru : el.en}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             ) : null}
 

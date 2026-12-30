@@ -69,7 +69,9 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - hemline: "standard" | "split" | "cuffed" | "folded" | "raw" | "asymmetric" | "high_low" | "peplum" | "ruffle" | "smocked" | "ruched" | "draped" | "wrap" | "cut_out" | "backless"
   - surfaceFinish: "standard" | "distressed" | "ripped" | "patchwork" | "pleated" | "cable_knit" | "ribbed" | "quilted" | "sequin" | "mesh" | "sheer" | "lace" | "double_breasted" | "belted" | "faux_fur" | "shearling" | "teddy" | "embroidered"
   - belted: boolean
-  - doubleBreasted: boolean
+  - doubleBreasted: boolean (true = двубортная, false = однобортная)
+  - construction (опционально — 10 групп конструктивных элементов): { collarType, sleeveType, cuffType, necklineType, pocketType, closureType, waistbandType, hemType, slitType, decorativeTypes }
+  - ВАЖНО: сохраняй все комбинации одновременно (Low-rise + Bootcut, High-rise + Barrel, Cropped + Collarless, Boxy + Double-breasted, Longline + Belted, Fitted + Single-breasted)!
   - fit: "slim" | "regular" | "relaxed" | "oversized"
   - printText: string (до 24 символов, СТРОГО ТОЛЬКО текст буквами, НИКОГДА не название животного/рисунка!)
   - graphicPlacement: "none" | "center_chest" | "left_chest" | "right_chest" | "bottom_left" | "bottom_right" | "back_center"

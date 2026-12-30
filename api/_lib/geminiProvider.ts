@@ -80,6 +80,47 @@ function safeEnum<T extends readonly [string, ...string[]]>(values: T) {
   });
 }
 
+const ConstructionSpecsSchema = z
+  .object({
+    collarType: z.unknown().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined)),
+    sleeveType: z.unknown().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined)),
+    cuffType: z.unknown().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined)),
+    necklineType: z.unknown().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined)),
+    pocketType: z.unknown().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined)),
+    closureType: z.unknown().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined)),
+    waistbandType: z.unknown().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined)),
+    hemType: z.unknown().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined)),
+    slitType: z.unknown().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined)),
+    decorativeTypes: z.unknown().transform((v) =>
+      Array.isArray(v)
+        ? v
+            .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+            .map((x) => x.trim().slice(0, 80))
+            .slice(0, 6)
+        : undefined,
+    ),
+  })
+  .transform((obj) => {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v !== undefined) clean[k] = v;
+    }
+    return Object.keys(clean).length > 0
+      ? (clean as {
+          collarType?: string;
+          sleeveType?: string;
+          cuffType?: string;
+          necklineType?: string;
+          pocketType?: string;
+          closureType?: string;
+          waistbandType?: string;
+          hemType?: string;
+          slitType?: string;
+          decorativeTypes?: string[];
+        })
+      : undefined;
+  });
+
 export const DetailsPatchSchema = z
   .object({
     pockets: safeEnum(POCKETS),
@@ -104,6 +145,11 @@ export const DetailsPatchSchema = z
     belted: z.unknown().transform((v) => (typeof v === 'boolean' ? v : undefined)),
     doubleBreasted: z.unknown().transform((v) => (typeof v === 'boolean' ? v : undefined)),
     styleName: z.unknown().transform((v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined)),
+    construction: z.unknown().transform((v) => {
+      if (!v || typeof v !== 'object') return undefined;
+      const parsed = ConstructionSpecsSchema.safeParse(v);
+      return parsed.success ? parsed.data : undefined;
+    }),
     fit: safeEnum(FITS),
     printText: z.unknown().transform((v) => (typeof v === 'string' ? v.slice(0, 24) : undefined)),
     graphicPlacement: safeEnum(GRAPHIC_PLACEMENTS),
@@ -143,6 +189,18 @@ export const DetailsPatchSchema = z
       belted?: boolean;
       doubleBreasted?: boolean;
       styleName?: string;
+      construction?: {
+        collarType?: string;
+        sleeveType?: string;
+        cuffType?: string;
+        necklineType?: string;
+        pocketType?: string;
+        closureType?: string;
+        waistbandType?: string;
+        hemType?: string;
+        slitType?: string;
+        decorativeTypes?: string[];
+      };
       fit?: (typeof FITS)[number];
       printText?: string;
       graphicPlacement?: (typeof GRAPHIC_PLACEMENTS)[number];
@@ -233,7 +291,8 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
 Допустимые значения полей:
 - garmentType: "tshirt" | "hoodie" | "shirt" | "trousers" | "jeans" | "skirt" | "dress" | "jacket" | "coat"
   - ВАЖНО: «джинсовая накидка / джинсовая куртка / джинсовка / короткая куртка» -> garmentType: "jacket", materialType: "Деним", colorFamily: "blue" если не указан другой цвет, collar: "classic", buttons: "metal", zipper: "none", length: "cropped" если указано «укороченная / короткая»!
-  - ВАЖНО: «пиджак / блейзер / жакет / blazer» -> garmentType: "jacket", collar: "lapel", materialType: "Шерсть" (если не указан другой материал), zipper: "none", pockets: "welt", buttons: "metal" если указаны золотые/металлические пуговицы (НЕ меняй colorFamily изделия на yellow из-за золотых пуговиц!).
+  - ВАЖНО: «пиджак / блейзер / жакет / blazer» -> garmentType: "jacket", garmentForm: "blazer", collar: "lapel" (НО если просят «без воротника / collarless» -> collar: "crew", neckline: "collarless"!), materialType: "Шерсть" (если не указан другой материал), zipper: "none", pockets: "welt". Строго сохраняй ВСЕ комбинации одновременно: например Cropped + Oversized -> length: "cropped", fit: "oversized"; Fitted + Single-breasted -> fit: "slim", doubleBreasted: false; Boxy + Double-breasted -> fit: "oversized", doubleBreasted: true; Cropped + Collarless -> length: "cropped", collar: "crew", neckline: "collarless"; Longline + Belted -> length: "elongated", belted: true!
+  - ВАЖНО ДЛЯ ДЖИНСОВ И КОМБИНАЦИЙ: строго сохраняй ОДНОВРЕМЕННО и посадку (waistRise), и силуэт штанин (legStyle): Low-rise + Flared, Low-rise + Straight, High-rise + Wide-leg, Mid-rise + Baggy, Low-rise + Bootcut, High-rise + Barrel!
   - ВАЖНО: «косуха / кожаная куртка» -> garmentType: "jacket", materialType: "Эко-кожа", zipper: "front_full", collar: "lapel".
   - ВАЖНО: «свитер / джемпер / пуловер / кофта / sweater / jumper» -> garmentType: "hoodie", hood: false, pockets: "none", collar: "crew", sleeves: "long", cuffs: "ribbed", fit: "relaxed", materialType: "Хлопок" (или "Шерсть" / "Кашемир").
 - colorFamily: "purple" | "pink" | "red" | "burgundy" | "terracotta" | "yellow" | "beige" | "brown" | "milk" | "gray" | "black" | "emerald" | "mint" | "sky" | "blue" | "navy"
@@ -257,8 +316,9 @@ const SYSTEM_INSTRUCTION = `Ты — профессиональный AI-диз�
   - hemline: "standard" | "split" | "cuffed" | "folded" | "raw" | "asymmetric" | "high_low" | "peplum" | "ruffle" | "smocked" | "ruched" | "draped" | "wrap" | "cut_out" | "backless"
   - surfaceFinish: "standard" | "distressed" | "ripped" | "patchwork" | "pleated" | "cable_knit" | "ribbed" | "quilted" | "sequin" | "mesh" | "sheer" | "lace" | "double_breasted" | "belted" | "faux_fur" | "shearling" | "teddy" | "embroidered"
   - belted: boolean (пояс/ремень на талии)
-  - doubleBreasted: boolean (двубортная застёжка)
+  - doubleBreasted: boolean (true = двубортная застёжка, false = однобортная)
   - styleName: точное английское название фасона из 17 категорий (например "Cropped denim jacket", "Barrel jeans", "Palazzo trousers", "Double-breasted blazer", "Cropped puffer", "Off-shoulder top", "Puff-sleeve blouse", "Cable-knit sweater", "Bubble skirt", "Mermaid dress", "Bermuda shorts", "Wide-leg jumpsuit", "Yoga leggings", "One-piece swimsuit", "Kimono", "Abaya")!
+  - construction (опционально — точные конструктивные элементы из 10 групп): { collarType, sleeveType, cuffType, necklineType, pocketType, closureType, waistbandType, hemType, slitType, decorativeTypes: string[] } (краткие английские названия, напр. collarType: "Peak lapel", sleeveType: "Bishop sleeve", cuffType: "French double cuff", pocketType: "3D Cargo utility pockets", slitType: "High side thigh slit", decorativeTypes: ["Pearl buttons", "Contrast topstitching"])
   - fit: "slim" | "regular" | "relaxed" | "oversized"
   - ВАЖНО: пользователь создаёт СТРОГО ОДИН предмет одежды за раз. Если просят «закрыть живот» у топа/футболки/худи — ставь length: "regular" или "elongated" и lengthAdjustCm: 6; у низа — waistRise: "high". Если просят цветочное платье без уточнения цветов — сам выбери красивый цветочный вариант (pattern: "floral") и подходящую ткань. Если ткань не указана — предложи подходящую самостоятельно.
   - ВАЖНО ПО ЦВЕТАМ И ОПЕЧАТКАМ: всегда понимай разговорную речь и опечатки (например, «темро сини / темно синий / тёмно-синий / dark blue» -> colorFamily: "navy"; «бардовый / бордовый / бардо / винный» -> colorFamily: "burgundy").

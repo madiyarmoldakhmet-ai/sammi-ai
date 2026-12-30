@@ -5,6 +5,7 @@ import type {
   PlacedGarmentDetail,
 } from '@/features/platform/types';
 import type { BodyType, ViewDirectionIndex } from './ThreeGarmentViewer';
+import { summarizeConstructionEn } from './constructiveElements';
 
 export type RenderProviderId = 'fal' | 'cloudflare' | 'huggingface' | 'gemini' | 'flux_space' | 'aihorde';
 
@@ -398,6 +399,10 @@ export function buildClientPrompt(input: {
     if (input.details.pockets === 'kangaroo') {
       detailBits.push('front kangaroo pocket');
     }
+  }
+  const constructionEn = summarizeConstructionEn(input.details.construction);
+  for (const cp of constructionEn) {
+    detailBits.push(cp);
   }
   if (input.details.pattern === 'rhinestones') detailBits.push('sparkling crystal rhinestones scattered over the fabric');
   if (input.details.laceZones && input.details.laceZones.length > 0) {
