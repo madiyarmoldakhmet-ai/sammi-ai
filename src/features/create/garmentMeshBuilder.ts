@@ -2764,7 +2764,11 @@ export function buildShrinkwrappedGarment(
       }
       group.add(buildTrimBand(sampleR, waistTopY + 0.004, 0, 0.036, 0.003, 56, trimMat));
       if (details.belted) {
-        group.add(buildTrimBand(sampleR, waistTopY - 0.010, 0, 0.032, 0.007, 56, hardwareMat));
+        group.add(buildTrimBand(sampleR, waistTopY - 0.010, 0, 0.032, 0.007, 56, trimMat));
+        const buckleR = sampleR(waistTopY - 0.026, 0) + 0.010;
+        const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.036, 0.008), hardwareMat);
+        buckle.position.set(0, waistTopY - 0.026, buckleR);
+        group.add(buckle);
       }
     } else {
       // TRUE REAL-WORLD TAILORED TROUSERS, JEANS, SHORTS, LEGGINGS & ONE-PIECE LEGS:
@@ -3408,7 +3412,11 @@ export function buildShrinkwrappedGarment(
         }
       }
       if (details.belted) {
-        group.add(buildTrimBand(jumpSampleR, waistTopY + 0.006, 0, 0.034, 0.007, 56, hardwareMat));
+        group.add(buildTrimBand(jumpSampleR, waistTopY + 0.006, 0, 0.034, 0.007, 56, trimMat));
+        const buckleR = jumpSampleR(waistTopY - 0.011, 0) + 0.010;
+        const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.038, 0.008), hardwareMat);
+        buckle.position.set(0, waistTopY - 0.011, buckleR);
+        group.add(buckle);
       }
       return { group, textures: allTextures, clothSims, physicsProfile };
     }
