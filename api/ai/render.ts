@@ -1,6 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { readJson } from '../_lib/body.js';
-import { ApiError } from '../_lib/errors.js';
 import { route } from '../_lib/handler.js';
 import {
   RenderRequestSchema,
@@ -8,21 +7,20 @@ import {
   inferProviderFromKey,
   runPhotorealisticRender,
 } from '../_lib/imageRenderProvider.js';
-
-function applyCors(res: VercelResponse) {
-  const origin = process.env.ALLOWED_ORIGIN?.trim() || '*';
-  res.setHeader('Access-Control-Allow-Origin', origin);
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Render-Key, X-Render-Provider');
-}
+import { applyStrictCors, enforceRateLimit, getClientIp } from '../_lib/security.js';
 
 /**
  * GET / POST /api/ai/render
- * Real photorealistic fashion studio lookbook renderer supporting Fal.ai (FLUX), Hugging Face (FLUX.1-schnell),
- * and Google Gemini Image (gemini-2.5-flash-image). Never returns fake or stock images.
+ * Real photorealistic fashion studio lookbook renderer supporting Gemini Image, Fal.ai (FLUX),
+ * Cloudflare Workers AI, and Hugging Face (FLUX.1-schnell). Never returns fake or stock images.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
-  applyCors(res);
+  applyStrictCors(
+    req,
+    res,
+    'GET, POST, OPTIONS',
+    'Content-Type, Authorization, X-Render-Key, X-Render-Provider',
+  );
   if (req.method === 'OPTIONS') {
     res.status(204).end();
     return;
@@ -39,6 +37,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       });
       return;
     }
+
+    await enforceRateLimit({
+      bucket: 'ai_render',
+      key: getClientIp(innerReq),
+      limit: 16,
+      windowMs: 10 * 60 * 1000,
+      res: innerRes,
+    });
 
     const headerKey =
       typeof innerReq.headers['x-render-key'] === 'string'

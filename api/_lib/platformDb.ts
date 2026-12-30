@@ -279,6 +279,14 @@ export async function ensureSchema(): Promise<void> {
       )
     `;
 
+    await sql`
+      CREATE TABLE IF NOT EXISTS sammi_rate_limits (
+        bucket_key TEXT PRIMARY KEY,
+        window_start TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        count INTEGER NOT NULL DEFAULT 1
+      )
+    `;
+
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_ateliers_status ON sammi_ateliers (verification_status)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_orders_atelier ON sammi_orders (atelier_id)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_orders_buyer ON sammi_orders (buyer_user_id)`;
@@ -286,6 +294,7 @@ export async function ensureSchema(): Promise<void> {
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_tailoring_buyer ON sammi_tailoring_requests (buyer_user_id)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_brands_owner ON sammi_brands (owner_contact_norm)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_sammi_commissions_partner ON sammi_commissions (partner_id)`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_sammi_rate_limits_window ON sammi_rate_limits (window_start)`;
 
     // Ensure Chief Owner account symbat11.05@icloud.com always exists with role = 'admin'
     await sql`

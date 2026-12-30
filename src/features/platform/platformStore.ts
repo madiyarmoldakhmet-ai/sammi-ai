@@ -931,13 +931,17 @@ export const usePlatformStore = create<PlatformStoreState>()(
       },
 
       markKaspiTransferSent: (orderId) => {
+        const target = get().orders.find((o) => o.id === orderId);
         set((s) => ({
           orders: s.orders.map((o) =>
             o.id === orderId ? { ...o, paymentStatus: 'pending_verification', updatedAt: new Date().toISOString() } : o,
           ),
           payments: s.payments.map((p) => (p.orderId === orderId ? { ...p, status: 'pending_verification' } : p)),
         }));
-        bgSync('mark_kaspi_sent', { orderId });
+        bgSync('mark_kaspi_sent', {
+          orderId,
+          ...(target?.qrToken ? { qrToken: target.qrToken } : {}),
+        });
       },
 
       verifyPaymentReceived: (orderId) => {

@@ -7,13 +7,7 @@ import {
   runGeminiCreateChat,
 } from '../_lib/geminiProvider.js';
 import { route } from '../_lib/handler.js';
-
-function applyCors(res: VercelResponse) {
-  const origin = process.env.ALLOWED_ORIGIN?.trim() || '*';
-  res.setHeader('Access-Control-Allow-Origin', origin);
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-}
+import { applyStrictCors, enforceRateLimit, getClientIp } from '../_lib/security.js';
 
 /**
  * GET / POST /api/ai/chat
@@ -21,7 +15,7 @@ function applyCors(res: VercelResponse) {
  * Returns 503 if GEMINI_API_KEY is not configured on the server; never simulates AI.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
-  applyCors(res);
+  applyStrictCors(req, res, 'GET, POST, OPTIONS', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') {
     res.status(204).end();
     return;
@@ -40,11 +34,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
+    await enforceRateLimit({
+      bucket: 'ai_chat',
+      key: getClientIp(innerReq),
+      limit: 25,
+      windowMs: 10 * 60 * 1000,
+      res: innerRes,
+    });
+
     if (!cfg) {
       throw new ApiError(
         503,
         'gemini_not_configured',
-        'GEMINI_API_KEY не задан на сервере. Добавьте бесплатный ключ Google AI Studio в переменные окружения.',
+        'AI-сервис временно не настроен на сервере. Попробуйте позже.',
       );
     }
 

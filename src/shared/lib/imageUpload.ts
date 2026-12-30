@@ -1,3 +1,5 @@
+import { getSessionToken } from '../../features/platform/platformApi';
+
 const API_BASE =
   ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api').replace(/\/$/, '');
 
@@ -55,9 +57,12 @@ export async function uploadSammiImage(
   );
 
   try {
+    const token = getSessionToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetch(`${API_BASE}/platform/upload`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ dataUrl: compressed, folder }),
     });
     if (res.ok) {

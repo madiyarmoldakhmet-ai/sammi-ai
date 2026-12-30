@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ApiError } from './errors.js';
+import { isAllowedRemoteImageUrl, validateImageMagicBytes } from './security.js';
 
 export type ImageRenderProviderId = 'fal' | 'cloudflare' | 'huggingface' | 'gemini' | 'flux_space' | 'aihorde';
 
@@ -576,17 +577,36 @@ async function runHuggingFaceRender(prompt: string, token: string, seed: number)
 }
 
 async function resolveImageToInline(urlOrData: string): Promise<{ mime_type: string; data: string } | null> {
-  const match = urlOrData.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  const trimmed = urlOrData.trim();
+  const match = trimmed.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
   if (match) {
-    return { mime_type: match[1]!, data: match[2]! };
+    const mime = match[1] === 'image/jpg' ? 'image/jpeg' : match[1]!;
+    const buf = Buffer.from(match[2]!, 'base64');
+    if (buf.byteLength > 6_000_000 || !validateImageMagicBytes(buf, mime)) return null;
+    return { mime_type: mime, data: match[2]! };
   }
-  if (/^https?:\/\//i.test(urlOrData)) {
+  if (/^https:\/\//i.test(trimmed)) {
+    // SSRF defense: ONLY allow SAMMI's own HTTPS CDN / Vercel Blob origins, never arbitrary or internal hosts
+    if (!isAllowedRemoteImageUrl(trimmed)) {
+      return null;
+    }
     try {
-      const r = await fetch(urlOrData);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5_000);
+      let r: Response;
+      try {
+        r = await fetch(trimmed, { redirect: 'error', signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
       if (!r.ok) return null;
-      const mime = (r.headers.get('content-type') || 'image/jpeg').split(';')[0]!.trim();
+      const rawMime = (r.headers.get('content-type') || '').split(';')[0]!.trim().toLowerCase();
+      const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return null;
       const buf = Buffer.from(await r.arrayBuffer());
-      return { mime_type: mime.startsWith('image/') ? mime : 'image/jpeg', data: buf.toString('base64') };
+      if (buf.byteLength === 0 || buf.byteLength > 6_000_000) return null;
+      if (!validateImageMagicBytes(buf, mime)) return null;
+      return { mime_type: mime, data: buf.toString('base64') };
     } catch {
       return null;
     }

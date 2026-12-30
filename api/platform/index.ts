@@ -23,13 +23,62 @@ import {
   verifyPassword,
   verifySessionToken,
 } from '../_lib/platformDb.js';
+import {
+  applyStrictCors,
+  enforceRateLimit,
+  getClientIp,
+  maskOrderPiiForGuest,
+  sanitizeExternalUrl,
+  sanitizeMediaUrl,
+  sanitizeText,
+  timingSafeStringEqual,
+} from '../_lib/security.js';
 
-function applyCors(res: VercelResponse) {
-  const origin = process.env.ALLOWED_ORIGIN?.trim() || '*';
-  res.setHeader('Access-Control-Allow-Origin', origin);
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  res.setHeader('Cache-Control', 'no-store');
+function sanitizeMediaArray(items: unknown, maxItems = 20): string[] {
+  if (!Array.isArray(items)) return [];
+  const out: string[] = [];
+  for (const item of items) {
+    if (out.length >= maxItems) break;
+    const clean = sanitizeMediaUrl(item);
+    if (clean) out.push(clean);
+  }
+  return out;
+}
+
+function sanitizeProductPhotos(items: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(items)) return [];
+  const out: Array<Record<string, unknown>> = [];
+  for (const item of items) {
+    if (out.length >= 20) break;
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const cleanUrl = sanitizeMediaUrl(rec.url);
+    if (!cleanUrl) continue;
+    out.push({
+      ...rec,
+      url: cleanUrl,
+      alt: sanitizeText(rec.alt, 160),
+    });
+  }
+  return out;
+}
+
+function sanitizeAtelierPortfolio(items: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(items)) return [];
+  const out: Array<Record<string, unknown>> = [];
+  for (const item of items) {
+    if (out.length >= 30) break;
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const cleanImg = sanitizeMediaUrl(rec.imageUrl ?? rec.url);
+    if (!cleanImg) continue;
+    out.push({
+      ...rec,
+      imageUrl: cleanImg,
+      title: sanitizeText(rec.title, 120),
+    });
+  }
+  return out;
 }
 
 interface DbUserRow {
@@ -190,7 +239,7 @@ async function syncOrderCommission(orderId: string, orderData: Record<string, un
   }
 }
 
-async function buildSnapshot(user: DbUserRow | null, guestOrderNumber?: string) {
+async function buildSnapshot(user: DbUserRow | null, guestOrderNumber?: string, guestQrToken?: string) {
   const sql = getSql();
   const isAdmin = user?.role === 'admin';
 
@@ -241,9 +290,17 @@ async function buildSnapshot(user: DbUserRow | null, guestOrderNumber?: string) 
       ORDER BY created_at DESC LIMIT 200
     `) as Array<{ id: string; data: Record<string, unknown> }>;
   } else if (guestOrderNumber) {
-    orderRows = (await sql`
+    const rawGuestRows = (await sql`
       SELECT id, data FROM sammi_orders WHERE order_number = ${guestOrderNumber} LIMIT 5
     `) as Array<{ id: string; data: Record<string, unknown> }>;
+    orderRows = rawGuestRows.map((row) => {
+      const storedToken = typeof row.data.qrToken === 'string' ? row.data.qrToken : '';
+      const hasValidToken = Boolean(guestQrToken && storedToken && timingSafeStringEqual(guestQrToken, storedToken));
+      return {
+        id: row.id,
+        data: hasValidToken ? row.data : maskOrderPiiForGuest(row.data),
+      };
+    });
   }
 
   const orderIds = orderRows.map((o) => o.id);
@@ -432,7 +489,7 @@ const ActionBodySchema = z.object({
 });
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
-  applyCors(res);
+  applyStrictCors(req, res, 'GET, POST, OPTIONS', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') {
     res.status(204).end();
     return;
@@ -445,11 +502,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     await ensureSchema();
     const sql = getSql();
+    const clientIp = getClientIp(innerReq);
     const authUser = await resolveAuthUser(innerReq);
 
     if (innerReq.method === 'GET') {
       const qrToken = typeof innerReq.query?.qrToken === 'string' ? innerReq.query.qrToken.trim() : '';
-      if (qrToken) {
+      const orderNum = typeof innerReq.query?.orderNumber === 'string' ? innerReq.query.orderNumber.trim() : undefined;
+
+      if (qrToken && !orderNum) {
+        await enforceRateLimit({
+          bucket: 'qr_lookup',
+          key: clientIp,
+          limit: 40,
+          windowMs: 10 * 60 * 1000,
+          res: innerRes,
+        });
         // Protected QR lookup: NEVER exposes buyer PII (name, phone, address)!
         const rows = (await sql`
           SELECT data FROM sammi_orders
@@ -478,8 +545,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         return;
       }
 
-      const orderNum = typeof innerReq.query?.orderNumber === 'string' ? innerReq.query.orderNumber.trim() : undefined;
-      const snapshot = await buildSnapshot(authUser, orderNum);
+      if (orderNum) {
+        await enforceRateLimit({
+          bucket: 'order_lookup',
+          key: clientIp,
+          limit: 30,
+          windowMs: 10 * 60 * 1000,
+          res: innerRes,
+        });
+      }
+
+      const snapshot = await buildSnapshot(authUser, orderNum, qrToken || undefined);
       innerRes.status(200).json(snapshot);
       return;
     }
@@ -490,6 +566,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     // 1. AUTHENTICATION (Register / Login with real scrypt hashes + HMAC token)
     // =========================================================================
     if (action === 'auth_register' || action === 'auth_login') {
+      await enforceRateLimit({
+        bucket: 'auth_ip',
+        key: clientIp,
+        limit: 15,
+        windowMs: 15 * 60 * 1000,
+        res: innerRes,
+      });
+
       const schema = z.object({
         contact: z.string().trim().min(4).max(160),
         password: z.string().min(6, 'Пароль должен быть минимум 6 символов.').max(128),
@@ -503,6 +587,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const isEmail = data.contact.includes('@');
       const isOwner = norm === SAMMI_OWNER_EMAIL;
 
+      await enforceRateLimit({
+        bucket: 'auth_contact',
+        key: norm,
+        limit: 10,
+        windowMs: 15 * 60 * 1000,
+        res: innerRes,
+      });
+
       const existingRows = (await sql`
         SELECT * FROM sammi_users WHERE contact_norm = ${norm} LIMIT 1
       `) as DbUserRow[];
@@ -514,16 +606,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         }
         if (user.password_hash) {
           if (!verifyPassword(data.password, user.password_hash)) {
-            throw new ApiError(401, 'invalid_password', 'Неверный пароль. Проверьте данные и попробуйте снова.');
+            throw new ApiError(401, 'invalid_credentials', 'Неверный логин или пароль. Проверьте данные и попробуйте снова.');
           }
         } else {
-          // First-time sign-in for Chief Owner or a pre-granted partner account: bind their real password!
+          // Never allow unauthenticated first-login claiming of admin/OWNER accounts
+          if (isOwner || user.role === 'admin') {
+            const expectedBootstrap = process.env.OWNER_BOOTSTRAP_SECRET?.trim();
+            const providedBootstrap = typeof payload.bootstrapSecret === 'string' ? payload.bootstrapSecret.trim() : '';
+            if (!expectedBootstrap || !providedBootstrap || !timingSafeStringEqual(providedBootstrap, expectedBootstrap)) {
+              throw new ApiError(
+                403,
+                'owner_setup_locked',
+                'Первичная активация аккаунта администратора защищена на уровне сервера.',
+              );
+            }
+          }
+          // Pre-granted partner account: bind their real password on first sign-in
           const nextHash = hashPassword(data.password);
           const nextName =
             isOwner
               ? user.name
               : data.nickname && data.nickname.length >= 2
-                ? data.nickname
+                ? sanitizeText(data.nickname, 80)
                 : user.name;
           const updated = (await sql`
             UPDATE sammi_users
@@ -534,21 +638,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           user = updated[0]!;
         }
       } else {
-        if (action === 'auth_login' && !isOwner) {
+        if (action === 'auth_login') {
           throw new ApiError(
-            404,
-            'account_not_found',
-            'Аккаунт с этим email/телефоном не найден. Переключитесь на регистрацию.',
+            401,
+            'invalid_credentials',
+            'Неверный логин или пароль. Проверьте данные или переключитесь на регистрацию.',
           );
         }
         const newId = isOwner ? 'usr-owner-symbat' : generateId('usr');
         const pwHash = hashPassword(data.password);
         const displayName =
           data.nickname && data.nickname.length >= 2
-            ? data.nickname
+            ? sanitizeText(data.nickname, 80)
             : isOwner
               ? 'Symbat (Главный администратор)'
-              : data.contact.split('@')[0] || 'Пользователь';
+              : sanitizeText(data.contact.split('@')[0] || 'Пользователь', 80);
         const role = isOwner ? 'admin' : 'buyer';
         const initialExtra: Record<string, unknown> = {};
         if (data.gender) initialExtra.gender = data.gender;
@@ -601,7 +705,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         savedStandardSize: z.enum(['XS', 'S', 'M', 'L', 'XL', 'XXL']).optional(),
         savedMeasurements: z.record(z.unknown()).optional(),
         addresses: z.array(z.record(z.unknown())).max(20).optional(),
-        favorites: z.array(z.string()).max(200).optional(),
+        favorites: z.array(z.string().max(128)).max(200).optional(),
         hasSeenSizePrompt: z.boolean().optional(),
       });
       const p = schema.parse(payload);
@@ -612,16 +716,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const nextExtra: Record<string, unknown> = { ...prevExtra };
       if (p.gender !== undefined) nextExtra.gender = p.gender;
       if (p.weightKg !== undefined) nextExtra.weightKg = p.weightKg;
-      if (p.avatarUrl !== undefined) nextExtra.avatarUrl = p.avatarUrl;
-      if (p.facePhotoUrl !== undefined) nextExtra.facePhotoUrl = p.facePhotoUrl;
+      if (p.avatarUrl !== undefined) {
+        if (p.avatarUrl === '') {
+          delete nextExtra.avatarUrl;
+        } else {
+          const safeAvatar = sanitizeMediaUrl(p.avatarUrl);
+          if (!safeAvatar) throw new ApiError(400, 'invalid_media_url', 'Некорректная ссылка на фото профиля.');
+          nextExtra.avatarUrl = safeAvatar;
+        }
+      }
+      if (p.facePhotoUrl !== undefined) {
+        if (p.facePhotoUrl === '') {
+          delete nextExtra.facePhotoUrl;
+        } else {
+          const safeFace = sanitizeMediaUrl(p.facePhotoUrl);
+          if (!safeFace) throw new ApiError(400, 'invalid_media_url', 'Некорректная ссылка на фото.');
+          nextExtra.facePhotoUrl = safeFace;
+        }
+      }
 
       const updatedRows = (await sql`
         UPDATE sammi_users
         SET
-          name = COALESCE(${p.name ?? null}, name),
-          email = COALESCE(${p.email ? p.email : null}, email),
-          phone = COALESCE(${p.phone ? p.phone : null}, phone),
-          city = COALESCE(${p.city ?? null}, city),
+          name = COALESCE(${p.name ? sanitizeText(p.name, 120) : null}, name),
+          email = COALESCE(${p.email ? sanitizeText(p.email, 160) : null}, email),
+          phone = COALESCE(${p.phone ? sanitizeText(p.phone, 40) : null}, phone),
+          city = COALESCE(${p.city ? sanitizeText(p.city, 80) : null}, city),
           saved_standard_size = COALESCE(${p.savedStandardSize ?? null}, saved_standard_size),
           saved_measurements = COALESCE(${p.savedMeasurements ? JSON.stringify(p.savedMeasurements) : null}::jsonb, saved_measurements),
           addresses = COALESCE(${p.addresses ? JSON.stringify(p.addresses) : null}::jsonb, addresses),
@@ -639,6 +759,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     if (action === 'change_password') {
       const u = requireUser(authUser);
+      await enforceRateLimit({
+        bucket: 'change_pw',
+        key: `${u.id}:${clientIp}`,
+        limit: 6,
+        windowMs: 15 * 60 * 1000,
+        res: innerRes,
+      });
       const schema = z.object({
         currentPassword: z.string().min(1).max(128),
         newPassword: z.string().min(6, 'Новый пароль должен быть минимум 6 символов.').max(128),
@@ -656,20 +783,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     // =========================================================================
-    // 3. SAVED DESIGNS (CREATE)
+    // 3. SAVED DESIGNS (CREATE — STRICT OWNER-ONLY IDOR PROTECTION)
     // =========================================================================
     if (action === 'save_design') {
       const u = requireUser(authUser);
       const design = payload.design as Record<string, unknown> | undefined;
-      if (!design || typeof design.id !== 'string') {
+      if (!design || typeof design.id !== 'string' || !/^[a-zA-Z0-9_-]{2,128}$/.test(design.id)) {
         throw new ApiError(400, 'invalid_design', 'Некорректные данные дизайна.');
+      }
+      const existingRows = (await sql`
+        SELECT user_id FROM sammi_designs WHERE id = ${design.id} LIMIT 1
+      `) as Array<{ user_id: string }>;
+      if (existingRows[0] && existingRows[0].user_id !== u.id && u.role !== 'admin') {
+        throw new ApiError(403, 'forbidden', 'Нельзя перезаписывать чужой дизайн.');
+      }
+      const sanitizedDesign: Record<string, unknown> = { ...design };
+      if (typeof sanitizedDesign.referenceImageUrl === 'string' && sanitizedDesign.referenceImageUrl) {
+        sanitizedDesign.referenceImageUrl = sanitizeMediaUrl(sanitizedDesign.referenceImageUrl) ?? null;
+      }
+      if (typeof sanitizedDesign.title === 'string') {
+        sanitizedDesign.title = sanitizeText(sanitizedDesign.title, 160);
       }
       await sql`
         INSERT INTO sammi_designs (id, user_id, data, updated_at)
-        VALUES (${design.id}, ${u.id}, ${JSON.stringify(design)}::jsonb, NOW())
-        ON CONFLICT (id) DO UPDATE SET data = ${JSON.stringify(design)}::jsonb, updated_at = NOW()
+        VALUES (${design.id}, ${u.id}, ${JSON.stringify(sanitizedDesign)}::jsonb, NOW())
+        ON CONFLICT (id) DO UPDATE
+          SET data = ${JSON.stringify(sanitizedDesign)}::jsonb, updated_at = NOW()
+          WHERE sammi_designs.user_id = ${u.id} OR ${u.role === 'admin'}
       `;
-      innerRes.status(200).json({ ok: true, design });
+      innerRes.status(200).json({ ok: true, design: sanitizedDesign });
       return;
     }
 
@@ -683,27 +825,58 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     // =========================================================================
-    // 4. BUY PRODUCTS (STRICTLY PARTNERS & OWNER ONLY!)
+    // 4. BUY PRODUCTS (STRICTLY PARTNERS & OWNER ONLY + OWNERSHIP GUARD)
     // =========================================================================
     if (action === 'publish_product') {
       const u = requirePartner(authUser);
       const prod = payload.product as Record<string, unknown> | undefined;
-      if (!prod || typeof prod.title !== 'string' || prod.title.trim().length < 2) {
+      if (
+        !prod ||
+        typeof prod.title !== 'string' ||
+        prod.title.trim().length < 2 ||
+        typeof prod.priceKzt !== 'number' ||
+        !Number.isFinite(prod.priceKzt) ||
+        prod.priceKzt <= 0 ||
+        prod.priceKzt > 100_000_000
+      ) {
         throw new ApiError(400, 'invalid_product', 'Укажите корректное название и цену товара.');
       }
-      const id = typeof prod.id === 'string' && prod.id.trim() ? prod.id : generateId('prod');
+      const id =
+        typeof prod.id === 'string' && /^[a-zA-Z0-9_-]{2,128}$/.test(prod.id.trim())
+          ? prod.id.trim()
+          : generateId('prod');
+
+      // Prevent IDOR: a partner cannot hijack or overwrite another store's product!
+      const existingRows = (await sql`
+        SELECT owner_contact_norm, data FROM sammi_products WHERE id = ${id} LIMIT 1
+      `) as Array<{ owner_contact_norm: string; data: Record<string, unknown> }>;
+      const existing = existingRows[0];
+      if (existing && u.role !== 'admin' && existing.owner_contact_norm !== u.contact_norm) {
+        throw new ApiError(403, 'forbidden', 'Редактировать товар может только его владелец или OWNER.');
+      }
+
       const now = new Date().toISOString();
-      const record = {
+      const preservedReviews = existing && Array.isArray(existing.data.reviews) ? existing.data.reviews : [];
+      const record: Record<string, unknown> = {
         ...prod,
         id,
-        ownerContact: u.contact_norm,
-        reviews: Array.isArray(prod.reviews) ? prod.reviews : [],
-        createdAt: typeof prod.createdAt === 'string' ? prod.createdAt : now,
+        title: sanitizeText(prod.title, 140),
+        description: sanitizeText(prod.description, 2000),
+        priceKzt: Math.round(prod.priceKzt),
+        ownerContact: existing ? existing.owner_contact_norm : u.contact_norm,
+        instagramUrl: sanitizeExternalUrl(prod.instagramUrl),
+        tiktokUrl: sanitizeExternalUrl(prod.tiktokUrl),
+        kaspiQrDataUrl: sanitizeMediaUrl(prod.kaspiQrDataUrl),
+        photos: sanitizeProductPhotos(prod.photos),
+        reviews: preservedReviews,
+        createdAt: existing && typeof existing.data.createdAt === 'string' ? existing.data.createdAt : now,
       };
       await sql`
         INSERT INTO sammi_products (id, owner_contact_norm, data, updated_at)
         VALUES (${id}, ${u.contact_norm}, ${JSON.stringify(record)}::jsonb, NOW())
-        ON CONFLICT (id) DO UPDATE SET data = ${JSON.stringify(record)}::jsonb, updated_at = NOW()
+        ON CONFLICT (id) DO UPDATE
+          SET data = ${JSON.stringify(record)}::jsonb, updated_at = NOW()
+          WHERE sammi_products.owner_contact_norm = ${u.contact_norm} OR ${u.role === 'admin'}
       `;
       innerRes.status(200).json({ ok: true, product: record });
       return;
@@ -727,20 +900,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     // =========================================================================
     if (action === 'register_atelier') {
       const u = requireUser(authUser);
+      await enforceRateLimit({
+        bucket: 'reg_atelier',
+        key: u.id,
+        limit: 5,
+        windowMs: 60 * 60 * 1000,
+        res: innerRes,
+      });
       const app = payload.atelier as Record<string, unknown> | undefined;
       if (!app || typeof app.name !== 'string' || app.name.trim().length < 2) {
         throw new ApiError(400, 'invalid_atelier', 'Укажите название ателье или производителя.');
       }
       const id = generateId('at');
       const status = u.role === 'admin' ? 'approved' : 'pending';
+      // Non-admin applicants are ALWAYS bound to their own authenticated account
       const ownerContactNorm =
-        typeof app.contactEmail === 'string' && app.contactEmail.includes('@')
+        u.role === 'admin' && typeof app.contactEmail === 'string' && app.contactEmail.includes('@')
           ? normalizeContact(app.contactEmail)
           : u.contact_norm;
-      const record = {
+      const record: Record<string, unknown> = {
         ...app,
         id,
+        name: sanitizeText(app.name, 140),
+        description: sanitizeText(app.description, 2000),
+        city: sanitizeText(app.city || 'Алматы', 80),
         ownerContact: ownerContactNorm,
+        instagramUrl: sanitizeExternalUrl(app.instagramUrl),
+        tiktokUrl: sanitizeExternalUrl(app.tiktokUrl),
+        twoGisUrl: sanitizeExternalUrl(app.twoGisUrl),
+        videoUrl: sanitizeExternalUrl(app.videoUrl),
+        logoUrl: sanitizeMediaUrl(app.logoUrl),
+        kaspiQrDataUrl: sanitizeMediaUrl(app.kaspiQrDataUrl),
+        portfolio: sanitizeAtelierPortfolio(app.portfolio),
         reviews: [],
         completedOrders: 0,
         verificationStatus: status,
@@ -766,13 +957,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       if (u.role !== 'admin' && existing.owner_contact_norm !== u.contact_norm) {
         throw new ApiError(403, 'forbidden', 'Редактировать профиль может только владелец ателье или администратор.');
       }
-      // Protect verificationStatus from non-admin modification
-      const safePatch = { ...patch };
+      // Protect immutable / privileged fields and sanitize URLs
+      const safePatch: Record<string, unknown> = { ...patch };
+      delete safePatch.id;
+      delete safePatch.ownerContact;
+      delete safePatch.reviews;
       if (u.role !== 'admin') {
         delete safePatch.verificationStatus;
         delete safePatch.completedOrders;
-        delete safePatch.id;
+        delete safePatch.rejectionNote;
       }
+      if ('instagramUrl' in safePatch) safePatch.instagramUrl = sanitizeExternalUrl(safePatch.instagramUrl);
+      if ('tiktokUrl' in safePatch) safePatch.tiktokUrl = sanitizeExternalUrl(safePatch.tiktokUrl);
+      if ('twoGisUrl' in safePatch) safePatch.twoGisUrl = sanitizeExternalUrl(safePatch.twoGisUrl);
+      if ('videoUrl' in safePatch) safePatch.videoUrl = sanitizeExternalUrl(safePatch.videoUrl);
+      if ('logoUrl' in safePatch) safePatch.logoUrl = sanitizeMediaUrl(safePatch.logoUrl);
+      if ('kaspiQrDataUrl' in safePatch) safePatch.kaspiQrDataUrl = sanitizeMediaUrl(safePatch.kaspiQrDataUrl);
+      if ('portfolio' in safePatch) safePatch.portfolio = sanitizeAtelierPortfolio(safePatch.portfolio);
+      if (typeof safePatch.name === 'string') safePatch.name = sanitizeText(safePatch.name, 140);
+      if (typeof safePatch.description === 'string') safePatch.description = sanitizeText(safePatch.description, 2000);
+
       const updated = { ...existing.data, ...safePatch, id: atelierId };
       await sql`
         UPDATE sammi_ateliers SET data = ${JSON.stringify(updated)}::jsonb, updated_at = NOW()
@@ -783,31 +987,156 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     // =========================================================================
-    // 6. ORDERS & HONEST KASPI PAYMENTS (Guest BUY + Signed-in CREATE/BUY)
+    // 6. ORDERS & HONEST KASPI PAYMENTS (SERVER-VERIFIED PRICING & OWNERSHIP)
     // =========================================================================
     if (action === 'create_order') {
-      const rawOrder = payload.order as Record<string, unknown> | undefined;
-      if (!rawOrder || typeof rawOrder.totalKzt !== 'number' || rawOrder.totalKzt <= 0) {
-        throw new ApiError(400, 'invalid_order', 'Некорректные данные заказа.');
-      }
+      await enforceRateLimit({
+        bucket: 'create_order',
+        key: clientIp,
+        limit: 15,
+        windowMs: 10 * 60 * 1000,
+        res: innerRes,
+      });
+
+      const OrderInputSchema = z.object({
+        orderType: z.enum(['ready_made', 'custom_design']).default('ready_made'),
+        isGuestOrder: z.boolean().optional(),
+        buyerName: z.string().trim().min(1).max(120),
+        buyerEmail: z.string().trim().max(160).optional().default(''),
+        buyerPhone: z.string().trim().min(4).max(40),
+        authorAge: z.number().int().min(5).max(120).optional(),
+        parentName: z.string().trim().max(120).optional(),
+        parentPhone: z.string().trim().max(40).optional(),
+        parentConsentConfirmed: z.boolean().optional(),
+        deliveryMode: z.enum(['delivery', 'pickup']).optional().default('delivery'),
+        deliveryCity: z.string().trim().min(1).max(80),
+        deliveryAddress: z.string().trim().min(1).max(300),
+        deliveryNotes: z.string().trim().max(500).optional(),
+        atelierId: z.string().trim().max(128).optional().default(''),
+        atelierName: z.string().trim().max(140).optional(),
+        kaspiPhone: z.string().trim().max(40).optional(),
+        kaspiQrDataUrl: z.string().max(3_000_000).optional(),
+        paymentMethod: z.enum(['kaspi_qr', 'kaspi_pay', 'card', 'invoice']).default('kaspi_qr'),
+        subtotalKzt: z.number().min(0).max(100_000_000).optional(),
+        deliveryKzt: z.number().min(0).max(1_000_000).optional().default(0),
+        totalKzt: z.number().min(1).max(100_000_000),
+        items: z
+          .array(
+            z.object({
+              productId: z.string().trim().min(1).max(128),
+              title: z.string().trim().max(160).optional(),
+              size: z.string().trim().max(24),
+              color: z.string().trim().max(60).optional(),
+              priceKzt: z.number().min(1).max(100_000_000).optional(),
+              quantity: z.number().int().min(1).max(99),
+              photo: z.string().max(3_000_000).optional(),
+            }),
+          )
+          .max(50)
+          .optional(),
+        customDesign: z.record(z.unknown()).optional(),
+      });
+
+      const parsedOrder = OrderInputSchema.parse(payload.order);
       const now = new Date().toISOString();
       const orderId = generateId('ord');
       const orderNumber = generateOrderNumber();
       const qrToken = crypto.randomBytes(16).toString('hex');
-      const atelierId = String(rawOrder.atelierId || 'buy-seller');
+
+      let verifiedSubtotalKzt = 0;
+      const verifiedDeliveryKzt = 0;
+      let resolvedAtelierId = parsedOrder.atelierId || 'buy-seller';
+      let resolvedAtelierName = sanitizeText(parsedOrder.atelierName || 'Продавец SAMMI', 140);
+      let resolvedKaspiPhone = parsedOrder.kaspiPhone ? sanitizeText(parsedOrder.kaspiPhone, 40) : undefined;
+      let resolvedKaspiQr = sanitizeMediaUrl(parsedOrder.kaspiQrDataUrl);
+      let verifiedItems: Array<Record<string, unknown>> | undefined;
+
+      if (parsedOrder.orderType === 'ready_made') {
+        if (!parsedOrder.items || parsedOrder.items.length === 0) {
+          throw new ApiError(400, 'empty_order', 'Корзина пуста. Добавьте хотя бы один товар.');
+        }
+        const productIds = Array.from(new Set(parsedOrder.items.map((it) => it.productId)));
+        const prodRows = (await sql`
+          SELECT id, data FROM sammi_products WHERE id = ANY(${productIds})
+        `) as Array<{ id: string; data: Record<string, unknown> }>;
+        const prodMap = new Map(prodRows.map((r) => [r.id, r.data]));
+
+        verifiedItems = [];
+        for (const item of parsedOrder.items) {
+          const dbProd = prodMap.get(item.productId);
+          if (!dbProd) {
+            throw new ApiError(400, 'product_not_found', 'Один из товаров в корзине не найден в каталоге.');
+          }
+          const dbPrice = Number(dbProd.priceKzt);
+          if (!Number.isFinite(dbPrice) || dbPrice <= 0) {
+            throw new ApiError(400, 'invalid_product_price', 'У товара не указана корректная цена.');
+          }
+          verifiedSubtotalKzt += Math.round(dbPrice) * item.quantity;
+          const dbPhotos = Array.isArray(dbProd.photos) ? (dbProd.photos as Array<Record<string, unknown>>) : [];
+          const firstPhoto = typeof dbPhotos[0]?.url === 'string' ? sanitizeMediaUrl(dbPhotos[0].url) : undefined;
+          verifiedItems.push({
+            productId: item.productId,
+            title: sanitizeText(dbProd.title, 160),
+            size: sanitizeText(item.size, 24),
+            color: sanitizeText(item.color ?? '', 60),
+            priceKzt: Math.round(dbPrice),
+            quantity: item.quantity,
+            photo: firstPhoto ?? sanitizeMediaUrl(item.photo),
+          });
+          if (verifiedItems.length === 1) {
+            if (typeof dbProd.manufacturerId === 'string' && dbProd.manufacturerId) {
+              resolvedAtelierId = dbProd.manufacturerId;
+            }
+            if (typeof dbProd.manufacturerName === 'string' && dbProd.manufacturerName) {
+              resolvedAtelierName = sanitizeText(dbProd.manufacturerName, 140);
+            }
+            if (typeof dbProd.kaspiPhone === 'string' && dbProd.kaspiPhone) {
+              resolvedKaspiPhone = sanitizeText(dbProd.kaspiPhone, 40);
+            }
+            if (typeof dbProd.kaspiQrDataUrl === 'string' && dbProd.kaspiQrDataUrl) {
+              resolvedKaspiQr = sanitizeMediaUrl(dbProd.kaspiQrDataUrl);
+            }
+          }
+        }
+      } else {
+        // Custom design order: verify assigned approved atelier & price floor
+        if (resolvedAtelierId && resolvedAtelierId !== 'buy-seller') {
+          const atRows = (await sql`
+            SELECT id, data FROM sammi_ateliers WHERE id = ${resolvedAtelierId} AND verification_status = 'approved' LIMIT 1
+          `) as Array<{ id: string; data: Record<string, unknown> }>;
+          const at = atRows[0]?.data;
+          if (!at) {
+            throw new ApiError(400, 'atelier_not_found', 'Выбранное ателье не найдено или не одобрено.');
+          }
+          const minPrice = Math.max(1000, Number(at.baseTailoringKzt) || 5000);
+          verifiedSubtotalKzt = Math.max(minPrice, Math.round(parsedOrder.totalKzt));
+          resolvedAtelierName = sanitizeText(at.name, 140) || resolvedAtelierName;
+          resolvedKaspiPhone =
+            typeof at.kaspiPhone === 'string' && at.kaspiPhone
+              ? sanitizeText(at.kaspiPhone, 40)
+              : typeof at.contactPhone === 'string'
+                ? sanitizeText(at.contactPhone, 40)
+                : resolvedKaspiPhone;
+          resolvedKaspiQr = sanitizeMediaUrl(at.kaspiQrDataUrl) ?? resolvedKaspiQr;
+        } else {
+          verifiedSubtotalKzt = Math.max(1000, Math.round(parsedOrder.totalKzt));
+        }
+      }
+
+      const verifiedTotalKzt = verifiedSubtotalKzt + verifiedDeliveryKzt;
 
       // Generate scalable partner public order code (e.g. A-1, B-12, AA-864)
       let publicOrderCode = orderNumber;
       const brandSeqRows = (await sql`
         UPDATE sammi_brands SET order_seq = order_seq + 1, updated_at = NOW()
-        WHERE id = ${atelierId} OR owner_contact_norm = ${normalizeContact(atelierId)}
+        WHERE id = ${resolvedAtelierId} OR owner_contact_norm = ${normalizeContact(resolvedAtelierId)}
         RETURNING partner_code, order_seq
       `) as Array<{ partner_code: string; order_seq: number }>;
       if (brandSeqRows[0]) {
         publicOrderCode = formatPublicOrderCode(brandSeqRows[0].partner_code, brandSeqRows[0].order_seq);
       } else {
         const ordCountRows = (await sql`
-          SELECT count(*)::int AS cnt FROM sammi_orders WHERE atelier_id = ${atelierId}
+          SELECT count(*)::int AS cnt FROM sammi_orders WHERE atelier_id = ${resolvedAtelierId}
         `) as Array<{ cnt: number }>;
         const nextSeq = (Number(ordCountRows[0]?.cnt) || 0) + 1;
         publicOrderCode = formatPublicOrderCode('A', nextSeq);
@@ -815,14 +1144,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
       const buyerContactNorm = authUser
         ? authUser.contact_norm
-        : normalizeContact(String(rawOrder.buyerPhone || rawOrder.buyerEmail || 'guest'));
+        : normalizeContact(String(parsedOrder.buyerPhone || parsedOrder.buyerEmail || 'guest'));
 
       const orderRecord = {
-        ...rawOrder,
         id: orderId,
         orderNumber,
         publicOrderCode,
         qrToken,
+        orderType: parsedOrder.orderType,
+        isGuestOrder: !authUser,
+        buyerName: sanitizeText(parsedOrder.buyerName, 120),
+        buyerEmail: sanitizeText(parsedOrder.buyerEmail, 160),
+        buyerPhone: sanitizeText(parsedOrder.buyerPhone, 40),
+        ...(parsedOrder.authorAge !== undefined ? { authorAge: parsedOrder.authorAge } : {}),
+        ...(parsedOrder.parentName ? { parentName: sanitizeText(parsedOrder.parentName, 120) } : {}),
+        ...(parsedOrder.parentPhone ? { parentPhone: sanitizeText(parsedOrder.parentPhone, 40) } : {}),
+        ...(parsedOrder.parentConsentConfirmed !== undefined
+          ? { parentConsentConfirmed: parsedOrder.parentConsentConfirmed }
+          : {}),
+        deliveryMode: parsedOrder.deliveryMode,
+        deliveryCity: sanitizeText(parsedOrder.deliveryCity, 80),
+        deliveryAddress: sanitizeText(parsedOrder.deliveryAddress, 300),
+        ...(parsedOrder.deliveryNotes ? { deliveryNotes: sanitizeText(parsedOrder.deliveryNotes, 500) } : {}),
+        atelierId: resolvedAtelierId,
+        atelierName: resolvedAtelierName,
+        ...(resolvedKaspiPhone ? { kaspiPhone: resolvedKaspiPhone } : {}),
+        ...(resolvedKaspiQr ? { kaspiQrDataUrl: resolvedKaspiQr } : {}),
+        ...(verifiedItems ? { items: verifiedItems } : {}),
+        ...(parsedOrder.customDesign ? { customDesign: parsedOrder.customDesign } : {}),
+        subtotalKzt: verifiedSubtotalKzt,
+        deliveryKzt: verifiedDeliveryKzt,
+        totalKzt: verifiedTotalKzt,
+        paymentMethod: parsedOrder.paymentMethod,
         paymentStatus: 'pending',
         fulfillmentStatus: 'pending_confirmation',
         atelierDecision: 'pending',
@@ -834,18 +1187,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         id: paymentId,
         orderId,
         orderNumber,
-        provider: rawOrder.paymentMethod === 'kaspi_pay' ? 'Kaspi Pay' : 'Kaspi QR / Перевод',
-        method: rawOrder.paymentMethod || 'kaspi_qr',
-        amountKzt: rawOrder.totalKzt,
+        provider: parsedOrder.paymentMethod === 'kaspi_pay' ? 'Kaspi Pay' : 'Kaspi QR / Перевод',
+        method: parsedOrder.paymentMethod,
+        amountKzt: verifiedTotalKzt,
         status: 'pending',
         reference: `KSP-${orderNumber.slice(-4)}`,
+        ...(resolvedKaspiPhone ? { kaspiRecipient: resolvedKaspiPhone } : {}),
         createdAt: now,
       };
 
-      const atelierIdForInsert = String(rawOrder.atelierId || 'buy-seller');
       await sql`
         INSERT INTO sammi_orders (id, order_number, buyer_user_id, buyer_contact_norm, atelier_id, data)
-        VALUES (${orderId}, ${orderNumber}, ${authUser?.id ?? null}, ${buyerContactNorm}, ${atelierIdForInsert}, ${JSON.stringify(orderRecord)}::jsonb)
+        VALUES (${orderId}, ${orderNumber}, ${authUser?.id ?? null}, ${buyerContactNorm}, ${resolvedAtelierId}, ${JSON.stringify(orderRecord)}::jsonb)
       `;
       await sql`
         INSERT INTO sammi_payments (id, order_id, data)
@@ -861,13 +1214,48 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     if (action === 'mark_kaspi_sent') {
-      const orderId = typeof payload.orderId === 'string' ? payload.orderId : '';
+      await enforceRateLimit({
+        bucket: 'mark_kaspi',
+        key: clientIp,
+        limit: 15,
+        windowMs: 10 * 60 * 1000,
+        res: innerRes,
+      });
+      const orderId = typeof payload.orderId === 'string' ? payload.orderId.trim() : '';
+      const qrTokenParam = typeof payload.qrToken === 'string' ? payload.qrToken.trim() : '';
       if (!orderId) throw new ApiError(400, 'invalid_id', 'Не указан ID заказа.');
-      const rows = (await sql`SELECT data FROM sammi_orders WHERE id = ${orderId} LIMIT 1`) as Array<{
+      const rows = (await sql`
+        SELECT buyer_user_id, buyer_contact_norm, data FROM sammi_orders WHERE id = ${orderId} LIMIT 1
+      `) as Array<{
+        buyer_user_id: string | null;
+        buyer_contact_norm: string | null;
         data: Record<string, unknown>;
       }>;
       const existing = rows[0];
       if (!existing) throw new ApiError(404, 'not_found', 'Заказ не найден.');
+
+      const isAdminCaller = authUser?.role === 'admin';
+      const isAuthenticatedBuyer = Boolean(
+        authUser &&
+          ((existing.buyer_user_id && existing.buyer_user_id === authUser.id) ||
+            (existing.buyer_contact_norm && existing.buyer_contact_norm === authUser.contact_norm)),
+      );
+      const storedQrToken = typeof existing.data.qrToken === 'string' ? existing.data.qrToken : '';
+      const hasValidQrToken = Boolean(qrTokenParam && storedQrToken && timingSafeStringEqual(qrTokenParam, storedQrToken));
+
+      if (!isAdminCaller && !isAuthenticatedBuyer && !hasValidQrToken) {
+        throw new ApiError(403, 'forbidden', 'Подтвердить отправку оплаты может только владелец этого заказа.');
+      }
+
+      const currentStatus = String(existing.data.paymentStatus || 'pending');
+      if (currentStatus === 'pending_verification') {
+        innerRes.status(200).json({ ok: true, order: existing.data });
+        return;
+      }
+      if (currentStatus !== 'pending') {
+        throw new ApiError(409, 'invalid_payment_state', 'Статус оплаты этого заказа уже обработан.');
+      }
+
       const updatedOrder = {
         ...existing.data,
         paymentStatus: 'pending_verification',
@@ -897,11 +1285,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       if (!existing) throw new ApiError(404, 'not_found', 'Заказ не найден.');
 
       if (u.role !== 'admin') {
-        const owned = (await sql`
+        const ownedAtelier = (await sql`
           SELECT id FROM sammi_ateliers WHERE id = ${existing.atelier_id} AND owner_contact_norm = ${u.contact_norm} LIMIT 1
         `) as Array<{ id: string }>;
-        if (owned.length === 0) {
-          throw new ApiError(403, 'forbidden', 'Управлять заказом может только назначенное ателье или администратор.');
+        const ownedBrand =
+          ownedAtelier.length === 0
+            ? ((await sql`
+                SELECT id FROM sammi_brands WHERE id = ${existing.atelier_id} AND owner_contact_norm = ${u.contact_norm} LIMIT 1
+              `) as Array<{ id: string }>)
+            : [];
+        if (ownedAtelier.length === 0 && ownedBrand.length === 0) {
+          throw new ApiError(403, 'forbidden', 'Управлять заказом может только назначенный партнёр или администратор.');
         }
       }
 
@@ -914,7 +1308,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         updatedOrder = {
           ...updatedOrder,
           atelierDecision: decision,
-          atelierRejectionReason: typeof payload.reason === 'string' ? payload.reason : undefined,
+          atelierRejectionReason: typeof payload.reason === 'string' ? sanitizeText(payload.reason, 400) : undefined,
           fulfillmentStatus:
             decision === 'accepted' && existingData.fulfillmentStatus === 'pending_confirmation'
               ? 'confirmed'
@@ -936,6 +1330,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         }
         updatedOrder = { ...updatedOrder, fulfillmentStatus: status };
       } else if (action === 'verify_payment') {
+        if (existingData.paymentStatus === 'refunded' && u.role !== 'admin') {
+          throw new ApiError(409, 'invalid_payment_state', 'Возвращённый платёж нельзя повторно подтвердить.');
+        }
         updatedOrder = {
           ...updatedOrder,
           paymentStatus: 'paid',
@@ -964,29 +1361,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     // =========================================================================
-    // 7. REAL BUYER REVIEWS (Products & Ateliers)
+    // 7. REAL BUYER REVIEWS (RATE-LIMITED & SANITIZED)
     // =========================================================================
     if (action === 'add_product_review') {
+      await enforceRateLimit({
+        bucket: 'review_ip',
+        key: clientIp,
+        limit: 8,
+        windowMs: 15 * 60 * 1000,
+        res: innerRes,
+      });
       const schema = z.object({
-        productId: z.string().min(1),
+        productId: z.string().min(1).max(128),
         author: z.string().trim().min(1).max(80),
         rating: z.number().int().min(1).max(5),
         comment: z.string().trim().min(1).max(1000),
       });
       const r = schema.parse(payload);
+      const cleanAuthor = sanitizeText(authUser ? authUser.name : r.author, 80);
+      const cleanComment = sanitizeText(r.comment, 1000);
       const rows = (await sql`SELECT data FROM sammi_products WHERE id = ${r.productId} LIMIT 1`) as Array<{
         data: Record<string, unknown>;
       }>;
       const existing = rows[0];
       if (!existing) throw new ApiError(404, 'not_found', 'Товар не найден.');
+      const prevReviews = Array.isArray(existing.data.reviews)
+        ? (existing.data.reviews as Array<Record<string, unknown>>)
+        : [];
+      if (prevReviews.slice(0, 5).some((rev) => rev.comment === cleanComment && rev.author === cleanAuthor)) {
+        throw new ApiError(409, 'duplicate_review', 'Этот отзыв уже опубликован.');
+      }
       const review = {
         id: generateId('rev'),
-        author: r.author,
+        author: cleanAuthor,
         rating: r.rating,
-        comment: r.comment,
+        comment: cleanComment,
         createdAt: new Date().toISOString(),
       };
-      const prevReviews = Array.isArray(existing.data.reviews) ? existing.data.reviews : [];
       const updated = { ...existing.data, reviews: [review, ...prevReviews].slice(0, 200) };
       await sql`
         UPDATE sammi_products SET data = ${JSON.stringify(updated)}::jsonb, updated_at = NOW()
@@ -997,26 +1408,40 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     if (action === 'add_atelier_review') {
+      await enforceRateLimit({
+        bucket: 'review_ip',
+        key: clientIp,
+        limit: 8,
+        windowMs: 15 * 60 * 1000,
+        res: innerRes,
+      });
       const schema = z.object({
-        atelierId: z.string().min(1),
+        atelierId: z.string().min(1).max(128),
         author: z.string().trim().min(1).max(80),
         rating: z.number().int().min(1).max(5),
         comment: z.string().trim().min(1).max(1000),
       });
       const r = schema.parse(payload);
+      const cleanAuthor = sanitizeText(authUser ? authUser.name : r.author, 80);
+      const cleanComment = sanitizeText(r.comment, 1000);
       const rows = (await sql`SELECT data FROM sammi_ateliers WHERE id = ${r.atelierId} LIMIT 1`) as Array<{
         data: Record<string, unknown>;
       }>;
       const existing = rows[0];
       if (!existing) throw new ApiError(404, 'not_found', 'Ателье не найдено.');
+      const prevReviews = Array.isArray(existing.data.reviews)
+        ? (existing.data.reviews as Array<Record<string, unknown>>)
+        : [];
+      if (prevReviews.slice(0, 5).some((rev) => rev.comment === cleanComment && rev.author === cleanAuthor)) {
+        throw new ApiError(409, 'duplicate_review', 'Этот отзыв уже опубликован.');
+      }
       const review = {
         id: generateId('rev'),
-        author: r.author,
+        author: cleanAuthor,
         rating: r.rating,
-        comment: r.comment,
+        comment: cleanComment,
         createdAt: new Date().toISOString(),
       };
-      const prevReviews = Array.isArray(existing.data.reviews) ? existing.data.reviews : [];
       const updated = { ...existing.data, reviews: [review, ...prevReviews].slice(0, 200) };
       await sql`
         UPDATE sammi_ateliers SET data = ${JSON.stringify(updated)}::jsonb, updated_at = NOW()
@@ -1213,6 +1638,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       requireAdmin(authUser);
       const paymentId = String(payload.paymentId || '');
       const status = String(payload.status || '');
+      if (!['pending', 'pending_verification', 'paid', 'refunded'].includes(status)) {
+        throw new ApiError(400, 'invalid_status', 'Недопустимый статус платежа.');
+      }
       const rows = (await sql`SELECT order_id, data FROM sammi_payments WHERE id = ${paymentId} LIMIT 1`) as Array<{
         order_id: string;
         data: Record<string, unknown>;
@@ -1242,6 +1670,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     // =========================================================================
     if (action === 'create_tailoring_request') {
       const u = requireUser(authUser);
+      await enforceRateLimit({
+        bucket: 'tailor_req',
+        key: u.id,
+        limit: 10,
+        windowMs: 15 * 60 * 1000,
+        res: innerRes,
+      });
       const schema = z.object({
         city: z.string().trim().min(2).max(80),
         buyerPhone: z.string().trim().min(6).max(40),
@@ -1445,12 +1880,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const now = new Date().toISOString();
       const orderId = generateId('ord');
       const orderNumber = generateOrderNumber();
+      const qrToken = crypto.randomBytes(16).toString('hex');
       const totalKzt = Number(chosen.proposedPriceKzt) || 25000;
       const design = (existing.design ?? {}) as Record<string, unknown>;
 
       const orderRecord = {
         id: orderId,
         orderNumber,
+        publicOrderCode: orderNumber,
+        qrToken,
         orderType: 'custom_design',
         isGuestOrder: false,
         buyerName: u.name,
@@ -1544,8 +1982,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     // 10. VISIT ANALYTICS, FACE DATA DELETION, BRANDS, STAFF & FINANCE
     // =========================================================================
     if (action === 'ping_visit') {
-      const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId.slice(0, 64) : '';
-      const path = typeof payload.path === 'string' ? payload.path.slice(0, 120) : '/';
+      await enforceRateLimit({
+        bucket: 'ping_visit',
+        key: clientIp,
+        limit: 60,
+        windowMs: 10 * 60 * 1000,
+        res: innerRes,
+      });
+      const sessionId = typeof payload.sessionId === 'string' ? sanitizeText(payload.sessionId, 64) : '';
+      const path = typeof payload.path === 'string' ? sanitizeText(payload.path, 120) : '/';
       if (sessionId.length >= 4) {
         await sql`
           INSERT INTO sammi_analytics_events (session_id, last_path, last_seen_at)
@@ -1577,13 +2022,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     if (action === 'upsert_brand') {
       const u = requirePartner(authUser);
       const b = (payload.brand ?? {}) as Record<string, unknown>;
-      const name = String(b.name || '').trim();
+      const name = sanitizeText(b.name, 140);
       if (name.length < 2) throw new ApiError(400, 'invalid_brand', 'Укажите название магазина / бренда.');
       const existingId = typeof b.id === 'string' && b.id ? b.id : null;
       const ownerNorm =
         u.role === 'admin' && typeof b.ownerContact === 'string' && b.ownerContact.trim()
           ? normalizeContact(b.ownerContact)
           : u.contact_norm;
+
+      const sanitizedBrandPatch: Record<string, unknown> = {
+        name,
+        description: sanitizeText(b.description, 2000),
+        city: sanitizeText(b.city || 'Алматы', 80),
+        address: typeof b.address === 'string' ? sanitizeText(b.address, 240) : undefined,
+        contactPhone: sanitizeText(b.contactPhone, 40),
+        contactEmail: sanitizeText(b.contactEmail || ownerNorm, 160),
+        kaspiPhone: typeof b.kaspiPhone === 'string' ? sanitizeText(b.kaspiPhone, 40) : undefined,
+        logoUrl: sanitizeMediaUrl(b.logoUrl),
+        coverUrl: sanitizeMediaUrl(b.coverUrl),
+        kaspiQrDataUrl: sanitizeMediaUrl(b.kaspiQrDataUrl),
+        instagramUrl: sanitizeExternalUrl(b.instagramUrl),
+        tiktokUrl: sanitizeExternalUrl(b.tiktokUrl),
+        twoGisUrl: sanitizeExternalUrl(b.twoGisUrl),
+        videoUrl: sanitizeExternalUrl(b.videoUrl),
+        photos: sanitizeMediaArray(b.photos, 20),
+      };
 
       if (existingId) {
         const rows = (await sql`SELECT owner_contact_norm, partner_code, status, data FROM sammi_brands WHERE id = ${existingId} LIMIT 1`) as Array<{
@@ -1597,16 +2060,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         if (u.role !== 'admin' && ex.owner_contact_norm !== u.contact_norm) {
           throw new ApiError(403, 'forbidden', 'Редактировать магазин может только его владелец или OWNER.');
         }
+        const nextStatus =
+          u.role === 'admin' && (b.status === 'active' || b.status === 'paused' || b.status === 'blocked')
+            ? b.status
+            : ex.status;
+        const nextPlan =
+          u.role === 'admin' && (b.placementPlan === 'free' || b.placementPlan === 'paid' || b.placementPlan === 'subscription')
+            ? b.placementPlan
+            : ex.data.placementPlan ?? 'free';
         const merged = {
           ...ex.data,
-          ...b,
+          ...sanitizedBrandPatch,
           id: existingId,
           partnerCode: ex.partner_code,
           ownerContact: ex.owner_contact_norm,
-          status: u.role === 'admin' && typeof b.status === 'string' ? b.status : ex.status,
+          placementPlan: nextPlan,
+          status: nextStatus,
         };
         await sql`
-          UPDATE sammi_brands SET data = ${JSON.stringify(merged)}::jsonb, updated_at = NOW() WHERE id = ${existingId}
+          UPDATE sammi_brands SET status = ${nextStatus}, data = ${JSON.stringify(merged)}::jsonb, updated_at = NOW() WHERE id = ${existingId}
         `;
         await logAudit(u.contact_norm, 'update_brand', `Обновлён бренд «${name}»`, existingId);
         innerRes.status(200).json({ ok: true, brand: merged });
@@ -1621,22 +2093,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         id,
         partnerCode,
         ownerContact: ownerNorm,
-        name,
-        logoUrl: typeof b.logoUrl === 'string' ? b.logoUrl : undefined,
-        coverUrl: typeof b.coverUrl === 'string' ? b.coverUrl : undefined,
-        description: String(b.description || ''),
-        city: String(b.city || 'Алматы'),
-        address: typeof b.address === 'string' ? b.address : undefined,
-        contactPhone: String(b.contactPhone || ''),
-        contactEmail: String(b.contactEmail || ownerNorm),
-        kaspiPhone: typeof b.kaspiPhone === 'string' ? b.kaspiPhone : undefined,
-        kaspiQrDataUrl: typeof b.kaspiQrDataUrl === 'string' ? b.kaspiQrDataUrl : undefined,
-        instagramUrl: typeof b.instagramUrl === 'string' ? b.instagramUrl : undefined,
-        tiktokUrl: typeof b.tiktokUrl === 'string' ? b.tiktokUrl : undefined,
-        twoGisUrl: typeof b.twoGisUrl === 'string' ? b.twoGisUrl : undefined,
-        videoUrl: typeof b.videoUrl === 'string' ? b.videoUrl : undefined,
-        photos: Array.isArray(b.photos) ? b.photos : [],
-        placementPlan: b.placementPlan === 'paid' || b.placementPlan === 'subscription' ? b.placementPlan : 'free',
+        ...sanitizedBrandPatch,
+        placementPlan:
+          u.role === 'admin' && (b.placementPlan === 'paid' || b.placementPlan === 'subscription')
+            ? b.placementPlan
+            : 'free',
         status: 'active',
         createdAt: now,
       };
