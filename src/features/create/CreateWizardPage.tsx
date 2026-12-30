@@ -2844,7 +2844,9 @@ export function CreateWizardPage() {
                       {messages.map((m) => (
                         <div key={m.id} className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
                           <div className={`max-w-[90%] rounded-2xl px-3 py-2 text-xs ${m.sender === 'user' ? 'bg-[#2B1419] text-white' : 'bg-[#F4F0EA] text-[#2B1D20]'}`}>
-                            {m.text}
+                            {m.id === 'welcome'
+                              ? 'Опишите идею текстом или загрузите референс — я создам графику изделия, а затем вы сможете точечно редактировать каждую деталь.'
+                              : m.text}
                           </div>
                         </div>
                       ))}

@@ -182,8 +182,8 @@ export function InteractiveGraphicCanvas({
       />
 
       {/* TOP FLOATING CONTROLS inside canvas */}
-      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 pt-3">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="relative z-20 flex items-center justify-between gap-1.5 px-3 pt-2.5 sm:gap-2 sm:pt-3">
+        <div className="hidden flex-wrap items-center gap-1.5 sm:flex">
           {activeSpecsBadges.slice(0, 3).map((b) => (
             <span
               key={b}
@@ -229,7 +229,7 @@ export function InteractiveGraphicCanvas({
       </div>
 
       {/* LEFT FLOATING VERTICAL TOOLBAR (Select / Pan / Zoom / Zones — matching mockup!) */}
-      <div className="absolute left-3 top-[38%] z-20 flex -translate-y-1/2 flex-col gap-1 rounded-2xl border border-[#E5DDD5] bg-white/92 p-1.5 shadow-md backdrop-blur-sm sm:top-1/2">
+      <div className="absolute left-2.5 top-[54%] z-20 flex -translate-y-1/2 flex-col gap-1 rounded-2xl border border-[#E5DDD5] bg-white/92 p-1 shadow-md backdrop-blur-sm sm:left-3 sm:top-1/2 sm:p-1.5">
         <button
           type="button"
           onClick={() => setToolMode('select')}
