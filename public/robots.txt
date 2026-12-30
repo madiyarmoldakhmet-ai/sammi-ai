@@ -1,0 +1,44 @@
+# SAMMI — Fashion-Tech Platform | Create + Buy
+# Open access for search engines and AI assistants (ChatGPT, Claude, Gemini, Perplexity)
+
+User-agent: *
+Allow: /
+Disallow: /api/
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-User
+Allow: /
+
+User-agent: Claude-Web
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+Sitemap: https://sammi-fashion-tech.web.app/sitemap.xml
+# AI-readable product specification & architecture guide:
+# https://sammi-fashion-tech.web.app/llms.txt
+# https://sammi-fashion-tech.web.app/llms-full.txt

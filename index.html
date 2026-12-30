@@ -4,7 +4,28 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#FAF9F6" />
-    <meta name="description" content="SAMMI — Fashion-Tech платформа: Create + Buy. Создавай одежду с AI, выбирай ткань и заказывай пошив или покупай готовые коллекции." />
+    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+    <meta
+      name="description"
+      content="SAMMI — Fashion-Tech платформа Create + Buy (Казахстан). Создавайте индивидуальную одежду с AI и 3D-манекеном (468 фасонов, 223 конструктивных элемента, 45 тканей, 4 ракурса фото) и заказывайте пошив у партнёрских ателье, либо покупайте готовую одежду реальных брендов."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SAMMI" />
+    <meta property="og:title" content="SAMMI — Fashion-Tech Platform | Create + Buy" />
+    <meta
+      property="og:description"
+      content="Ты придумываешь — SAMMI помогает воплотить. AI + 3D конструктор одежды (468 фасонов, 223 элемента, физика ткани, генерация 4 ракурсов) и магазин готовой одежды локальных брендов."
+    />
+    <meta property="og:url" content="https://sammi-fashion-tech.web.app/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SAMMI — Fashion-Tech Platform | Create + Buy" />
+    <meta
+      name="twitter:description"
+      content="AI + 3D конструктор индивидуальной одежды и маркетплейс готовой одежды в Казахстане."
+    />
+    <link rel="canonical" href="https://sammi-fashion-tech.web.app/" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="SAMMI AI Overview (llms.txt)" />
+    <link rel="alternate" type="text/plain" href="/llms-full.txt" title="SAMMI Full Technical Overview (llms-full.txt)" />
     <link rel="icon" href="data:," />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,9 +34,79 @@
       rel="stylesheet"
     />
     <title>SAMMI — Fashion-Tech Platform | Create + Buy</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "SAMMI",
+        "url": "https://sammi-fashion-tech.web.app/",
+        "applicationCategory": "LifestyleApplication",
+        "operatingSystem": "Web",
+        "inLanguage": ["ru", "kk", "en"],
+        "description": "SAMMI — Fashion-Tech платформа Create + Buy: AI + 3D конструктор индивидуальной одежды (468 фасонов, 223 конструктивных элемента, 34 3D-детали, 45 тканей, фотогенерация 4 ракурсов) с пошивом в партнёрских ателье и магазин готовой одежды локальных брендов.",
+        "creator": {
+          "@type": "Organization",
+          "name": "SAMMI",
+          "email": "symbat11.05@icloud.com",
+          "address": {
+            "@type": "PostalAddress",
+            "addressLocality": "Almaty",
+            "addressCountry": "KZ"
+          }
+        }
+      }
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Semantic static fallback replaced immediately by React in browsers; fully readable by AI assistants (ChatGPT, Claude, Gemini, Perplexity) and crawlers without JS -->
+      <main style="max-width:860px;margin:0 auto;padding:32px 20px;font-family:Manrope,system-ui,sans-serif;color:#141312;background:#FAF9F6;line-height:1.6;">
+        <header style="border-bottom:1px solid #e5e2dc;padding-bottom:16px;margin-bottom:24px;">
+          <p style="font-size:12px;letter-spacing:0.18em;text-transform:uppercase;color:#6E1D34;margin:0 0 6px;">Fashion-Tech Platform · Almaty, Kazakhstan · RU / KZ / EN</p>
+          <h1 style="font-family:'Cormorant Garamond',Georgia,serif;font-size:38px;margin:0;">SAMMI — Create + Buy</h1>
+          <p style="margin:8px 0 0;color:#4a4742;">Ты придумываешь — SAMMI помогает воплотить. Единая Fashion-Tech экосистема: AI + 3D конструктор индивидуальной одежды с пошивом в партнёрских ателье и магазин готовой одежды реальных брендов.</p>
+        </header>
+
+        <nav aria-label="Основные разделы SAMMI" style="margin-bottom:24px;">
+          <ul style="list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:14px;">
+            <li><a href="/">Главная</a></li>
+            <li><a href="/create">CREATE — Создать одежду с AI</a></li>
+            <li><a href="/buy">BUY — Купить готовую одежду</a></li>
+            <li><a href="/account">Личный кабинет</a></li>
+            <li><a href="/support">Поддержка и партнёрство</a></li>
+            <li><a href="/llms.txt">Документация для AI (llms.txt)</a></li>
+            <li><a href="/llms-full.txt">Полное техническое описание (llms-full.txt)</a></li>
+          </ul>
+        </nav>
+
+        <section style="margin-bottom:24px;">
+          <h2>1. CREATE — AI + 3D конструктор индивидуальной одежды</h2>
+          <ul>
+            <li><strong>Единый холст без переходов по шагам:</strong> 3D-манекен (женский и мужской, масштабирование по росту, весу и параметрам тела), плавное вращение 360° и по 90° (`0° → 90° → 180° → 270°`), симуляция физики ткани Verlet.</li>
+            <li><strong>Каталог 17 категорий и 468 фасонов:</strong> деним (28), джинсы (41: 5 посадок от ultra low-rise до ultra high-rise + 36 силуэтов), брюки (35), пиджаки и костюмы (26), верхняя одежда (38), футболки и топы (40), рубашки и блузки (28), свитера и трикотаж (28), худи и свитшоты (16), юбки (36), платья (49), шорты (22), комбинезоны (18), спорт (20), база и бельё (13), купальники (12), традиционная одежда (18).</li>
+            <li><strong>Отдельная база конструктивных элементов (10 групп · 223 варианта):</strong> воротники (32), рукава (28), манжеты (17), вырезы (22), карманы (22), застёжки (17), пояса (17), подолы (22), разрезы (12), декор (34) с ортогональным комбинированием (например, Low-rise + Bootcut, High-rise + Barrel, Cropped + Collarless, Boxy + Double-breasted, Longline + Belted).</li>
+            <li><strong>Студия 3D-деталей («Детали»):</strong> 34 перетаскиваемых элемента с реалистичными превью (12 видов пуговиц, 6 видов бантов, 5 карманов, 6 элементов фурнитуры, 5 кутюрных акцентов), настройка цвета и размера, Undo/Redo.</li>
+            <li><strong>Библиотека тканей (45 материалов, 16 цветовых семейств):</strong> выбор сначала по оттенку, затем по конкретной ткани и составу.</li>
+            <li><strong>AI-дизайнер (Gemini 3.5 Flash Lite) + фотогенерация 4 ракурсов (Cloudflare Workers AI FLUX.2-klein-4b + FLUX.1-schnell):</strong> понимание текста и загруженных фото/эскизов, перенос 3D-силуэта и всех установленных пуговиц/бантов/карманов в реалистичное студийное фото без головы (`0°`, `90°`, `180°`, `270°`).</li>
+            <li><strong>Пошив через ателье внутри CREATE:</strong> после «Готово» — Сохранить в личном кабинете, Посмотреть 4 ракурса через генерацию или Приобрести (выбор города и до 3 реальных партнёрских ателье, получение предложений цены и сроков, оплата Kaspi / Kaspi QR / Freedom, 9 статусов производства).</li>
+          </ul>
+        </section>
+
+        <section style="margin-bottom:24px;">
+          <h2>2. BUY — Магазин готовой одежды реальных брендов</h2>
+          <p>Покупка готовых вещей без обязательной регистрации: карточки локальных брендов и магазинов (Instagram, TikTok, 2GIS), нижняя корзина (🤍 → ❤️), самовывоз или доставка, честная политика без выдуманных товаров и фальшивых отзывов.</p>
+        </section>
+
+        <section style="margin-bottom:24px;">
+          <h2>3. Архитектура, безопасность и языки</h2>
+          <p>Стек: React + TypeScript + Vite + Three.js (Firebase Hosting) → Cloudflare Edge Shield WAF + Cloudflare Workers AI (FLUX.2-klein-4b / FLUX.1-schnell) → Vercel Serverless API + Neon Serverless PostgreSQL + Vercel Blob. Три языка интерфейса: Русский (RU), Қазақша (KZ), English (EN). 50 наборов автотестов (468 тестов).</p>
+        </section>
+
+        <footer style="border-top:1px solid #e5e2dc;padding-top:16px;font-size:14px;color:#555;">
+          <p>Хотите стать партнёром SAMMI (магазин, бренд или ателье)? Напишите: <a href="mailto:symbat11.05@icloud.com">symbat11.05@icloud.com</a> · Алматы, Казахстан.</p>
+        </footer>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

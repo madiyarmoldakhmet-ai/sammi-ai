@@ -1,0 +1,71 @@
+# SAMMI — Full Product, UX & Technical Specification (for AI Evaluation)
+
+URL: https://sammi-fashion-tech.web.app
+Backend API Gateway (Cloudflare Edge Shield): https://sammi-shield.sammi-fashion.workers.dev
+Source Code (GitHub Public): https://github.com/madiyarmoldakhmet-ai/sammi-ai
+Owner / Partnership Contact: symbat11.05@icloud.com
+Location: Almaty, Kazakhstan
+Languages: Russian (RU), Kazakh (KZ), English (EN) — full interface switching across Home, Navigation, CREATE, BUY, Account, Support, and Owner/Partner panels.
+
+---
+
+## 1. Product Vision & Architecture
+
+SAMMI is a Fashion-Tech platform combining two distinct user journeys with separate checkout and payment logic:
+1. **BUY (Ready-to-Wear Marketplace):** Browse real partner brands/shops, view product details, add items to the bottom sticky cart (🤍 → ❤️), choose pickup or delivery, and check out via Kaspi / Kaspi QR / Freedom without mandatory registration.
+2. **CREATE (AI + 3D Custom Apparel Studio & Tailoring):** Single-canvas interactive workspace where a registered user (with mandatory gender, height, weight, and body parameters) designs ONE garment at a time using AI chat (text + reference photo/sketch), a 3D cloth-physics mannequin, 468 garment styles, 223 constructive elements, 34 drag-and-drop 3D details, 45 fabrics across 16 color families, 4-angle photorealistic lookbook preview (0°/90°/180°/270°), and sends tailoring requests to up to 3 real partner ateliers in their city.
+
+**Strict Anti-Imitation Policy:**
+- No fake products, fake reviews, fake ateliers, or simulated payments.
+- When no partner shop or atelier is yet onboarded in a category/city, the UI honestly communicates this and offers partner onboarding via `symbat11.05@icloud.com`.
+- Prices are NEVER shown during the CREATE design process; final cost and timeline are proposed by real partner ateliers after clicking "Готово → Приобрести".
+
+---
+
+## 2. CREATE Workspace Capabilities
+
+- **Mandatory Profile & Body Gate:** Gender (female/male), height (cm), weight (kg), chest/waist/hips measurements, email/phone, password, nickname. Saved to PostgreSQL (`Neon`) and editable in `/account`.
+- **3D Interactive Mannequin (Three.js + Verlet Cloth Physics):**
+  - Female model starts in fitted black tank top + short black shorts; male model starts in fitted black shorts.
+  - Dynamically scales to user's height, weight, and gender.
+  - Smooth 360° drag rotation and clockwise 90° step button (`0° → 90° → 180° → 270°`) + Wind gust simulation.
+  - Automatic WebGL-to-Software3DRenderer fallback when GPU/WebGL is unavailable.
+- **17-Category / 468-Style Master Garment Taxonomy (`Фасоны (468)`):**
+  1. Denim (28), 2. Jeans (41: 5 rises `ultra_low`..`ultra_high` + 36 silhouettes including barrel, bootcut, bell-bottom, baggy, wide-leg, mom, cargo, ripped, patchwork), 3. Trousers (35), 4. Blazers & Suits (26), 5. Jackets & Outerwear (38), 6. T-Shirts & Tops (40), 7. Shirts & Blouses (28), 8. Sweaters & Knitwear (28), 9. Hoodies & Sweatshirts (16), 10. Skirts (36), 11. Dresses (49), 12. Shorts (22), 13. Jumpsuits & One-Piece (18), 14. Sportswear & Activewear (20), 15. Undergarments & Base Layers (13), 16. Swimwear (12), 17. Traditional & Special Garments (18, incl. Kimono, Hanbok, Qipao, Abaya, Kaftan, Sari, Kazakh kamzol).
+- **Section 18 — Orthogonal Constructive Elements Database (`Элементы (223)`, 10 Groups):**
+  1. Collars (32), 2. Sleeves (28), 3. Cuffs (17), 4. Necklines (22), 5. Pockets (22), 6. Closures (17), 7. Waistbands & Belts (17), 8. Hems (22), 9. Slits & Vents (12), 10. Decorative Elements (34, multi-select).
+  - Supports arbitrary orthogonal combinations without overwriting: e.g., Jeans (`Low-rise + Flared`, `Low-rise + Straight`, `High-rise + Wide-leg`, `Mid-rise + Baggy`, `Low-rise + Bootcut`, `High-rise + Barrel`) and Blazers (`Cropped + Oversized`, `Fitted + Single-breasted`, `Boxy + Double-breasted`, `Cropped + Collarless`, `Longline + Belted`).
+- **Full-Screen 3D Detail Placement Studio (Green `Детали` button):**
+  - 34 realistic custom-rendered thumbnail accessories across 5 categories: Buttons (12 shapes: round, square, diamond, oval, hexagon, flower, heart, pearl, gold, wood, horn toggle, snap), Bows (6 styles), Pockets (5 styles incl. heart pocket & cargo), Hardware (6 items), Decor (5 items incl. 3D rose rosette, crystal star brooch, crest patch, corset lacing, epaulettes).
+  - Raycast surface placement on the live 3D garment, scale control (`−` / `+`), 16 color swatches, Undo/Redo history, Lock details toggle, and auto-commit on "Готово".
+- **Fabric Library (`Ткани (45)`):**
+  - 2-step color-first selection across 16 color families + material filter (Cotton, Wool, Cashmere, Silk, Linen, Denim, Tweed, Velvet, Eco-leather, Polyester) + search.
+- **Multimodal AI Designer Chat (`Gemini 3.5 Flash Lite`):**
+  - Understands RU/KZ/EN text + uploaded garment photos, Pinterest references, or hand-drawn sketches.
+  - Supports custom artwork print placement directly onto the 3D garment texture (chest, back, bottom-left/right corner) without misinterpreting drawings as literal text.
+  - Local keyword + catalog fallback ensures uninterrupted 3D updates even during upstream LLM spikes.
+- **Photorealistic 4-Angle AI Studio (`AI Фото` + `Посмотреть через генерацию`):**
+  - Captures clean headless 3D canvas snapshots (collarbone-to-shoes/thigh, 512×682) at 0°, 90°, 180°, 270° and feeds them into **Cloudflare Workers AI `FLUX.2-klein-4b`** (image-to-image) with `FLUX.1-schnell` fallback.
+  - Converts the white 3D mannequin into a realistic headless human body matching user gender/height/weight while preserving exact garment silhouette, upright standing posture, and exact placement of every button, bow, pocket, and brooch.
+- **Post-Design Flow (`Готово`):**
+  1. `Сохранить` — saves private design to `/account?tab=designs`.
+  2. `Приобрести` — multi-atelier tailoring flow (city → select up to 3 verified ateliers matching fabric/capabilities → send parallel bid requests → compare price & lead-time offers privately → confirm → Kaspi/Freedom payment → 9-stage order lifecycle tracking).
+  3. `Посмотреть через генерацию` — 4-angle photorealistic fit preview (`0°`, `90°`, `180°`, `270°`).
+
+---
+
+## 3. BUY Marketplace, Partner Portals & OWNER Admin
+
+- **BUY (`/buy`):** Brand/shop storefront cards + ready-made catalog with filters, search, Kaspi-style product cards, Instagram/TikTok/2GIS links, guest checkout (no registration needed), and real payment confirmation tracking + order QR code.
+- **Partner System (`/partner`):** Manual OWNER approval required before activation. Separate portals for **Shops/Brands** (manage profile, logo, socials, 2GIS, catalog, stock, orders) and **Ateliers** (manage portfolio, specialization, available fabrics/details, respond to CREATE tailoring bids with price & days, update production stages).
+- **OWNER Panel (`/owner`):** Protected admin access (`symbat11.05@icloud.com`) for approving/blocking partners, managing fabrics/catalog, viewing all orders, and tracking platform commission & analytics.
+
+---
+
+## 4. Tech Stack, Security & Verification
+
+- **Frontend:** React 18 + TypeScript + Vite + Tailwind CSS + Three.js (`GLTFLoader` + Verlet cloth physics) + Zustand, hosted on Firebase Hosting (`https://sammi-fashion-tech.web.app`).
+- **Edge Security & GPU AI:** Cloudflare Workers (`https://sammi-shield.sammi-fashion.workers.dev`) providing Anycast DDoS protection, Edge WAF (blocking exploit paths, SQLi/XSS probes, scanner UAs, oversized bodies while keeping open access for legitimate browsers and AI assistants), strict Origin-allowlisted CORS, Observability Logs & Traces, and native Cloudflare Workers AI (`FLUX.2-klein-4b` + `FLUX.1-schnell`).
+- **Backend & Database:** Vercel Serverless Functions (TypeScript + Zod validation) + Neon Serverless PostgreSQL + Vercel Blob storage (magic-bytes image validation).
+- **Security Controls:** Scrypt password hashing, HMAC-signed session tokens, IDOR ownership checks on designs/products/orders, server-side DB price recomputation, PostgreSQL distributed rate limiting, strict CSP / HSTS / X-Frame-Options / nosniff headers.
+- **Automated Test Suite:** 50 Vitest test suites (468 passing tests) covering security hardening, 17-category/468-style taxonomy, 10-group/223-element constructive combinations, 3D physics, Gemini/FLUX prompt contracts, marketplace checkout, and PostgreSQL persistence.
