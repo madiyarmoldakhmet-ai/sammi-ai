@@ -389,8 +389,7 @@ export function TailoringBiddingPanel({
 
         {cityAteliers.length === 0 ? (
           <div className="border border-gray-200 bg-milk p-4 text-gray-600 leading-relaxed">
-            В городе <strong>{selectedCity}</strong> пока нет подключённых ателье-партнёров.
-            SAMMI не показывает выдуманных исполнителей. Вы можете сохранить дизайн в Личный кабинет или выбрать другой город.
+            {t('tb_no_ateliers_prefix')} <strong>{selectedCity}</strong> {t('tb_no_ateliers_suffix')}
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -413,7 +412,7 @@ export function TailoringBiddingPanel({
                         {at.name}
                       </p>
                       <p className="text-[11px] text-gray-600">
-                        {at.city} · Срок: {at.turnaroundDays} · {rating ? `★ ${rating}` : 'Новый партнёр'}
+                        {at.city} · {t('tb_turnaround')}: {at.turnaroundDays} · {rating ? `★ ${rating}` : t('tb_new_partner')}
                       </p>
                     </div>
                     <span className={`border px-2 py-0.5 text-[10px] font-semibold ${checked ? 'border-brand-500 bg-brand-500 text-paper' : 'border-gray-300 bg-paper text-gray-600'}`}>

@@ -232,7 +232,7 @@ export function SammiBuyCatalogPage() {
             }}
             className="bg-ink px-5 py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-brand-500"
           >
-            {showPublishForm ? 'Скрыть форму публикации' : '+ Разместить товар в BUY'}
+            {showPublishForm ? t('buy_publish_hide') : t('buy_publish_btn')}
           </button>
         ) : (
           <div className="flex max-w-md flex-col gap-2 border border-gray-200 bg-paper px-4 py-3 text-xs text-gray-600">
@@ -434,7 +434,7 @@ export function SammiBuyCatalogPage() {
       {brands.filter((b) => b.status === 'active').length > 0 ? (
         <section className="mt-6 space-y-3">
           <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-gray-600">
-            Магазины и бренды SAMMI
+            {t('brands_title')}
           </h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {brands
@@ -461,7 +461,7 @@ export function SammiBuyCatalogPage() {
                     to={`/buy/brand/${b.id}`}
                     className="mt-3 block w-full border border-ink py-2 text-center text-xs font-semibold uppercase tracking-wider text-ink transition-colors hover:bg-ink hover:text-paper"
                   >
-                    Посмотреть каталог
+                    {t('view_catalog')}
                   </Link>
                 </article>
               ))}
@@ -559,7 +559,7 @@ export function SammiBuyCatalogPage() {
                   onClick={() => setShowPublishForm(true)}
                   className="mt-6 bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600"
                 >
-                  + Разместить первый реальный товар
+                  {t('buy_publish_first')}
                 </button>
               ) : (
                 <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -583,7 +583,7 @@ export function SammiBuyCatalogPage() {
             </div>
           ) : filtered.length === 0 ? (
             <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
-              По выбранным фильтрам товаров нет.
+              {t('buy_no_filter_matches')}
             </div>
           ) : (
             <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -638,7 +638,7 @@ export function SammiBuyCatalogPage() {
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs text-gray-600">
                           <span>{p.manufacturerName}</span>
-                          <span>{rating ? `★ ${rating} (${p.reviews.length})` : 'Нет отзывов'}</span>
+                          <span>{rating ? `★ ${rating} (${p.reviews.length})` : t('buy_no_reviews')}</span>
                         </div>
                         <h3 className="font-semibold text-ink">
                           <Link to={`/buy/product/${p.id}`} className="hover:text-brand-500">{p.title}</Link>
@@ -670,7 +670,7 @@ export function SammiBuyCatalogPage() {
                               onClick={() => adminDeleteProduct(p.id)}
                               className="text-[11px] text-danger underline"
                             >
-                              Удалить
+                              {t('delete')}
                             </button>
                           ) : null}
                         </div>
@@ -708,7 +708,7 @@ export function SammiBuyCatalogPage() {
                       <img src={item.photo} alt={item.title} className="h-10 w-10 shrink-0 object-cover border border-gray-200" />
                       <div className="min-w-0">
                         <p className="truncate font-semibold text-ink">{item.title}</p>
-                        <p className="text-gray-600">Размер {item.size} · {formatKzt(item.priceKzt)}</p>
+                        <p className="text-gray-600">{t('size_label')} {item.size} · {formatKzt(item.priceKzt)}</p>
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">

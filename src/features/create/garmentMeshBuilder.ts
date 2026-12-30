@@ -2541,8 +2541,8 @@ export function buildShrinkwrappedGarment(
       metalness: 0.04,
       side: THREE.DoubleSide,
     });
-    const safeTopY = Math.min(1.032, topY);
-    const shortHemY = 0.778;
+    const safeTopY = Math.min(1.024, topY);
+    const shortHemY = 0.742;
 
     if (env.bakedBasewearShell) {
       group.add(
@@ -2552,8 +2552,8 @@ export function buildShrinkwrappedGarment(
             (_x, y) => shortHemY - y,
           ],
           includeLegs: true,
-          offsetSurface: 0.0076,
-          offsetJoint: 0.0072,
+          offsetSurface: 0.0030,
+          offsetJoint: 0.0034,
           material: shortsMat,
         }),
       );
@@ -2561,12 +2561,12 @@ export function buildShrinkwrappedGarment(
       group.add(
         buildClippedBodyShellMesh(env.bakedBasewearShell, {
           clipFns: [
-            (_x, y) => y - (safeTopY + 0.003),
-            (_x, y) => safeTopY - 0.017 - y,
+            (_x, y) => y - (safeTopY + 0.002),
+            (_x, y) => safeTopY - 0.016 - y,
           ],
           includeLegs: true,
-          offsetSurface: 0.0086,
-          offsetJoint: 0.0082,
+          offsetSurface: 0.0038,
+          offsetJoint: 0.0040,
           material: waistbandMat,
         }),
       );
@@ -2618,14 +2618,14 @@ export function buildShrinkwrappedGarment(
             },
           ],
           includeLegs: false,
-          offsetSurface: 0.0062,
-          offsetJoint: 0.0066,
+          offsetSurface: 0.0034,
+          offsetJoint: 0.0038,
           material: tankMat,
         }),
       );
 
-      // 2. Smooth fitted hourglass midriff bridge (yBottom .. 1.198) so the fabric drapes cleanly over xbot's
-      // recessed waist gap into the shorts waistband with a natural tailored athletic silhouette (ZERO wasp pinch, ZERO side spikes!)
+      // 2. Sleek anatomical waist bridge (yBottom .. 1.198) matched strictly to xbot's true waist cross-section
+      // (rx ~0.095m at waist, rz ~0.092m front / 0.088m back — ZERO bloated pear bulge or back hump!)
       if (yBottom < 1.190) {
         const yTopBridge = 1.198;
         const rings = 18;
@@ -2635,12 +2635,11 @@ export function buildShrinkwrappedGarment(
         for (let i = 0; i <= rings; i++) {
           const f = i / rings; // 0 = bottom waist hem (yBottom), 1 = lower ribcage (1.198)
           const y = THREE.MathUtils.lerp(yBottom, yTopBridge, f);
-          // Natural slender hourglass curve: snug at waist (~f=0.48), seamlessly meeting ribcage (0.104m) & pelvis waistband (0.130m)
           const waistIndent = Math.sin(f * Math.PI);
-          const rx = THREE.MathUtils.lerp(0.130, 0.104, f) - waistIndent * 0.016;
-          const rzFront = THREE.MathUtils.lerp(0.128, 0.122, f) - waistIndent * 0.012;
-          const rzBack = THREE.MathUtils.lerp(0.132, 0.118, f) - waistIndent * 0.014;
-          const cz = THREE.MathUtils.lerp(-0.016, 0.000, f);
+          const rx = THREE.MathUtils.lerp(0.114, 0.104, f) - waistIndent * 0.018;
+          const rzFront = THREE.MathUtils.lerp(0.098, 0.116, f) - waistIndent * 0.012;
+          const rzBack = THREE.MathUtils.lerp(0.098, 0.096, f) - waistIndent * 0.012;
+          const cz = THREE.MathUtils.lerp(0.002, 0.008, f);
 
           for (let j = 0; j <= segs; j++) {
             const theta = (j / segs) * Math.PI * 2 - Math.PI;

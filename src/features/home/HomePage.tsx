@@ -14,7 +14,7 @@ export function HomePage() {
       {/* Hero Banner: Welcome to SAMMI + 2 clear primary directions (CREATE & BUY) */}
       <section className="relative overflow-hidden border-b border-gray-200 bg-milk">
         <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-12 sm:px-6 lg:grid-cols-12 lg:gap-10 lg:px-8 lg:py-20">
-          <div className="animate-fade-up space-y-7 lg:col-span-6">
+          <div className="space-y-7 lg:col-span-6">
             <p className="inline-flex items-center gap-2 border border-brand-500/30 bg-brand-50 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-brand-500">
               <span className="h-1.5 w-1.5 rounded-full bg-brand-500" />
               {t('welcome')}
@@ -111,7 +111,7 @@ export function HomePage() {
                         src={product.photos[0]?.url}
                         alt={product.title}
                         loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        className="h-full w-full object-cover object-top"
                       />
                     </Link>
                     <div className="flex flex-1 flex-col justify-between p-4">
@@ -157,7 +157,7 @@ export function HomePage() {
                   src={cat.image}
                   alt={t(`cat_${cat.slug}`)}
                   loading="lazy"
-                  className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  className="h-full w-full object-cover object-top"
                 />
               </div>
               <div className="p-3.5">

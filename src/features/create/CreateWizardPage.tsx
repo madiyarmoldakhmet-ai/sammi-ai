@@ -2287,7 +2287,9 @@ export function CreateWizardPage() {
                   <p className="py-4 text-center text-xs text-gray-500">
                     {lang === 'en'
                       ? 'No matching styles. Try another search or describe it in AI chat.'
-                      : 'По запросу фасоны не найдены. Попробуйте другое слово или опишите в AI-чате.'}
+                      : lang === 'kz'
+                        ? 'Сұраныс бойынша үлгі табылмады. Басқа сөз енгізіңіз немесе AI-чатта сипаттаңыз.'
+                        : 'По запросу фасоны не найдены. Попробуйте другое слово или опишите в AI-чате.'}
                   </p>
                 ) : null}
               </div>

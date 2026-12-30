@@ -262,10 +262,10 @@ export function buildClientPrompt(input: {
           : '';
 
   const angleMap: Record<ViewDirectionIndex, string> = {
-    0: 'front view, standing straight upright, feet together, arms relaxed straight down at sides',
-    1: 'right side profile view, standing straight upright facing right, legs together, arm down at side',
-    2: 'rear back view, standing straight upright facing away, feet together, arms down at sides',
-    3: 'left side profile view, standing straight upright facing left, legs together, arm down at side',
+    0: 'front view facing directly toward camera, standing straight upright, feet together, arms relaxed straight down at sides',
+    1: 'strict 90-degree side profile view, body turned completely sideways facing strictly toward the left edge of the frame, pure side silhouette with one shoulder and one arm closest to camera, garment side seam centered vertically',
+    2: 'strict rear back view facing directly away from camera, standing straight upright, feet together, arms relaxed down at sides',
+    3: 'strict 90-degree side profile view, body turned completely sideways facing strictly toward the right edge of the frame, pure side silhouette with one shoulder and one arm closest to camera, garment side seam centered vertically',
   };
 
   const styleNameClean = input.details.styleName?.trim();
@@ -361,14 +361,14 @@ export function buildClientPrompt(input: {
     garmentHero = `${isCropped ? 'cropped waist-length ' : ''}${fitAdj}${colorEn} ${patternAdj}${materialEn} button-down shirt with classic pointed collar${sleevePhrase}`;
   }
 
-  // Filter placed details strictly to the currently visible side (front vs back)!
+  // Filter placed details strictly to the currently visible side (never leak front-center buttons onto 90°/270° profiles!)
   const angleName = directionToAngle(input.directionIndex);
   const placedSummary = summarizePlacedDetailsForRender(input.placedDetails, input.garmentType).filter((p) => {
     const z = p.zone.toLowerCase();
-    if (angleName === 'front') return !z.startsWith('back');
-    if (angleName === 'back') return !z.startsWith('front');
-    if (angleName === 'right') return !z.includes('left');
-    if (angleName === 'left') return !z.includes('right');
+    if (angleName === 'front') return z.startsWith('front');
+    if (angleName === 'back') return z.startsWith('back');
+    if (angleName === 'right') return z.startsWith('left side') || z.startsWith('right side');
+    if (angleName === 'left') return z.startsWith('right side') || z.startsWith('left side');
     return true;
   });
 
@@ -437,9 +437,10 @@ export function buildClientPrompt(input: {
   }
 
   const detailBits: string[] = [];
+  const isFrontAngle = angleName === 'front';
   const isBackAngle = angleName === 'back';
   const wantsGoldButtons = /золот|gold|латун|brass/i.test(promptTxt);
-  if (!isBackAngle) {
+  if (isFrontAngle) {
     if (!hasCustomButtons) {
       if (input.details.buttons === 'metal') {
         detailBits.push(wantsGoldButtons ? 'polished gold metal buttons down the front' : 'polished silver metal buttons down the front');
@@ -467,12 +468,12 @@ export function buildClientPrompt(input: {
     );
     detailBits.push(lz.join(' and '));
   }
-  if (!isBackAngle && input.details.printText.trim()) {
+  if (isFrontAngle && input.details.printText.trim()) {
     detailBits.push(`crisp printed chest lettering "${input.details.printText.trim()}"`);
   }
   const gp = input.details.graphicPlacement;
   if (gp && gp !== 'none') {
-    const showOnAngle = gp === 'back_center' ? isBackAngle : !isBackAngle;
+    const showOnAngle = gp === 'back_center' ? isBackAngle : isFrontAngle;
     if (showOnAngle) {
       const garmentShort =
         input.garmentType === 'hoodie' && !input.details.hood && input.details.collar !== 'hood'
@@ -522,19 +523,19 @@ export function buildClientPrompt(input: {
   const frameBounds =
     input.directionIndex === 2
       ? isFullLength
-        ? 'headless shoulders down to the ankle hem'
-        : 'headless shoulders down to mid-thigh'
+        ? 'tight editorial crop from mid-neck and shoulders down to the ankle hem (top border slicing cleanly across the neck so neck reaches the very top edge)'
+        : 'tight editorial crop from mid-neck and shoulders down to mid-thigh (top border slicing cleanly across the neck so neck reaches the very top edge)'
       : isFullLength
-        ? 'headless collarbone down to the ankle hem'
-        : 'headless collarbone down to mid-thigh';
+        ? 'tight editorial crop from mid-neck and collarbone down to the ankle hem (top border slicing cleanly across the neck so neck reaches the very top edge)'
+        : 'tight editorial crop from mid-neck and collarbone down to mid-thigh (top border slicing cleanly across the neck so neck reaches the very top edge)';
 
   const placedClause =
     placedPhrases.length > 0 ? ` decorated with clearly visible ${placedPhrases.slice(0, 10).join(', ')}` : '';
   return [
-    `Headless fashion catalog photo, ${frameBounds}.`,
-    `A ${input.bodyType === 'male' ? 'athletic male body' : 'slim female body'} (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing ${topPrefixForBottom}${garmentHero}${placedClause}, ${angleMap[input.directionIndex]}.`,
+    `Zara/COS fashion lookbook studio photo, ${angleMap[input.directionIndex]}, ${frameBounds}.`,
+    `A ${input.bodyType === 'male' ? 'athletic male body' : 'slim female body'} (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing ${topPrefixForBottom}${garmentHero}${placedClause}.`,
     detailBits.length > 0 ? `Featuring ${detailBits.slice(0, 6).join(', ')}.` : '',
-    `${companion}. Straight upright posture, natural full arms, feet together, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
+    `${companion}. The model's neck continues seamlessly off the very top border of the frame (natural top-edge editorial crop, never a severed neck floating in empty space). Straight upright posture, natural full arms, feet together, seamless warm alabaster studio background, crisp ${materialEn} texture, soft studio lighting.`,
   ]
     .filter(Boolean)
     .join(' ');

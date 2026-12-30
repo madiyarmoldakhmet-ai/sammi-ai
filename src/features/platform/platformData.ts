@@ -11,15 +11,15 @@ import type {
 } from './types';
 
 export const BUY_CATEGORIES: BuyCategory[] = [
-  { slug: 't-shirts', name: 'Футболки', description: 'Базовый и дизайнерский трикотаж', image: '/images/garment-hoodie.jpg' },
+  { slug: 't-shirts', name: 'Футболки', description: 'Базовый и дизайнерский трикотаж', image: '/images/garment-tshirt.jpg' },
   { slug: 'shirts', name: 'Рубашки', description: 'Шёлк, поплин и классический крой', image: '/images/garment-shirt.jpg' },
-  { slug: 'trousers', name: 'Брюки', description: 'Костюмные и свободные брюки', image: '/images/hero-model.jpg' },
-  { slug: 'jeans', name: 'Джинсы', description: 'Деним различной плотности', image: '/images/garment-denim.jpg' },
-  { slug: 'skirts', name: 'Юбки', description: 'Миди, мини и асимметричные силуэты', image: '/images/garment-dress.jpg' },
+  { slug: 'trousers', name: 'Брюки', description: 'Костюмные и свободные брюки', image: '/images/garment-trousers.jpg' },
+  { slug: 'jeans', name: 'Джинсы', description: 'Деним различной плотности', image: '/images/garment-jeans.jpg' },
+  { slug: 'skirts', name: 'Юбки', description: 'Миди, мини и асимметричные силуэты', image: '/images/garment-skirt.jpg' },
   { slug: 'dresses', name: 'Платья', description: 'Вечерние и повседневные модели', image: '/images/garment-dress.jpg' },
-  { slug: 'jackets', name: 'Куртки', description: 'Жакеты, бомберы и демисезонные куртки', image: '/images/garment-denim.jpg' },
+  { slug: 'jackets', name: 'Куртки', description: 'Жакеты, бомберы и демисезонные куртки', image: '/images/garment-jacket.jpg' },
   { slug: 'coats', name: 'Пальто', description: 'Шерстяные и кашемировые пальто', image: '/images/garment-coat.jpg' },
-  { slug: 'hoodies', name: 'Худи и свитшоты', description: 'Плотный футер и свободная посадка', image: '/images/create-showcase.jpg' },
+  { slug: 'hoodies', name: 'Худи и свитшоты', description: 'Плотный футер и свободная посадка', image: '/images/garment-hoodie.jpg' },
 ];
 
 export const CREATE_GARMENT_OPTIONS: {

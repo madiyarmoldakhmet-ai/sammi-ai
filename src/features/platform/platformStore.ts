@@ -1227,9 +1227,16 @@ export const usePlatformStore = create<PlatformStoreState>()(
         const existingUsers = Array.isArray(persisted.users) ? persisted.users : [];
         const hasOwner = existingUsers.some((u) => u.email.trim().toLowerCase() === SAMMI_OWNER_EMAIL);
         const mergedUsers = hasOwner ? existingUsers : [...SEED_USERS, ...existingUsers];
+        const builtinCatMap = new Map(BUY_CATEGORIES.map((c) => [c.slug, c]));
+        const persistedCats = Array.isArray(persisted.categories) ? persisted.categories : [];
+        const mergedCategories = [
+          ...BUY_CATEGORIES,
+          ...persistedCats.filter((c) => !builtinCatMap.has(c.slug)),
+        ];
         return {
           ...currentState,
           ...persisted,
+          categories: mergedCategories,
           fabrics: mergedFabrics,
           users: mergedUsers,
         };

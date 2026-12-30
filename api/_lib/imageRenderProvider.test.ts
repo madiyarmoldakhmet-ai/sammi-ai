@@ -218,6 +218,23 @@ describe('imageRenderProvider', () => {
     const backPrompt = buildEditorialRenderPrompt({ ...parsed, angle: 'back' });
     expect(backPrompt).not.toContain('pearl buttons');
     expect(backPrompt).not.toContain('heart-shaped patch pocket');
+
+    // Strict 90° Right & 270° Left side profiles MUST NEVER leak front-center buttons/pockets (prevents FLUX twisting side profiles back to front view!)
+    const rightPrompt = buildEditorialRenderPrompt({ ...parsed, angle: 'right' });
+    const leftPrompt = buildEditorialRenderPrompt({ ...parsed, angle: 'left' });
+    expect(rightPrompt).toContain('strict 90-degree side profile view');
+    expect(rightPrompt).not.toContain('pearl buttons');
+    expect(rightPrompt).not.toContain('heart-shaped patch pocket');
+    expect(rightPrompt).not.toContain('buttons down the front');
+    expect(leftPrompt).toContain('strict 90-degree side profile view');
+    expect(leftPrompt).not.toContain('pearl buttons');
+    expect(leftPrompt).not.toContain('heart-shaped patch pocket');
+    expect(leftPrompt).not.toContain('buttons down the front');
+
+    // Natural top-edge neck continuity framing (never floating severed neck stump, never "no head"/"no face")
+    expect(prompt).toContain('top border');
+    expect(prompt.toLowerCase()).not.toContain('no head');
+    expect(prompt.toLowerCase()).not.toContain('no face');
   });
 
   it('infers provider from API key prefix cleanly', () => {

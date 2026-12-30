@@ -18,7 +18,7 @@ import {
   type CustomMeasurements,
   type StandardSize,
 } from '@/features/platform/types';
-import { useT } from '@/shared/i18n/i18n';
+import { localizeMeasurementLabel, useI18nStore, useT } from '@/shared/i18n/i18n';
 import { uploadSammiImage } from '@/shared/lib/imageUpload';
 import { isSupabaseConfigured } from '@/shared/lib/supabase';
 import { Notice } from '@/shared/ui/ui';
@@ -27,6 +27,7 @@ type AccountTab = 'orders' | 'favorites' | 'designs' | 'sizes' | 'profile';
 
 export function SammiAccountPage() {
   const t = useT();
+  const lang = useI18nStore((s) => s.lang);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const activeTab = (params.get('tab') as AccountTab | null) ?? 'orders';
@@ -544,7 +545,7 @@ export function SammiAccountPage() {
         <section className="mt-6">
           {products.filter((p) => favorites.includes(p.id)).length === 0 ? (
             <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
-              Сохранённых готовых товаров из BUY пока нет.
+              {t('acc_no_saved_products')}
             </div>
           ) : (
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -560,10 +561,10 @@ export function SammiAccountPage() {
                       <p className="text-sm font-semibold">{formatKzt(p.priceKzt)}</p>
                       <div className="flex gap-2">
                         <Link to={`/buy/product/${p.id}`} className="flex-1 bg-ink py-2 text-center text-xs text-paper">
-                          Купить
+                          {t('acc_buy_btn')}
                         </Link>
                         <button type="button" onClick={() => toggleFavorite(p.id)} className="border border-gray-200 px-3 py-2 text-xs">
-                          Убрать
+                          {t('acc_remove_btn')}
                         </button>
                       </div>
                     </div>
@@ -579,9 +580,9 @@ export function SammiAccountPage() {
         <section className="mt-6">
           {savedDesigns.length === 0 ? (
             <div className="border border-gray-200 bg-paper p-10 text-center text-sm text-gray-600">
-              <p>Сохранённых дизайнов пока нет. Они видны только вам.</p>
+              <p>{t('acc_no_saved_designs')}</p>
               <Link to="/create" className="mt-4 inline-block bg-brand-500 px-5 py-2.5 text-sm font-semibold text-paper">
-                Открыть CREATE →
+                {t('cart_open_create')} →
               </Link>
             </div>
           ) : (
@@ -598,8 +599,8 @@ export function SammiAccountPage() {
                       </div>
                       <h2 className="font-semibold text-ink">{d.title}</h2>
                       <p className="text-xs text-gray-600">{fab ? `${fab.name} · ${fab.composition}` : 'Ткань выбрана'}</p>
-                      <p className="text-xs text-gray-700">Мерки: {formatSizingSummary(d.sizing)}</p>
-                      <p className="text-[11px] text-gray-500">Доступно только вам</p>
+                      <p className="text-xs text-gray-700">{t('acc_measures_label')}: {formatSizingSummary(d.sizing)}</p>
+                      <p className="text-[11px] text-gray-500">{t('acc_private_only')}</p>
                     </div>
                     <div className="mt-4 flex gap-2 border-t border-gray-100 pt-3">
                       <button
@@ -610,10 +611,10 @@ export function SammiAccountPage() {
                         }}
                         className="flex-1 bg-ink py-2 text-center text-xs font-medium text-paper hover:bg-brand-500"
                       >
-                        Редактировать / Заказать
+                        {t('acc_edit_order_btn')}
                       </button>
                       <button type="button" onClick={() => deleteDesignProject(d.id)} className="border border-gray-200 px-3 py-2 text-xs text-danger">
-                        Удалить
+                        {t('delete')}
                       </button>
                     </div>
                   </article>
@@ -629,32 +630,32 @@ export function SammiAccountPage() {
         <form onSubmit={handleSaveMeasures} className="mt-6 max-w-2xl space-y-6 border border-gray-200 bg-paper p-6">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-500">
-              Параметры для 3D-манекена, персональной модели и пошива в CREATE
+              {t('acc_sizes_kicker')}
             </p>
-            <h2 className="mt-1 font-display text-2xl font-bold">Пол, рост, вес и параметры тела</h2>
+            <h2 className="mt-1 font-display text-2xl font-bold">{t('acc_sizes_title')}</h2>
 
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div>
-                <p className="text-sm font-medium">Пол *</p>
+                <p className="text-sm font-medium">{t('acc_gender_label')}</p>
                 <div className="mt-1 grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setGender('female')}
                     className={`border py-2.5 text-xs font-semibold ${gender === 'female' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
                   >
-                    Женский
+                    {t('female')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setGender('male')}
                     className={`border py-2.5 text-xs font-semibold ${gender === 'male' ? 'border-ink bg-ink text-paper' : 'border-gray-200 bg-milk'}`}
                   >
-                    Мужской
+                    {t('male')}
                   </button>
                 </div>
               </div>
               <label className="space-y-1 text-sm">
-                <span className="font-medium">Вес (кг) *</span>
+                <span className="font-medium">{t('acc_weight_label')}</span>
                 <input
                   type="number"
                   min={25}
@@ -671,7 +672,7 @@ export function SammiAccountPage() {
               {TAILORING_MEASUREMENT_FIELDS.map((f) => (
                 <label key={f.key} className="space-y-1 text-sm">
                   <span className="font-medium">
-                    {f.label} {f.requiredForTailoring ? <span className="text-brand-500">*</span> : null}
+                    {localizeMeasurementLabel(f.key, f.label, lang)} {f.requiredForTailoring ? <span className="text-brand-500">*</span> : null}
                   </span>
                   <input
                     type="number"
@@ -691,7 +692,7 @@ export function SammiAccountPage() {
           </div>
 
           <div className="border-t border-gray-200 pt-5">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-gray-600">Для готовой одежды в BUY</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-gray-600">{t('acc_for_buy_label')}</p>
             <div className="mt-2 grid grid-cols-6 gap-2">
               {STANDARD_SIZES.map((sz) => (
                 <button
@@ -707,7 +708,7 @@ export function SammiAccountPage() {
           </div>
 
           <button type="submit" className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600">
-            Сохранить параметры тела
+            {t('acc_save_body_btn')}
           </button>
         </form>
       ) : null}
@@ -716,9 +717,9 @@ export function SammiAccountPage() {
       {activeTab === 'profile' ? (
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <form onSubmit={handleSaveProfile} className="space-y-4 border border-gray-200 bg-paper p-6 text-sm">
-            <h2 className="font-display text-2xl font-bold">Профиль и контакты</h2>
+            <h2 className="font-display text-2xl font-bold">{t('acc_profile_title')}</h2>
             <div>
-              <label htmlFor="p-avatar" className="block text-xs font-semibold text-gray-700">Фотография профиля</label>
+              <label htmlFor="p-avatar" className="block text-xs font-semibold text-gray-700">{t('acc_photo_label')}</label>
               <input
                 id="p-avatar"
                 type="file"
@@ -729,31 +730,31 @@ export function SammiAccountPage() {
               />
             </div>
             <div>
-              <label htmlFor="p-nick" className="block text-xs font-semibold text-gray-700">Никнейм</label>
+              <label htmlFor="p-nick" className="block text-xs font-semibold text-gray-700">{t('acc_nick_ph')}</label>
               <input id="p-nick" value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
             </div>
             <div>
-              <label htmlFor="p-email" className="block text-xs font-semibold text-gray-700">Электронная почта</label>
+              <label htmlFor="p-email" className="block text-xs font-semibold text-gray-700">{t('acc_email_label')}</label>
               <input id="p-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
             </div>
             <div>
-              <label htmlFor="p-phone" className="block text-xs font-semibold text-gray-700">Номер телефона</label>
+              <label htmlFor="p-phone" className="block text-xs font-semibold text-gray-700">{t('acc_phone_label')}</label>
               <input id="p-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
             </div>
             <div>
-              <label htmlFor="p-city" className="block text-xs font-semibold text-gray-700">Город</label>
+              <label htmlFor="p-city" className="block text-xs font-semibold text-gray-700">{t('acc_city_label')}</label>
               <input id="p-city" value={city} onChange={(e) => setCity(e.target.value)} className="mt-1 w-full border border-gray-200 bg-milk px-3.5 py-2.5" />
             </div>
             <button type="submit" className="bg-brand-500 px-6 py-3 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-600">
-              Сохранить данные
+              {t('acc_save_profile_btn')}
             </button>
           </form>
 
           <form onSubmit={handleChangePassword} className="h-fit space-y-4 border border-gray-200 bg-paper p-6 text-sm">
-            <h2 className="font-display text-2xl font-bold">Смена пароля</h2>
+            <h2 className="font-display text-2xl font-bold">{t('acc_pass_title')}</h2>
             {passError ? <Notice kind="error">{passError}</Notice> : null}
             <div>
-              <label htmlFor="pw-curr" className="block text-xs font-semibold text-gray-700">Текущий пароль</label>
+              <label htmlFor="pw-curr" className="block text-xs font-semibold text-gray-700">{t('acc_curr_pass')}</label>
               <input
                 id="pw-curr"
                 type="password"
@@ -764,7 +765,7 @@ export function SammiAccountPage() {
               />
             </div>
             <div>
-              <label htmlFor="pw-new" className="block text-xs font-semibold text-gray-700">Новый пароль (минимум 6 символов)</label>
+              <label htmlFor="pw-new" className="block text-xs font-semibold text-gray-700">{t('acc_new_pass')}</label>
               <input
                 id="pw-new"
                 type="password"
@@ -780,7 +781,7 @@ export function SammiAccountPage() {
               disabled={passBusy || !registeredUser}
               className="bg-ink px-6 py-3 text-xs font-semibold uppercase tracking-wider text-paper hover:bg-brand-500 disabled:opacity-50"
             >
-              {passBusy ? 'Сохранение…' : 'Изменить пароль'}
+              {passBusy ? t('acc_saving') : t('acc_change_pass_btn')}
             </button>
           </form>
         </div>

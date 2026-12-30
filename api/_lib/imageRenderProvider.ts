@@ -193,10 +193,12 @@ function compactPlacedDetailsForFlux(
 ): { phrases: string[]; hasCustomButtons: boolean; hasCustomPockets: boolean } {
   const visible = placedDetails.filter((d) => {
     const z = d.zone.toLowerCase();
-    if (angle === 'front') return !z.startsWith('back');
-    if (angle === 'back') return !z.startsWith('front');
-    if (angle === 'right') return !z.includes('left');
-    if (angle === 'left') return !z.includes('right');
+    if (angle === 'front') return z.startsWith('front');
+    if (angle === 'back') return z.startsWith('back');
+    // Crucial: on strict 90° side profiles (dir=1 right shows mannequin's +X left side; dir=3 left shows -X right side),
+    // NEVER leak front-center or back-center buttons into the prompt, or FLUX twists the side profile back to front-facing!
+    if (angle === 'right') return z.startsWith('left side') || z.startsWith('right side');
+    if (angle === 'left') return z.startsWith('right side') || z.startsWith('left side');
     return true;
   });
   if (visible.length === 0) {
@@ -256,10 +258,10 @@ function compactPlacedDetailsForFlux(
 }
 
 const ANGLE_EN: Record<RenderRequest['angle'], string> = {
-  front: 'front view, standing straight upright, feet together, arms relaxed straight down at sides',
-  right: 'right side profile view, standing straight upright facing right, legs together, arm down at side',
-  back: 'rear back view, standing straight upright facing away, feet together, arms down at sides',
-  left: 'left side profile view, standing straight upright facing left, legs together, arm down at side',
+  front: 'front view facing directly toward camera, standing straight upright, feet together, arms relaxed straight down at sides',
+  right: 'strict 90-degree side profile view, body turned completely sideways facing strictly toward the left edge of the frame, pure side silhouette with only one shoulder and one arm closest to camera, garment side seam centered vertically, legs together',
+  back: 'strict rear back view facing directly away from camera, standing straight upright, feet together, arms relaxed down at sides',
+  left: 'strict 90-degree side profile view, body turned completely sideways facing strictly toward the right edge of the frame, pure side silhouette with only one shoulder and one arm closest to camera, garment side seam centered vertically, legs together',
 };
 
 function describeColorEn(hex: string, fallback = 'classic'): string {
@@ -600,11 +602,11 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const frameBounds =
     req.angle === 'back'
       ? isFullLengthBottom
-        ? 'headless shoulders down to the ankle hem'
-        : 'headless shoulders down to mid-thigh'
+        ? 'tight editorial crop from mid-neck and shoulders down to the ankle hem (top border of image slicing across the neck so the neck reaches the very top edge of the frame)'
+        : 'tight editorial crop from mid-neck and shoulders down to mid-thigh (top border of image slicing across the neck so the neck reaches the very top edge of the frame)'
       : isFullLengthBottom
-        ? 'headless collarbone down to the ankle hem'
-        : 'headless collarbone down to mid-thigh';
+        ? 'tight editorial crop from mid-neck and collarbone down to the ankle hem (top border of image slicing across the neck so the neck reaches the very top edge of the frame)'
+        : 'tight editorial crop from mid-neck and collarbone down to mid-thigh (top border of image slicing across the neck so the neck reaches the very top edge of the frame)';
 
   const bodyPhrase =
     req.bodyType === 'male'
@@ -638,9 +640,11 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   // Structural details (buttons, lace, patterns, pockets) — front-only hardware excluded on back angle!
   // When user manually placed custom buttons/pockets in "Детали", suppress conflicting generic defaults!
   const secondaryPhrases: string[] = [];
+  const isFrontAngle = req.angle === 'front';
+  const isSideAngle = req.angle === 'right' || req.angle === 'left';
   const isBackAngle = req.angle === 'back';
   const wantsGoldButtons = /золот|gold|латун|brass/i.test(req.userPrompt ?? '');
-  if (!isBackAngle) {
+  if (isFrontAngle) {
     if (!placedAgg.hasCustomButtons) {
       if (req.details.buttons === 'metal') {
         secondaryPhrases.push(wantsGoldButtons ? 'polished gold metal buttons down the front' : 'polished silver metal buttons down the front');
@@ -688,12 +692,12 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
     );
     secondaryPhrases.push(lz.join(' and '));
   }
-  if (!isBackAngle && req.details.printText.trim()) {
+  if (isFrontAngle && req.details.printText.trim()) {
     secondaryPhrases.push(`crisp printed chest lettering "${req.details.printText.trim()}"`);
   }
   const gp = req.details.graphicPlacement;
   if (gp && gp !== 'none') {
-    const showOnAngle = gp === 'back_center' ? isBackAngle : !isBackAngle;
+    const showOnAngle = gp === 'back_center' ? isBackAngle : isFrontAngle;
     if (showOnAngle) {
       const garmentShort =
         req.garmentType === 'hoodie' && !req.details.hood && req.details.collar !== 'hood'
@@ -723,22 +727,28 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const secondarySentence =
     secondaryPhrases.length > 0 ? ` Featuring ${secondaryPhrases.slice(0, 6).join(', ')}.` : '';
 
-  // When a live headless 3D mannequin canvas snapshot is attached (Cloudflare FLUX.2-klein-4b image-guided mode),
-  // instruct FLUX.2 to replace the white plastic mannequin with a real photorealistic headless human body
-  // while preserving the EXACT pose, exact garment silhouette, exact length, and EVERY placed 3D button/bow/pocket!
+  // When a live 3D mannequin canvas snapshot is attached (Cloudflare FLUX.2-klein-4b image-guided mode),
+  // instruct FLUX.2 to replace the white plastic mannequin with a real photorealistic human body
+  // while strictly preserving the EXACT camera orientation (front / 90° side profile / back), garment silhouette,
+  // length, top-edge neck continuity (NEVER a floating severed neck stump!), and every visible placed detail!
   if (req.garmentSnapshotDataUrl) {
+    const sideLockClause = isSideAngle
+      ? 'STRICTLY preserve the exact 90-degree sideways profile orientation of the input 3D mannequin — keep the body turned completely sideways in pure profile, never turning toward the camera.'
+      : isBackAngle
+        ? 'STRICTLY preserve the exact rear back-facing orientation of the input 3D mannequin.'
+        : 'Preserve the exact upright front-facing posture of the input 3D mannequin.';
     return [
-      `Photorealistic headless e-commerce fashion studio photograph based on this 3D mannequin pose (${angle}, ${frameBounds}).`,
-      `Replace the white plastic mannequin completely with a real ${bodyPhrase} (natural realistic human skin, natural realistic hands, neutral upright standing posture, feet together, cropped cleanly at the collarbone with no face).`,
-      `Transform the 3D clothing into real tailored woven ${materialEn} fabric: ${topPrefixForBottom}${garmentHero}${placedClause}.${secondarySentence}`,
-      `Preserve the exact garment silhouette, exact length, and every placed button, bow, pocket, and detail in the exact position shown on the 3D garment. ${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, soft diffused catalog lighting.`,
+      `Photorealistic Zara/COS e-commerce fashion lookbook studio photograph (${angle}, ${frameBounds}).`,
+      `Replace the white plastic mannequin completely with a real ${bodyPhrase} (natural realistic human skin, natural realistic hands, straight upright posture, feet together). The upper neck continues seamlessly straight off the very top border of the photograph — natural editorial top-edge crop, solid alabaster studio backdrop only to the left and right of the body, never empty space above the neck.`,
+      `${sideLockClause} Transform the 3D clothing into real tailored woven ${materialEn} fabric: ${topPrefixForBottom}${garmentHero}${placedClause}.${secondarySentence}`,
+      `Preserve the exact garment silhouette, exact length, and every visible detail in the exact position shown on the 3D garment. ${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, soft diffused catalog lighting.`,
     ].join(' ');
   }
 
   return [
-    `Headless fashion catalog photo, ${frameBounds}.`,
-    `A ${bodyPhrase} wearing ${topPrefixForBottom}${garmentHero}${placedClause}, ${angle}.${secondarySentence}`,
-    `${companion}. Straight upright posture, natural full arms, feet together, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
+    `Zara/COS fashion lookbook studio photo, ${angle}, ${frameBounds}.`,
+    `A ${bodyPhrase} wearing ${topPrefixForBottom}${garmentHero}${placedClause}.${secondarySentence}`,
+    `${companion}. The model's neck continues seamlessly off the very top border of the frame (natural top-edge editorial crop, never floating neck in empty space). Straight upright posture, natural full arms, feet together, seamless warm alabaster studio background, crisp ${materialEn} texture, soft studio lighting.`,
   ].join(' ');
 }
 
@@ -1254,7 +1264,10 @@ export async function runPhotorealisticRender(
   auth: { provider: ImageRenderProviderId; key: string },
 ): Promise<RenderResult> {
   const prompt = buildEditorialRenderPrompt(req);
-  const seed = computeDesignSeed(req);
+  const baseSeed = computeDesignSeed(req);
+  // Distinct per-angle offset prevents FLUX.2/FLUX.1 from snapping 90°/270° side profiles back into the 0° front latent pose!
+  const angleOffset = req.angle === 'right' ? 17 : req.angle === 'back' ? 31 : req.angle === 'left' ? 47 : 0;
+  const seed = baseSeed + angleOffset;
   if (auth.provider === 'fal') return runFalRender(prompt, auth.key, seed);
   if (auth.provider === 'cloudflare') {
     try {

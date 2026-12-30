@@ -177,7 +177,7 @@ export function SammiCartCheckoutPage() {
                   <div className="flex-1 space-y-1">
                     <p className="text-xs text-gray-600">{item.manufacturerName}</p>
                     <p className="font-medium">{item.title}</p>
-                    <p className="text-xs text-gray-600">Размер: {item.size}</p>
+                    <p className="text-xs text-gray-600">{t('size_label')}: {item.size}</p>
                     <p className="text-sm font-semibold">{formatKzt(item.priceKzt)}</p>
                   </div>
                   <div className="flex items-center gap-3">
@@ -186,7 +186,7 @@ export function SammiCartCheckoutPage() {
                       <span className="min-w-8 text-center text-sm">{item.quantity}</span>
                       <button type="button" onClick={() => updateCartQty(item.key, item.quantity + 1)} className="px-3 py-1">+</button>
                     </div>
-                    <button type="button" onClick={() => removeFromCart(item.key)} className="text-xs text-danger underline">Удалить</button>
+                    <button type="button" onClick={() => removeFromCart(item.key)} className="text-xs text-danger underline">{t('delete')}</button>
                   </div>
                 </li>
               ))}
@@ -251,7 +251,7 @@ export function SammiCartCheckoutPage() {
                   </div>
                 ) : (
                   <p className="border border-gray-200 bg-milk px-3.5 py-2.5 text-xs text-gray-700">
-                    Самовывоз — после подтверждения оплаты вы получите QR-код с уникальным номером заказа для получения у продавца.
+                    {t('cart_pickup_note')}
                   </p>
                 )}
               </div>
@@ -267,18 +267,18 @@ export function SammiCartCheckoutPage() {
                       <input type="radio" name="pay" checked={paymentMethod === 'kaspi_qr'} onChange={() => setPaymentMethod('kaspi_qr')} />
                       Kaspi QR
                     </span>
-                    <span className="text-[10px] text-emerald-700">Доступно</span>
+                    <span className="text-[10px] text-emerald-700">{t('cart_available')}</span>
                   </label>
                   <label className={`flex cursor-pointer items-center justify-between border px-3.5 py-2.5 text-xs ${paymentMethod === 'kaspi_pay' ? 'border-brand-500 bg-brand-50 font-semibold text-brand-600' : 'border-gray-200 bg-milk'}`}>
                     <span className="flex items-center gap-2">
                       <input type="radio" name="pay" checked={paymentMethod === 'kaspi_pay'} onChange={() => setPaymentMethod('kaspi_pay')} />
-                      Kaspi (перевод по номеру)
+                      {t('cart_kaspi_transfer')}
                     </span>
-                    <span className="text-[10px] text-emerald-700">Доступно</span>
+                    <span className="text-[10px] text-emerald-700">{t('cart_available')}</span>
                   </label>
                   <div className="flex items-center justify-between border border-dashed border-gray-200 bg-milk/50 px-3.5 py-2 text-xs text-gray-400">
                     <span>Freedom Pay</span>
-                    <span className="text-[10px]">Подключается (пока недоступно)</span>
+                    <span className="text-[10px]">{t('cart_coming_soon')}</span>
                   </div>
                 </div>
               </fieldset>

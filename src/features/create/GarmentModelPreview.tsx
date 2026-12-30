@@ -16,14 +16,14 @@ interface Props {
 }
 
 const REFERENCE_MODEL_BY_GARMENT: Record<CreateGarmentType, string> = {
-  tshirt: '/images/garment-hoodie.jpg',
-  hoodie: '/images/create-showcase.jpg',
+  tshirt: '/images/garment-tshirt.jpg',
+  hoodie: '/images/garment-hoodie.jpg',
   shirt: '/images/garment-shirt.jpg',
-  trousers: '/images/hero-model.jpg',
-  jeans: '/images/garment-denim.jpg',
-  skirt: '/images/garment-dress.jpg',
+  trousers: '/images/garment-trousers.jpg',
+  jeans: '/images/garment-jeans.jpg',
+  skirt: '/images/garment-skirt.jpg',
   dress: '/images/garment-dress.jpg',
-  jacket: '/images/garment-denim.jpg',
+  jacket: '/images/garment-jacket.jpg',
   coat: '/images/garment-coat.jpg',
 };
 

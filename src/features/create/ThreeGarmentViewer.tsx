@@ -450,9 +450,16 @@ export function ThreeGarmentViewer({
         ctx.fillStyle = '#F5F2EC';
         ctx.fillRect(0, 0, out.width, out.height);
 
-        // Crop from collarbone (20% from top, strictly excluding white plastic head) to feet (96%) or mid-thigh (76%)
-        const cropTop = Math.round(sh * 0.20);
-        const cropBot = Math.round(sh * (isFullLengthSnapshotRef.current ? 0.96 : 0.78));
+        // Project exact mid-neck (y = 1.445 * scaleY) through the live camera so pixel row y=0
+        // slices cleanly across the solid neck (ZERO head pixels AND ZERO empty space above a severed neck!).
+        const scaleY = figureRoot.scale.y || 1;
+        const neckNdc = new THREE.Vector3(0, 1.445 * scaleY, 0).project(camera);
+        const botTargetY = isFullLengthSnapshotRef.current ? 0.02 : 0.56 * scaleY;
+        const botNdc = new THREE.Vector3(0, botTargetY, 0).project(camera);
+        const vNeck = THREE.MathUtils.clamp((1 - neckNdc.y) / 2, 0.16, 0.36);
+        const vBot = THREE.MathUtils.clamp((1 - botNdc.y) / 2, vNeck + 0.42, 0.97);
+        const cropTop = Math.round(sh * vNeck);
+        const cropBot = Math.round(sh * vBot);
         const cropH = Math.max(1, cropBot - cropTop);
         const targetAspect = out.width / out.height;
         let sx = 0;
