@@ -40,6 +40,7 @@ export function PersonalModelPanel({
   weightKg,
   userPrompt,
   referenceImageUrl,
+  captureAngleSnapshot,
   onBack,
 }: {
   garmentType: CreateGarmentType;
@@ -52,6 +53,7 @@ export function PersonalModelPanel({
   directionIndex: ViewDirectionIndex;
   userPrompt: string;
   referenceImageUrl?: string | null;
+  captureAngleSnapshot?: (dir: ViewDirectionIndex) => string | null;
   onBack: () => void;
 }) {
   const buyerProfile = usePlatformStore((s) => s.buyerProfile);
@@ -89,6 +91,7 @@ export function PersonalModelPanel({
     setActiveAngleIdx(dir);
     setError(null);
     try {
+      const snapshot = captureAngleSnapshot?.(dir) ?? null;
       const res = await generatePhotorealisticLookbook({
         garmentType,
         fabric,
@@ -100,6 +103,7 @@ export function PersonalModelPanel({
         measurementsText,
         directionIndex: dir,
         userPrompt,
+        garmentSnapshotDataUrl: snapshot,
         referenceImageDataUrl: referenceImageUrl,
         seed: designSeed,
       });
@@ -128,6 +132,7 @@ export function PersonalModelPanel({
       }
       setActiveAngleIdx(angle.dir);
       try {
+        const snapshot = captureAngleSnapshot?.(angle.dir) ?? null;
         const res = await generatePhotorealisticLookbook({
           garmentType,
           fabric,
@@ -139,6 +144,7 @@ export function PersonalModelPanel({
           measurementsText,
           directionIndex: angle.dir,
           userPrompt,
+          garmentSnapshotDataUrl: snapshot,
           referenceImageDataUrl: referenceImageUrl,
           seed: designSeed,
         });

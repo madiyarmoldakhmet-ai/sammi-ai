@@ -728,6 +728,7 @@ export async function generatePhotorealisticLookbook(input: {
   placedDetails?: PlacedGarmentDetail[];
   directionIndex: ViewDirectionIndex;
   userPrompt?: string;
+  garmentSnapshotDataUrl?: string | null;
   referenceImageDataUrl?: string | null;
   seed?: number;
 }): Promise<PhotorealisticRenderResponse> {
@@ -778,6 +779,7 @@ export async function generatePhotorealisticLookbook(input: {
         measurementsText: input.measurementsText,
         angle: directionToAngle(input.directionIndex),
         userPrompt: input.userPrompt,
+        garmentSnapshotDataUrl: input.garmentSnapshotDataUrl ?? null,
         referenceImageDataUrl: input.referenceImageDataUrl ?? null,
         facePhotoUrl: input.facePhotoUrl ?? null,
         seed: designSeed,

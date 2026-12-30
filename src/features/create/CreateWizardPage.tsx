@@ -304,6 +304,7 @@ export function CreateWizardPage() {
   // AI Chat state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
+  const captureAngleSnapshotRef = useRef<((dir: ViewDirectionIndex) => string | null) | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [pendingPhotoUrl, setPendingPhotoUrl] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<GeminiStatus | null>(null);
@@ -2118,6 +2119,7 @@ export function CreateWizardPage() {
               referenceImageUrl={referenceImageUrl}
               placedDetails={placedDetails}
               basewearOnly={!hasCreatedGarment}
+              captureAngleSnapshotRef={captureAngleSnapshotRef}
               onOpenDetails={() => {
                 setActivePanel('none');
                 setDetailsFullScreen(true);
@@ -2821,6 +2823,7 @@ export function CreateWizardPage() {
                     directionIndex={directionIndex}
                     userPrompt={activeDesignPrompt}
                     referenceImageUrl={referenceImageUrl}
+                    captureAngleSnapshot={(dir) => captureAngleSnapshotRef.current?.(dir) ?? null}
                     onBack={() => setDoneStep('choice')}
                   />
                 ) : (

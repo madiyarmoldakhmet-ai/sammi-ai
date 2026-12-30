@@ -58,6 +58,8 @@ interface Props {
   fullScreen?: boolean;
   /** True on initial CREATE entry before the user creates/selects a garment (shows fitted black basewear only) */
   basewearOnly?: boolean;
+  /** Optional ref populated with a synchronous 3D snapshot capturer for any view angle (0°/90°/180°/270°) */
+  captureAngleSnapshotRef?: React.MutableRefObject<((dir: ViewDirectionIndex) => string | null) | null>;
 }
 
 function computeBodyScale(bodyType: BodyType, heightCm: number, weightKg: number): THREE.Vector3 {
@@ -119,6 +121,7 @@ export function ThreeGarmentViewer({
   onOpenDetails,
   fullScreen = false,
   basewearOnly = false,
+  captureAngleSnapshotRef,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -128,6 +131,9 @@ export function ThreeGarmentViewer({
   const detailsHolderRef = useRef<THREE.Group | null>(null);
   const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
   const clothSimsRef = useRef<VerletClothSimulation[]>([]);
+  const localCaptureRef = useRef<((dir: ViewDirectionIndex) => string | null) | null>(null);
+  const cachedAngleSnapshotsRef = useRef<Partial<Record<ViewDirectionIndex, string>>>({});
+  const isFullLengthSnapshotRef = useRef<boolean>(true);
   const targetRotRef = useRef<number>(0);
   const currentRotRef = useRef<number>(0);
   const targetScaleRef = useRef<THREE.Vector3>(computeBodyScale(bodyType, heightCm, weightKg));
@@ -165,16 +171,41 @@ export function ThreeGarmentViewer({
   const [aiPhotoBusy, setAiPhotoBusy] = useState(false);
   const [aiPhotoError, setAiPhotoError] = useState<string | null>(null);
 
-  // Auto-clear stale AI photo whenever the user adds/removes/moves placed details, changes fabric, garment, or rotates!
+  // Auto-clear stale AI photo & cached snapshots whenever user changes garment, fabric, details, or placed buttons/bows
   const placedSig = placedDetails
     .map((d) => `${d.id}:${d.kind}:${d.colorHex ?? ''}:${d.x.toFixed(2)},${d.y.toFixed(2)},${d.z.toFixed(2)}`)
     .join('|');
   const detailsSig = JSON.stringify(details);
+  const isFullLengthSnapshot =
+    garmentType === 'jeans' ||
+    garmentType === 'trousers' ||
+    garmentType === 'coat' ||
+    garmentType === 'dress' ||
+    details.length === 'maxi' ||
+    details.length === 'midi' ||
+    ['jumpsuit', 'romper', 'overalls', 'catsuit', 'kimono', 'abaya', 'kaftan', 'sari'].includes(
+      details.garmentForm ?? 'standard',
+    );
+  isFullLengthSnapshotRef.current = isFullLengthSnapshot;
+
   useEffect(() => {
     setAiPhotoUrl(null);
     setAiPhotoMeta(null);
     setAiPhotoError(null);
   }, [garmentType, fabric.id, detailsSig, placedSig, directionIndex]);
+
+  useEffect(() => {
+    cachedAngleSnapshotsRef.current = {};
+  }, [garmentType, fabric.id, detailsSig, placedSig]);
+
+  useEffect(() => {
+    if (!captureAngleSnapshotRef) return;
+    captureAngleSnapshotRef.current = (dir: ViewDirectionIndex) =>
+      localCaptureRef.current?.(dir) ?? cachedAngleSnapshotsRef.current[dir] ?? null;
+    return () => {
+      captureAngleSnapshotRef.current = null;
+    };
+  }, [captureAngleSnapshotRef]);
 
   useEffect(() => {
     let alive = true;
@@ -217,6 +248,7 @@ export function ThreeGarmentViewer({
         webglRenderer = new THREE.WebGLRenderer({
           antialias: true,
           alpha: true,
+          preserveDrawingBuffer: true,
           powerPreference: 'default',
           failIfMajorPerformanceCaveat: false,
         });
@@ -225,6 +257,7 @@ export function ThreeGarmentViewer({
           webglRenderer = new THREE.WebGLRenderer({
             antialias: false,
             alpha: true,
+            preserveDrawingBuffer: true,
             failIfMajorPerformanceCaveat: false,
           });
         } catch {
@@ -390,6 +423,63 @@ export function ThreeGarmentViewer({
     const ro = new ResizeObserver(resize);
     ro.observe(host);
 
+    const captureSnapshot = (dir: ViewDirectionIndex): string | null => {
+      try {
+        const prevRotY = pivot.rotation.y;
+        const targetRotY = -(dir * (Math.PI / 2));
+        pivot.rotation.y = targetRotY;
+        figureRoot.scale.copy(targetScaleRef.current);
+        scene.updateMatrixWorld(true);
+
+        if (renderer instanceof Software3DRenderer) {
+          renderer.render(scene, camera, true);
+        } else {
+          renderer.render(scene, camera);
+        }
+
+        const src = renderer.domElement;
+        const sw = src.width;
+        const sh = src.height;
+        if (!sw || !sh) return null;
+
+        const out = document.createElement('canvas');
+        out.width = 512;
+        out.height = 682;
+        const ctx = out.getContext('2d');
+        if (!ctx) return null;
+        ctx.fillStyle = '#F5F2EC';
+        ctx.fillRect(0, 0, out.width, out.height);
+
+        // Crop from collarbone (20% from top, strictly excluding white plastic head) to feet (96%) or mid-thigh (76%)
+        const cropTop = Math.round(sh * 0.20);
+        const cropBot = Math.round(sh * (isFullLengthSnapshotRef.current ? 0.96 : 0.78));
+        const cropH = Math.max(1, cropBot - cropTop);
+        const targetAspect = out.width / out.height;
+        let sx = 0;
+        let sWidth = sw;
+        if (sw / cropH > targetAspect) {
+          sWidth = Math.round(cropH * targetAspect);
+          sx = Math.round((sw - sWidth) / 2);
+        }
+        ctx.drawImage(src, sx, cropTop, sWidth, cropH, 0, 0, out.width, out.height);
+        const dataUrl = out.toDataURL('image/jpeg', 0.86);
+
+        // Restore live 3D mannequin angle cleanly without flicker
+        pivot.rotation.y = prevRotY;
+        scene.updateMatrixWorld(true);
+        if (renderer instanceof Software3DRenderer) {
+          renderer.render(scene, camera, true);
+        } else {
+          renderer.render(scene, camera);
+        }
+        return dataUrl;
+      } catch {
+        return null;
+      }
+    };
+
+    localCaptureRef.current = captureSnapshot;
+
     let rafId = 0;
     let prevTime = performance.now();
     let lastSoftRender = 0;
@@ -474,6 +564,7 @@ export function ThreeGarmentViewer({
       figureRootRef.current = null;
       garmentHolderRef.current = null;
       detailsHolderRef.current = null;
+      localCaptureRef.current = null;
       setBodyEnvelope(null);
     };
   }, [viewMode, renderEngine, fullScreen]);
@@ -654,6 +745,8 @@ export function ThreeGarmentViewer({
     setAiPhotoError(null);
     setAiPhotoBusy(true);
     try {
+      const liveSnap =
+        localCaptureRef.current?.(directionIndex) ?? cachedAngleSnapshotsRef.current[directionIndex] ?? null;
       const res = await generatePhotorealisticLookbook({
         garmentType,
         fabric,
@@ -664,6 +757,7 @@ export function ThreeGarmentViewer({
         directionIndex,
         userPrompt,
         placedDetails,
+        garmentSnapshotDataUrl: liveSnap,
         referenceImageDataUrl: referenceImageUrl,
       });
       setAiPhotoUrl(res.imageDataUrl);
@@ -778,7 +872,18 @@ export function ThreeGarmentViewer({
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('photo')}
+              onClick={() => {
+                // Synchronously cache clean headless 3D snapshots for all 4 angles BEFORE unmounting the 3D canvas!
+                if (localCaptureRef.current) {
+                  const snaps: Partial<Record<ViewDirectionIndex, string>> = {};
+                  for (const dir of [0, 1, 2, 3] as const) {
+                    const shot = localCaptureRef.current(dir);
+                    if (shot) snaps[dir] = shot;
+                  }
+                  cachedAngleSnapshotsRef.current = snaps;
+                }
+                setViewMode('photo');
+              }}
               className={`px-2.5 py-1.5 transition-colors ${
                 effectiveMode === 'photo'
                   ? 'bg-brand-500 text-paper'

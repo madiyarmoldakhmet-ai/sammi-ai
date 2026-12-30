@@ -71,6 +71,7 @@ export const RenderRequestSchema = z.object({
   measurementsText: z.string().max(300).optional(),
   angle: z.enum(['front', 'right', 'back', 'left']).default('front'),
   userPrompt: z.string().max(600).optional(),
+  garmentSnapshotDataUrl: z.string().max(4_000_000).nullable().optional(),
   referenceImageDataUrl: z.string().max(4_000_000).nullable().optional(),
   facePhotoUrl: z.string().max(4_000_000).nullable().optional(),
   seed: z.number().int().min(1).max(2_147_483_647).optional(),
@@ -722,6 +723,18 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const secondarySentence =
     secondaryPhrases.length > 0 ? ` Featuring ${secondaryPhrases.slice(0, 6).join(', ')}.` : '';
 
+  // When a live headless 3D mannequin canvas snapshot is attached (Cloudflare FLUX.2-klein-4b image-guided mode),
+  // instruct FLUX.2 to replace the white plastic mannequin with a real photorealistic headless human body
+  // while preserving the EXACT pose, exact garment silhouette, exact length, and EVERY placed 3D button/bow/pocket!
+  if (req.garmentSnapshotDataUrl) {
+    return [
+      `Photorealistic headless e-commerce fashion studio photograph based on this 3D mannequin pose (${angle}, ${frameBounds}).`,
+      `Replace the white plastic mannequin completely with a real ${bodyPhrase} (natural realistic human skin, natural realistic hands, neutral upright standing posture, feet together, cropped cleanly at the collarbone with no face).`,
+      `Transform the 3D clothing into real tailored woven ${materialEn} fabric: ${topPrefixForBottom}${garmentHero}${placedClause}.${secondarySentence}`,
+      `Preserve the exact garment silhouette, exact length, and every placed button, bow, pocket, and detail in the exact position shown on the 3D garment. ${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, soft diffused catalog lighting.`,
+    ].join(' ');
+  }
+
   return [
     `Headless fashion catalog photo, ${frameBounds}.`,
     `A ${bodyPhrase} wearing ${topPrefixForBottom}${garmentHero}${placedClause}, ${angle}.${secondarySentence}`,
@@ -770,7 +783,9 @@ async function runCloudflareRender(
     const secondSep = accountAndToken.indexOf('|', firstSep + 1);
     const workerUrl = accountAndToken.slice(firstSep + 1, secondSep);
     const workerSecret = accountAndToken.slice(secondSep + 1);
-    const refInline = req.referenceImageDataUrl ? await resolveImageToInline(req.referenceImageDataUrl) : null;
+    // Prefer the exact live 3D mannequin canvas snapshot when present so FLUX.2-klein-4b locks pose + garment length + every placed button/bow/pocket!
+    const imageGuideSource = req.garmentSnapshotDataUrl || req.referenceImageDataUrl;
+    const refInline = imageGuideSource ? await resolveImageToInline(imageGuideSource) : null;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 28_000);
