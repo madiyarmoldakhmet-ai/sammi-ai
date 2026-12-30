@@ -262,10 +262,10 @@ export function buildClientPrompt(input: {
           : '';
 
   const angleMap: Record<ViewDirectionIndex, string> = {
-    0: 'straight-on front view, model standing straight upright vertically facing camera with feet together and both arms relaxed straight down at sides',
-    1: 'right-side profile view, model standing straight upright vertically facing right with straight legs together and arm relaxed straight down at side',
-    2: 'straight-on rear back view, model standing straight upright vertically facing away from camera with feet together and both arms relaxed straight down at sides',
-    3: 'left-side profile view, model standing straight upright vertically facing left with straight legs together and arm relaxed straight down at side',
+    0: 'straight-on front view, standing straight upright vertically facing camera with feet together and both arms relaxed straight down at sides',
+    1: 'right-side profile view, standing straight upright vertically facing right with straight legs together and arm relaxed straight down at side',
+    2: 'straight-on rear back view, standing straight upright vertically facing away from camera with feet together and both arms relaxed straight down at sides',
+    3: 'left-side profile view, standing straight upright vertically facing left with straight legs together and arm relaxed straight down at side',
   };
 
   const styleNameClean = input.details.styleName?.trim();
@@ -503,7 +503,7 @@ export function buildClientPrompt(input: {
     isMaxi ||
     isMidi;
   const topPrefixForBottom =
-    isBottom && input.bodyType !== 'male'
+    isBottom && input.bodyType !== 'male' && (input.directionIndex === 2 || placedPhrases.length === 0)
       ? isLowRise
         ? 'a plain solid black cropped tank top and '
         : 'a plain solid black fitted tank top and '
@@ -522,17 +522,17 @@ export function buildClientPrompt(input: {
   const frameBounds =
     input.directionIndex === 2
       ? isFullLength
-        ? 'headless crop from the top of the shoulders down to the ankle hem (upper frame edge cuts across the shoulders)'
-        : 'headless crop from the top of the shoulders down to mid-thigh (upper frame edge cuts across the shoulders)'
+        ? 'headless crop from the shoulders down to the ankle hem (upper edge cuts straight across the shoulders)'
+        : 'headless crop from the shoulders down to mid-thigh (upper edge cuts straight across the shoulders)'
       : isFullLength
-        ? 'headless crop from the collarbone down to the ankle hem'
-        : 'headless crop from the collarbone down to mid-thigh';
+        ? 'headless crop from the collarbone down to the ankle hem (upper edge cuts straight across the collarbone)'
+        : 'headless crop from the collarbone down to mid-thigh (upper edge cuts straight across the collarbone)';
 
   const placedClause =
     placedPhrases.length > 0 ? ` decorated with clearly visible ${placedPhrases.slice(0, 10).join(', ')}` : '';
   return [
-    `E-commerce fashion catalog studio photograph, ${frameBounds}.`,
-    `A ${input.bodyType === 'male' ? 'athletic male model' : 'slim female model'} (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing ${topPrefixForBottom}${garmentHero}${placedClause}, ${angleMap[input.directionIndex]}.`,
+    `Headless e-commerce fashion catalog studio photograph, ${frameBounds}.`,
+    `A ${input.bodyType === 'male' ? 'athletic male body' : 'slim female body'} (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing ${topPrefixForBottom}${garmentHero}${placedClause}, ${angleMap[input.directionIndex]}.`,
     detailBits.length > 0 ? `Featuring ${detailBits.slice(0, 6).join(', ')}.` : '',
     `${companion}. Neutral upright posture, natural full arms, straight standing legs, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
   ]

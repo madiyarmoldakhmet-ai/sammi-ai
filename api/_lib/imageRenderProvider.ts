@@ -255,10 +255,10 @@ function compactPlacedDetailsForFlux(
 }
 
 const ANGLE_EN: Record<RenderRequest['angle'], string> = {
-  front: 'straight-on front view, model standing straight upright vertically facing camera with feet together and both arms relaxed straight down at sides',
-  right: 'right-side profile view, model standing straight upright vertically facing right with straight legs together and arm relaxed straight down at side',
-  back: 'straight-on rear back view, model standing straight upright vertically facing away from camera with feet together and both arms relaxed straight down at sides',
-  left: 'left-side profile view, model standing straight upright vertically facing left with straight legs together and arm relaxed straight down at side',
+  front: 'straight-on front view, standing straight upright vertically facing camera with feet together and both arms relaxed straight down at sides',
+  right: 'right-side profile view, standing straight upright vertically facing right with straight legs together and arm relaxed straight down at side',
+  back: 'straight-on rear back view, standing straight upright vertically facing away from camera with feet together and both arms relaxed straight down at sides',
+  left: 'left-side profile view, standing straight upright vertically facing left with straight legs together and arm relaxed straight down at side',
 };
 
 function describeColorEn(hex: string, fallback = 'classic'): string {
@@ -599,20 +599,21 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const frameBounds =
     req.angle === 'back'
       ? isFullLengthBottom
-        ? 'headless crop from the top of the shoulders down to the ankle hem (upper frame edge cuts across the shoulders)'
-        : 'headless crop from the top of the shoulders down to mid-thigh (upper frame edge cuts across the shoulders)'
+        ? 'headless crop from the shoulders down to the ankle hem (upper edge cuts straight across the shoulders)'
+        : 'headless crop from the shoulders down to mid-thigh (upper edge cuts straight across the shoulders)'
       : isFullLengthBottom
-        ? 'headless crop from the collarbone down to the ankle hem'
-        : 'headless crop from the collarbone down to mid-thigh';
+        ? 'headless crop from the collarbone down to the ankle hem (upper edge cuts straight across the collarbone)'
+        : 'headless crop from the collarbone down to mid-thigh (upper edge cuts straight across the collarbone)';
 
   const bodyPhrase =
     req.bodyType === 'male'
-      ? `athletic male model (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`
-      : `slim female model (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`;
+      ? `athletic male body (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`
+      : `slim female body (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`;
 
   const isLowRise = req.details.waistRise === 'low' || req.details.waistRise === 'ultra_low';
+  // On rear back view (or when no placed details compete for CLIP-77 tokens), front-load the black tank top so back view is ALWAYS clothed!
   const topPrefixForBottom =
-    isBottom && req.bodyType !== 'male'
+    isBottom && req.bodyType !== 'male' && (req.angle === 'back' || !(req.placedDetails && req.placedDetails.length > 0))
       ? isLowRise
         ? 'a plain solid black cropped tank top and '
         : 'a plain solid black fitted tank top and '
@@ -722,7 +723,7 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
     secondaryPhrases.length > 0 ? ` Featuring ${secondaryPhrases.slice(0, 6).join(', ')}.` : '';
 
   return [
-    `E-commerce fashion catalog studio photograph, ${frameBounds}.`,
+    `Headless e-commerce fashion catalog studio photograph, ${frameBounds}.`,
     `A ${bodyPhrase} wearing ${topPrefixForBottom}${garmentHero}${placedClause}, ${angle}.${secondarySentence}`,
     `${companion}. Neutral upright posture, natural full arms, straight standing legs, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
   ].join(' ');
