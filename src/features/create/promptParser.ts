@@ -144,8 +144,8 @@ export function interpretDesignPrompt(
       garmentType = 'trousers';
       if (/(леггинс|лосин|legging)/i.test(q) && !patch.garmentForm) patch.garmentForm = 'leggings';
     }
-    else if (/(юбк|килт|парео|саронг|skirt|skort|kilt|sarong)/i.test(q)) garmentType = 'skirt';
     else if (/(плат[ье]|сарафан|абай|абая|кафтан|шапан|ханбок|ципао|чонсам|сари|дирндль|dress|gown|sundress|abaya|kaftan|caftan|hanbok|qipao|cheongsam|sari|dirndl)/i.test(q)) garmentType = 'dress';
+    else if (/(юбк|килт|парео|саронг|skirt|skort|kilt|sarong)/i.test(q)) garmentType = 'skirt';
   }
   if (/(свитер|джемпер|пуловер|кофт|водолазк|sweater|jumper|pullover|turtleneck)/i.test(q) && garmentType === 'hoodie') {
     isSweater = true;

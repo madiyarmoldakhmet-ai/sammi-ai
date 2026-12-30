@@ -69,6 +69,13 @@ describe('interpretDesignPrompt', () => {
     expect(laceDress.garmentType).toBe('dress');
     expect(laceDress.colorFamily).toBe('burgundy');
     expect(laceDress.detailsPatch.laceZones).toEqual(['hem', 'sleeves', 'neckline']);
+
+    const wideSkirtDress = interpretDesignPrompt(
+      'Создай бордовое платье с длинными объёмными рукавами, приталенной талией и широкой юбкой',
+      'tshirt',
+    );
+    expect(wideSkirtDress.garmentType).toBe('dress');
+    expect(wideSkirtDress.colorFamily).toBe('burgundy');
   });
 
   it('handles Russian color typos (темро сини, бардовый) and low/high waist rise', () => {

@@ -229,7 +229,7 @@ export function InteractiveGraphicCanvas({
       </div>
 
       {/* LEFT FLOATING VERTICAL TOOLBAR (Select / Pan / Zoom / Zones — matching mockup!) */}
-      <div className="absolute left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-1 rounded-2xl border border-[#E5DDD5] bg-white/92 p-1.5 shadow-md backdrop-blur-sm">
+      <div className="absolute left-3 top-[38%] z-20 flex -translate-y-1/2 flex-col gap-1 rounded-2xl border border-[#E5DDD5] bg-white/92 p-1.5 shadow-md backdrop-blur-sm sm:top-1/2">
         <button
           type="button"
           onClick={() => setToolMode('select')}
@@ -383,7 +383,7 @@ export function InteractiveGraphicCanvas({
           </div>
         ) : (
           /* Clean Luxury Empty Canvas Prompt State (before first AI generation) */
-          <div className="mx-auto max-w-md px-6 text-center">
+          <div className="mx-auto max-w-md pl-16 pr-4 text-center sm:px-16">
             <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#DFD6CC] bg-white/90 text-2xl shadow-xs">
               ✦
             </div>
