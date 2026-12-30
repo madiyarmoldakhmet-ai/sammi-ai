@@ -502,22 +502,28 @@ export function buildClientPrompt(input: {
     input.garmentType === 'coat' ||
     isMaxi ||
     isMidi;
+  const topPrefixForBottom =
+    isBottom && input.bodyType !== 'male'
+      ? isLowRise
+        ? 'a plain solid black cropped tank top and '
+        : 'a plain solid black fitted tank top and '
+      : '';
   const companion = isOnePieceForm
     ? 'clean studio styling (one-piece full garment)'
     : isBottom
       ? input.bodyType === 'male'
         ? 'bare torso'
         : isLowRise
-          ? 'paired with a completely plain solid black cropped ribbed tank top showing bare waist above the low waistband'
-          : 'paired with a completely plain solid black ribbed tank top'
+          ? 'plain black cropped tank top covering upper back and chest, showing bare waist above the low waistband'
+          : 'plain black fitted tank top covering chest and upper back'
       : input.garmentType === 'dress'
         ? 'clean studio styling'
         : 'paired with completely plain solid black fitted athletic shorts (zero prints, zero graphics, zero logos on the shorts)';
   const frameBounds =
     input.directionIndex === 2
       ? isFullLength
-        ? 'headless crop from the neck down to the ankle hem'
-        : 'headless crop from the neck down to mid-thigh'
+        ? 'headless crop from the top of the shoulders down to the ankle hem (upper frame edge cuts across the shoulders)'
+        : 'headless crop from the top of the shoulders down to mid-thigh (upper frame edge cuts across the shoulders)'
       : isFullLength
         ? 'headless crop from the collarbone down to the ankle hem'
         : 'headless crop from the collarbone down to mid-thigh';
@@ -526,7 +532,7 @@ export function buildClientPrompt(input: {
     placedPhrases.length > 0 ? ` decorated with clearly visible ${placedPhrases.slice(0, 10).join(', ')}` : '';
   return [
     `E-commerce fashion catalog studio photograph, ${frameBounds}.`,
-    `A ${input.bodyType === 'male' ? 'athletic male model' : 'slim female model'} (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing ${garmentHero}${placedClause}, ${angleMap[input.directionIndex]}.`,
+    `A ${input.bodyType === 'male' ? 'athletic male model' : 'slim female model'} (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing ${topPrefixForBottom}${garmentHero}${placedClause}, ${angleMap[input.directionIndex]}.`,
     detailBits.length > 0 ? `Featuring ${detailBits.slice(0, 6).join(', ')}.` : '',
     `${companion}. Neutral upright posture, natural full arms, straight standing legs, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
   ]

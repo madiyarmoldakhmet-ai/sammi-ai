@@ -599,8 +599,8 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const frameBounds =
     req.angle === 'back'
       ? isFullLengthBottom
-        ? 'headless crop from the neck down to the ankle hem'
-        : 'headless crop from the neck down to mid-thigh'
+        ? 'headless crop from the top of the shoulders down to the ankle hem (upper frame edge cuts across the shoulders)'
+        : 'headless crop from the top of the shoulders down to mid-thigh (upper frame edge cuts across the shoulders)'
       : isFullLengthBottom
         ? 'headless crop from the collarbone down to the ankle hem'
         : 'headless crop from the collarbone down to mid-thigh';
@@ -611,14 +611,20 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
       : `slim female model (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`;
 
   const isLowRise = req.details.waistRise === 'low' || req.details.waistRise === 'ultra_low';
+  const topPrefixForBottom =
+    isBottom && req.bodyType !== 'male'
+      ? isLowRise
+        ? 'a plain solid black cropped tank top and '
+        : 'a plain solid black fitted tank top and '
+      : '';
   const companion = isOnePiece
     ? 'clean studio styling'
     : isBottom
       ? req.bodyType === 'male'
         ? 'bare torso'
         : isLowRise
-          ? 'paired with a plain black cropped tank top showing bare waist above the low waistband'
-          : 'paired with a plain black fitted tank top'
+          ? 'plain black cropped tank top covering upper back and chest, showing bare waist above the low waistband'
+          : 'plain black fitted tank top covering chest and upper back'
       : 'paired with plain solid black fitted athletic shorts (zero prints, zero graphics, zero logos on the shorts)';
 
   // Build crisp, spatially aggregated placed detail phrases (TOP CLIP-77 PRIORITY — NEVER truncated!)
@@ -717,7 +723,7 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
 
   return [
     `E-commerce fashion catalog studio photograph, ${frameBounds}.`,
-    `A ${bodyPhrase} wearing ${garmentHero}${placedClause}, ${angle}.${secondarySentence}`,
+    `A ${bodyPhrase} wearing ${topPrefixForBottom}${garmentHero}${placedClause}, ${angle}.${secondarySentence}`,
     `${companion}. Neutral upright posture, natural full arms, straight standing legs, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
   ].join(' ');
 }
