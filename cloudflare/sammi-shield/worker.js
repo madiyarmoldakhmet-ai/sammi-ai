@@ -153,6 +153,7 @@ async function handleWorkersAiFlux(request, env, reqOrigin, cfColo) {
       form.append('prompt', prompt);
       form.append('width', '768');
       form.append('height', '1024');
+      if (seed !== undefined) form.append('seed', String(seed));
       form.append('input_image_0', new Blob([bytes], { type: mime }), 'reference.jpg');
 
       const serialized = new Response(form);
@@ -180,10 +181,8 @@ async function handleWorkersAiFlux(request, env, reqOrigin, cfColo) {
     }
   }
 
-  // Primary ultra-fast FLUX.1-schnell inference on Cloudflare GPUs (zero data retention)
-  const payload = { prompt, steps };
-  if (seed !== undefined) payload.seed = seed;
-  const aiRes = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', payload);
+  // Primary ultra-fast FLUX.1-schnell inference on Cloudflare GPUs (zero data retention; accepts prompt & steps only)
+  const aiRes = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt, steps });
   if (!aiRes || typeof aiRes.image !== 'string' || aiRes.image.length < 100) {
     return jsonResponse(
       { error: { code: 'cf_empty_image', message: 'Cloudflare Workers AI returned no image.' } },

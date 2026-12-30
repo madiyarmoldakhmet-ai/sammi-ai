@@ -539,7 +539,7 @@ async function runCloudflareRender(
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ prompt, steps: 4, seed }),
+      body: JSON.stringify({ prompt, steps: 4 }),
     },
   );
   if (!res.ok) {
