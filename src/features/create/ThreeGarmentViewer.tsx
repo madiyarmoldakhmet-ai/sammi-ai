@@ -165,6 +165,17 @@ export function ThreeGarmentViewer({
   const [aiPhotoBusy, setAiPhotoBusy] = useState(false);
   const [aiPhotoError, setAiPhotoError] = useState<string | null>(null);
 
+  // Auto-clear stale AI photo whenever the user adds/removes/moves placed details, changes fabric, garment, or rotates!
+  const placedSig = placedDetails
+    .map((d) => `${d.id}:${d.kind}:${d.colorHex ?? ''}:${d.x.toFixed(2)},${d.y.toFixed(2)},${d.z.toFixed(2)}`)
+    .join('|');
+  const detailsSig = JSON.stringify(details);
+  useEffect(() => {
+    setAiPhotoUrl(null);
+    setAiPhotoMeta(null);
+    setAiPhotoError(null);
+  }, [garmentType, fabric.id, detailsSig, placedSig, directionIndex]);
+
   useEffect(() => {
     let alive = true;
     void fetchRenderStatus().then((st) => {
@@ -826,6 +837,29 @@ export function ThreeGarmentViewer({
                 <p className="mt-1 text-xs leading-relaxed text-gray-600">
                   {t('pm_desc')} ({t(bodyType)}, {heightCm} {t('cm')} / {weightKg} {t('kg')}, {fabric.name}, {t(`create_dir_${directionIndex}`)}).
                 </p>
+                {placedDetails.length > 0 ? (
+                  <div className="mt-2.5 border border-brand-500/25 bg-brand-50/50 p-2">
+                    <p className="text-[11px] font-semibold text-ink">
+                      {t('create_details')} ({placedDetails.length}):
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {placedDetails.map((d) => (
+                        <span
+                          key={d.id}
+                          className="inline-flex items-center gap-1 border border-brand-500/30 bg-paper px-1.5 py-0.5 text-[10px] font-medium text-brand-700"
+                        >
+                          {d.colorHex && d.colorHex !== 'fabric' ? (
+                            <span
+                              className="h-2 w-2 rounded-full border border-gray-300"
+                              style={{ backgroundColor: d.colorHex }}
+                            />
+                          ) : null}
+                          {getDetailShortLabel(d.kind, lang)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
 
               {aiPhotoError ? (

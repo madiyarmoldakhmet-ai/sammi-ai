@@ -1441,6 +1441,13 @@ export function CreateWizardPage() {
               <button
                 type="button"
                 onClick={() => {
+                  // Auto-commit any positioned draft button/bow/pocket so it is NEVER silently lost when pressing "Готово"!
+                  if (draftDetail && !detailsLocked) {
+                    const committed = [...placedDetails, draftDetail];
+                    setHasCreatedGarment(true);
+                    setPlacedDetails(committed);
+                    pushHistory(garmentType, details, committed);
+                  }
                   setDraftDetail(null);
                   setDetailsFullScreen(false);
                 }}

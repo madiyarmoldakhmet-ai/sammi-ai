@@ -109,43 +109,43 @@ const MATERIAL_EN: Record<string, string> = {
   Твид: 'textured tweed',
 };
 
-/** Exact 1:1 English descriptions for all 34 kinds in PLACED_DETAIL_CATALOG */
+/** Exact 1:1 vivid high-visibility English descriptions for all 34 kinds in PLACED_DETAIL_CATALOG */
 export const PLACED_DETAIL_EN: Record<string, string> = {
   // Buttons (12)
   button_classic: 'round classic button',
   button_round: 'round classic button',
-  button_square: 'square tailored button',
+  button_square: 'sculpted square tailored button',
   button_diamond: 'diamond-shaped metallic button',
   button_oval: 'oval tailored button',
   button_hex: 'hexagonal metallic button',
-  button_flower: 'flower-shaped decorative button',
-  button_heart: 'heart-shaped decorative button',
+  button_flower: 'sculpted flower-shaped button',
+  button_heart: 'sculpted heart-shaped button',
   button_pearl: 'luminous white pearl button',
   button_gold: 'polished gold metal button',
-  button_wood: 'natural carved wood button',
-  toggle_horn: 'duffle-coat horn toggle button',
+  button_wood: 'carved natural wood button',
+  toggle_horn: 'duffle-coat horn toggle fastener',
   snap_button: 'polished metal snap fastener button',
   // Bows (6)
   bow_ribbon: 'satin ribbon bow',
   bow_satin: 'satin ribbon bow',
   bow_velvet: 'plush velvet ribbon bow',
-  bow_butterfly: 'voluminous butterfly ribbon bow',
+  bow_butterfly: 'large oversized butterfly satin bow',
   bow_minimal: 'delicate thin balletcore ribbon bow',
   bow_double: 'layered double-loop satin bow',
-  bow_long_tails: 'ribbon bow with long flowing streamer tails',
-  bow_pearl: 'ribbon bow with pearl centerpiece',
+  bow_long_tails: 'satin ribbon bow with long trailing ribbons',
+  bow_pearl: 'satin ribbon bow with pearl centerpiece',
   // Pockets (5)
-  pocket_patch: 'stitched patch pocket',
-  pocket_flap: 'flap pocket',
-  pocket_cargo: 'cargo flap pocket',
-  pocket_welt: 'clean welt pocket',
-  pocket_zip: 'zippered pocket',
-  pocket_heart: 'heart-shaped stitched patch pocket',
+  pocket_patch: 'stitched square patch pocket',
+  pocket_flap: 'flap patch pocket',
+  pocket_cargo: '3D cargo flap pocket',
+  pocket_welt: 'tailored welt pocket',
+  pocket_zip: 'exposed zippered pocket',
+  pocket_heart: 'large stitched heart-shaped patch pocket',
   // Hardware (6)
   zipper_silver: 'exposed silver metal zipper',
   zipper_metal: 'exposed metal zipper',
   zipper_ring: 'O-ring pull zipper',
-  belt_buckle: 'metal belt buckle strap',
+  belt_buckle: 'metallic belt buckle strap',
   stud_metal: 'metallic pyramid stud rivet',
   grommet_eyelet: 'metal grommet eyelet',
   chain_accent: 'draped silver decorative chain',
@@ -153,10 +153,97 @@ export const PLACED_DETAIL_EN: Record<string, string> = {
   // Decor (5)
   patch_sammi: 'embroidered crest patch',
   rhinestone_star: 'sparkling crystal star brooch',
-  flower_rosette: '3D fabric rose rosette appliqué',
+  flower_rosette: 'large 3D sculptural fabric rose rosette brooch',
   ribbon_lace: 'corset ribbon lace-up detail',
   epaulette_strap: 'buttoned shoulder epaulette tab',
 };
+
+function pluralizeDetailEn(desc: string): string {
+  if (/brooch$/i.test(desc)) return `${desc}es`;
+  if (/patch$/i.test(desc)) return `${desc}es`;
+  if (/s$/i.test(desc)) return desc;
+  return `${desc}s`;
+}
+
+function smartColorPrefix(colorEn: string, desc: string): string {
+  if (!colorEn) return '';
+  const d = desc.toLowerCase();
+  const c = colorEn.toLowerCase();
+  if (d.includes('white pearl') && /(white|cream|beige)/.test(c)) return '';
+  if (d.includes('gold') && /(gold|yellow)/.test(c)) return '';
+  if (d.includes('silver') && /(gray|grey|white)/.test(c)) return '';
+  if (d.includes('wood') && /(brown|camel|espresso)/.test(c)) return '';
+  if (d.includes(c)) return '';
+  return `${colorEn} `;
+}
+
+function extractZoneFace(zone: string): string {
+  const z = zone.toLowerCase().trim();
+  if (z.startsWith('back')) return 'back';
+  if (z.startsWith('left side')) return 'left side';
+  if (z.startsWith('right side')) return 'right side';
+  return 'front';
+}
+
+function compactPlacedDetailsForFlux(
+  placedDetails: NonNullable<RenderRequest['placedDetails']>,
+  angle: RenderRequest['angle'],
+): { phrases: string[]; hasCustomButtons: boolean; hasCustomPockets: boolean } {
+  const visible = placedDetails.filter((d) => {
+    const z = d.zone.toLowerCase();
+    if (angle === 'front') return !z.startsWith('back');
+    if (angle === 'back') return !z.startsWith('front');
+    return true;
+  });
+  if (visible.length === 0) {
+    return { phrases: [], hasCustomButtons: false, hasCustomPockets: false };
+  }
+
+  const hasCustomButtons = visible.some(
+    (d) => d.kind.startsWith('button_') || d.kind === 'toggle_horn' || d.kind === 'snap_button',
+  );
+  const hasCustomPockets = visible.some((d) => d.kind.startsWith('pocket_'));
+
+  // Group identical (kind + color + face) so 4 pearl buttons down the front become ONE crisp 9-word phrase
+  // instead of 70 redundant words that starve CLIP-77 and push out bows/pockets/flowers!
+  const grouped = new Map<
+    string,
+    { kind: string; desc: string; colorPrefix: string; face: string; zones: string[]; count: number }
+  >();
+  for (const d of visible) {
+    const desc = PLACED_DETAIL_EN[d.kind] ?? 'decorative couture detail';
+    const rawColor = d.colorHex && d.colorHex !== 'fabric' ? describeColorEn(d.colorHex, '') : '';
+    const colorPrefix = smartColorPrefix(rawColor, desc);
+    const face = extractZoneFace(d.zone);
+    const key = `${d.kind}|${colorPrefix}|${face}`;
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.count += 1;
+      if (!existing.zones.includes(d.zone)) existing.zones.push(d.zone);
+    } else {
+      grouped.set(key, { kind: d.kind, desc, colorPrefix, face, zones: [d.zone], count: 1 });
+    }
+  }
+
+  const phrases: string[] = [];
+  for (const g of grouped.values()) {
+    const isButton = g.kind.startsWith('button_') || g.kind === 'toggle_horn' || g.kind === 'snap_button';
+    if (g.count > 1) {
+      const noun = pluralizeDetailEn(g.desc);
+      if (isButton && g.zones.length > 1) {
+        phrases.push(`${g.count} prominent ${g.colorPrefix}${noun} sewn vertically down the ${g.face}`);
+      } else if (g.zones.length === 1) {
+        phrases.push(`${g.count} prominent ${g.colorPrefix}${noun} on the ${g.zones[0]}`);
+      } else {
+        phrases.push(`${g.count} prominent ${g.colorPrefix}${noun} across the ${g.face}`);
+      }
+    } else {
+      phrases.push(`a prominent ${g.colorPrefix}${g.desc} sewn on the ${g.zones[0]}`);
+    }
+  }
+
+  return { phrases: phrases.slice(0, 10), hasCustomButtons, hasCustomPockets };
+}
 
 const ANGLE_EN: Record<RenderRequest['angle'], string> = {
   front: 'straight-on front view facing the camera',
@@ -529,47 +616,32 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
           : 'paired with a completely plain solid black ribbed tank top'
       : 'paired with completely plain solid black fitted athletic shorts (zero prints, zero graphics, zero logos on the shorts)';
 
-  // Build crisp, high-visibility placed detail phrases filtered to the visible side of the current camera angle!
-  const detailPhrases: string[] = [];
-  if (req.placedDetails && req.placedDetails.length > 0) {
-    const visibleDetails = req.placedDetails.filter((d) => {
-      const z = d.zone.toLowerCase();
-      if (req.angle === 'front') return !z.startsWith('back');
-      if (req.angle === 'back') return !z.startsWith('front');
-      return true;
-    });
-    const grouped = new Map<string, { count: number; desc: string; zone: string; color: string }>();
-    for (const d of visibleDetails) {
-      const desc = PLACED_DETAIL_EN[d.kind] ?? 'decorative couture detail';
-      const color = d.colorHex && d.colorHex !== 'fabric' ? describeColorEn(d.colorHex, '') : '';
-      const k = `${desc}|${d.zone}|${color}`;
-      const existing = grouped.get(k);
-      if (existing) existing.count += 1;
-      else grouped.set(k, { count: 1, desc, zone: d.zone, color });
-    }
-    for (const g of grouped.values()) {
-      const colorPrefix = g.color ? `${g.color} ` : '';
-      const qty = g.count > 1 ? `${g.count} ` : 'one single clearly visible ';
-      detailPhrases.push(`${qty}${colorPrefix}${g.desc} on the ${g.zone}`);
-    }
-  }
+  // Build crisp, spatially aggregated placed detail phrases (TOP CLIP-77 PRIORITY — NEVER truncated!)
+  const placedAgg =
+    req.placedDetails && req.placedDetails.length > 0
+      ? compactPlacedDetailsForFlux(req.placedDetails, req.angle)
+      : { phrases: [], hasCustomButtons: false, hasCustomPockets: false };
 
   // Structural details (buttons, lace, patterns, pockets) — front-only hardware excluded on back angle!
+  // When user manually placed custom buttons/pockets in "Детали", suppress conflicting generic defaults!
+  const secondaryPhrases: string[] = [];
   const isBackAngle = req.angle === 'back';
   const wantsGoldButtons = /золот|gold|латун|brass/i.test(req.userPrompt ?? '');
   if (!isBackAngle) {
-    if (req.details.buttons === 'metal') {
-      detailPhrases.push(wantsGoldButtons ? 'polished gold metal buttons down the front' : 'polished silver metal buttons down the front');
-    } else if (req.details.buttons === 'horn') {
-      detailPhrases.push('horn buttons down the front');
-    } else if (req.details.buttons === 'minimal') {
-      detailPhrases.push('minimalist front buttons');
+    if (!placedAgg.hasCustomButtons) {
+      if (req.details.buttons === 'metal') {
+        secondaryPhrases.push(wantsGoldButtons ? 'polished gold metal buttons down the front' : 'polished silver metal buttons down the front');
+      } else if (req.details.buttons === 'horn') {
+        secondaryPhrases.push('horn buttons down the front');
+      } else if (req.details.buttons === 'minimal') {
+        secondaryPhrases.push('minimalist front buttons');
+      }
     }
-    if (req.details.zipper === 'front_full' && req.details.buttons === 'none') {
-      detailPhrases.push('metallic front zipper');
+    if (req.details.zipper === 'front_full' && req.details.buttons === 'none' && !placedAgg.hasCustomButtons) {
+      secondaryPhrases.push('metallic front zipper');
     }
-    if (req.details.pockets === 'kangaroo') {
-      detailPhrases.push('front kangaroo pocket');
+    if (req.details.pockets === 'kangaroo' && !placedAgg.hasCustomPockets) {
+      secondaryPhrases.push('front kangaroo pocket');
     }
   }
   // Section 18: orthogonal 10-group constructive elements (collars, sleeves, cuffs, necklines, pockets, closures, waistbands, hems, slits, decor)
@@ -591,20 +663,20 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
       if (!rawId) continue;
       const clean = rawId.replace(/^[a-z]+__/, '').replace(/_/g, ' ').trim();
       if (clean && !/^(no |closed )/.test(clean)) {
-        detailPhrases.push(clean);
+        secondaryPhrases.push(clean);
       }
     }
   }
 
-  if (req.details.pattern === 'rhinestones') detailPhrases.push('sparkling crystal rhinestones scattered over the fabric');
+  if (req.details.pattern === 'rhinestones') secondaryPhrases.push('sparkling crystal rhinestones scattered over the fabric');
   if (req.details.laceZones && req.details.laceZones.length > 0) {
     const lz = req.details.laceZones.map((z) =>
       z === 'hem' ? 'delicate scalloped lace trim along the bottom hem' : z === 'sleeves' ? 'delicate lace trim on the sleeve cuffs' : 'scalloped lace trim at the neckline',
     );
-    detailPhrases.push(lz.join(' and '));
+    secondaryPhrases.push(lz.join(' and '));
   }
   if (!isBackAngle && req.details.printText.trim()) {
-    detailPhrases.push(`crisp printed chest lettering "${req.details.printText.trim()}"`);
+    secondaryPhrases.push(`crisp printed chest lettering "${req.details.printText.trim()}"`);
   }
   const gp = req.details.graphicPlacement;
   if (gp && gp !== 'none') {
@@ -625,15 +697,21 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
         back_center: `center back of the ${colorEn} ${garmentShort}`,
       };
       const subject = req.details.graphicDescription?.trim() || 'custom illustrated graphic print';
-      detailPhrases.push(`small printed graphic artwork of ${subject} printed directly onto the ${locEn[gp] ?? garmentShort}`);
+      secondaryPhrases.push(`small printed graphic artwork of ${subject} printed directly onto the ${locEn[gp] ?? garmentShort}`);
     }
   }
 
-  const detailsSentence = detailPhrases.length > 0 ? ` Featuring ${detailPhrases.slice(0, 5).join(', ')}.` : '';
+  // Front-load user-placed details DIRECTLY onto the garment hero phrase (tokens 20-60 in CLIP-L!)
+  const placedClause =
+    placedAgg.phrases.length > 0
+      ? ` customized with clearly visible ${placedAgg.phrases.join(', ')}`
+      : '';
+  const secondarySentence =
+    secondaryPhrases.length > 0 ? ` Featuring ${secondaryPhrases.slice(0, 6).join(', ')}.` : '';
 
   return [
-    `Headless e-commerce fashion lookbook studio photograph, ${angle}, ${frameBounds}.`,
-    `A ${bodyPhrase} wearing a ${garmentHero}.${detailsSentence}`,
+    `Headless fashion lookbook studio photograph, ${angle}, ${frameBounds}.`,
+    `A ${bodyPhrase} wearing a ${garmentHero}${placedClause}.${secondarySentence}`,
     `${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, realistic tailored seams, soft diffused studio lighting.`,
   ].join(' ');
 }

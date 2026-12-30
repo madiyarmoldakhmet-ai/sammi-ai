@@ -169,6 +169,57 @@ describe('imageRenderProvider', () => {
     expect(buildEditorialRenderPrompt({ ...catSweater, angle: 'back' })).not.toContain('cute illustrated sitting kitten');
   });
 
+  it('aggregates multiple placed buttons cleanly, deduplicates colors, suppresses generic default buttons, and preserves ALL placed bows/pockets/brooches in CLIP-77 window', () => {
+    const parsed = RenderRequestSchema.parse({
+      garmentType: 'jacket',
+      fabricName: 'Индиго деним',
+      fabricHex: '#314C7A',
+      fabricShade: 'Индиго',
+      fabricMaterial: 'Деним',
+      details: {
+        pockets: 'patch',
+        buttons: 'metal',
+        zipper: 'none',
+        collar: 'classic',
+        sleeves: 'long',
+        cuffs: 'buttoned',
+        hood: false,
+        length: 'cropped',
+        fit: 'regular',
+        pattern: 'solid',
+        printText: '',
+        styleName: 'Cropped denim jacket',
+      },
+      placedDetails: [
+        { kind: 'button_pearl', label: 'Жемчуг', zone: 'front center upper chest', colorHex: '#FFFDF8' },
+        { kind: 'button_pearl', label: 'Жемчуг', zone: 'front center chest', colorHex: '#FFFDF8' },
+        { kind: 'button_pearl', label: 'Жемчуг', zone: 'front center waist', colorHex: '#FFFDF8' },
+        { kind: 'bow_ribbon', label: 'Атласный бант', zone: 'front left upper chest', colorHex: '#E11D48' },
+        { kind: 'pocket_heart', label: 'Карман-сердце', zone: 'front right waist', colorHex: '#E11D48' },
+        { kind: 'flower_rosette', label: 'Роза', zone: 'front right upper chest', colorHex: '#DC2626' },
+      ],
+      bodyType: 'female',
+      heightCm: 168,
+      weightKg: 54,
+      angle: 'front',
+    });
+
+    const prompt = buildEditorialRenderPrompt(parsed);
+    // 3 pearl buttons collapsed into ONE crisp vertical phrase (no duplicate "cream beige luminous white"!)
+    expect(prompt).toContain('3 prominent luminous white pearl buttons sewn vertically down the front');
+    expect(prompt).not.toContain('cream beige luminous white');
+    // Conflicting default metal buttons suppressed because user placed custom pearl buttons
+    expect(prompt).not.toContain('polished silver metal buttons down the front');
+    // Bow, heart pocket, AND 3D rose rosette ALL preserved cleanly without truncation!
+    expect(prompt).toContain('crimson red satin ribbon bow');
+    expect(prompt).toContain('crimson red large stitched heart-shaped patch pocket');
+    expect(prompt).toContain('crimson red large 3D sculptural fabric rose rosette brooch');
+    // Back angle cleanly excludes front-only placed details
+    const backPrompt = buildEditorialRenderPrompt({ ...parsed, angle: 'back' });
+    expect(backPrompt).not.toContain('pearl buttons');
+    expect(backPrompt).not.toContain('heart-shaped patch pocket');
+  });
+
   it('infers provider from API key prefix cleanly', () => {
     expect(inferProviderFromKey('hf_abc123')).toBe('huggingface');
     expect(inferProviderFromKey('AIzaSyTestKey')).toBe('gemini');
