@@ -188,6 +188,12 @@ export function buildClientPrompt(input: {
   weightKg: number;
   placedDetails?: PlacedGarmentDetail[];
   directionIndex: ViewDirectionIndex;
+  renderMode?: 'on_model' | 'studio_garment';
+  editInstruction?: {
+    zone: string;
+    action: 'add' | 'remove' | 'replace';
+    detail: string;
+  };
   userPrompt?: string;
 }): string {
   const promptTxt = input.userPrompt ?? '';
@@ -736,6 +742,12 @@ export async function generatePhotorealisticLookbook(input: {
   facePhotoUrl?: string | null;
   placedDetails?: PlacedGarmentDetail[];
   directionIndex: ViewDirectionIndex;
+  renderMode?: 'on_model' | 'studio_garment';
+  editInstruction?: {
+    zone: string;
+    action: 'add' | 'remove' | 'replace';
+    detail: string;
+  };
   userPrompt?: string;
   garmentSnapshotDataUrl?: string | null;
   referenceImageDataUrl?: string | null;
@@ -783,6 +795,8 @@ export async function generatePhotorealisticLookbook(input: {
         fabricComposition: input.fabric.composition,
         details: input.details,
         bodyType: input.bodyType,
+        renderMode: input.renderMode ?? 'on_model',
+        editInstruction: input.editInstruction,
         heightCm: input.heightCm,
         weightKg: input.weightKg,
         measurementsText: input.measurementsText,

@@ -70,6 +70,14 @@ export const RenderRequestSchema = z.object({
   weightKg: z.number().min(35).max(140).default(56),
   measurementsText: z.string().max(300).optional(),
   angle: z.enum(['front', 'right', 'back', 'left']).default('front'),
+  renderMode: z.enum(['on_model', 'studio_garment']).default('on_model'),
+  editInstruction: z
+    .object({
+      zone: z.string().max(80),
+      action: z.enum(['add', 'remove', 'replace']),
+      detail: z.string().max(220),
+    })
+    .optional(),
   userPrompt: z.string().max(600).optional(),
   garmentSnapshotDataUrl: z.string().max(4_000_000).nullable().optional(),
   referenceImageDataUrl: z.string().max(4_000_000).nullable().optional(),
@@ -762,6 +770,36 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
       : '';
   const secondarySentence =
     secondaryPhrases.length > 0 ? ` Featuring ${secondaryPhrases.slice(0, 6).join(', ')}.` : '';
+
+  // STUDIO GARMENT MODE (Ghost-mannequin editorial garment on warm ivory studio backdrop — matching SAMMI CREATE graphic canvas!)
+  if (req.renderMode === 'studio_garment') {
+    const angleLabel =
+      req.angle === 'back'
+        ? 'strict rear back view'
+        : req.angle === 'right'
+          ? 'right 90-degree side profile view'
+          : req.angle === 'left'
+            ? 'left 90-degree side profile view'
+            : 'centered front view';
+    if (req.editInstruction && req.referenceImageDataUrl) {
+      const verb =
+        req.editInstruction.action === 'add'
+          ? 'ADD'
+          : req.editInstruction.action === 'remove'
+            ? 'REMOVE'
+            : 'REPLACE WITH';
+      return [
+        `Luxury fashion e-commerce invisible ghost-mannequin studio garment photograph (${angleLabel}) of a single standalone ${garmentHero}${placedClause}, floating cleanly with natural 3D volume on a warm minimalist ivory studio backdrop (#F5F1EC), no human body, no mannequin visible, soft gallery shadow beneath.`,
+        `LOCALIZED EDIT INSTRUCTION: Preserve the exact garment silhouette, color, fabric texture, folds, and EVERY unchanged part of the reference garment image. Modify ONLY the ${req.editInstruction.zone}: ${verb} ${req.editInstruction.detail}.${secondarySentence}`,
+        `Ultra-crisp ${materialEn} fabric texture, haute couture tailoring seams, studio diffused editorial lighting, centered composition.`,
+      ].join(' ');
+    }
+    return [
+      `Luxury fashion e-commerce invisible ghost-mannequin studio garment photograph (${angleLabel}) of a single standalone ${garmentHero}${placedClause}.${secondarySentence}`,
+      `The garment stands cleanly with sculpted 3D volume and realistic natural fabric drape on a seamless warm ivory architectural studio backdrop (#F5F1EC) with soft floor shadow. No human model, no head, no hands, no visible plastic mannequin — pure couture ghost-mannequin presentation.`,
+      `Ultra-crisp ${materialEn} weave, clean tailoring seams, soft editorial studio lighting, full garment centered with generous breathing room.`,
+    ].join(' ');
+  }
 
   // When a live 3D mannequin canvas snapshot is attached (Cloudflare FLUX.2-klein-4b image-guided mode),
   // instruct FLUX.2 to replace the white plastic mannequin with a real photorealistic human body

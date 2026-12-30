@@ -14,6 +14,7 @@ import {
   type CreateGarmentType,
   type CustomDesignProject,
   type CustomMeasurements,
+  type FabricItem,
   type FabricMaterialType,
   type GarmentCategoryId,
   type GraphicPlacement,
@@ -69,10 +70,24 @@ import {
   type ConstructiveElementEntry,
 } from './constructiveElements';
 import { AtelierTechSketchPanel } from './AtelierTechSketchPanel';
+import { generatePhotorealisticLookbook } from './createRenderClient';
+import {
+  type StudioColorOrPrintItem,
+  type StudioElementItem,
+  type StudioFabricTypeItem,
+  type StudioGarmentZone,
+  type StudioLibraryTab,
+  type StudioTextureFinishItem,
+  type StudioZoneId,
+} from './graphicStudioCatalog';
+import { InteractiveGraphicCanvas } from './InteractiveGraphicCanvas';
 import { PersonalModelPanel } from './PersonalModelPanel';
+import { StudioElementLibrary } from './StudioElementLibrary';
 import { TailoringBiddingPanel } from './TailoringBiddingPanel';
 
 type SidePanel = 'none' | 'styles' | 'elements' | 'fabrics' | 'sketch' | 'body' | 'done';
+type WorkspaceMode = 'graphic' | '3d' | 'sketch';
+const AUTOSAVE_KEY = 'sammi_create_autosave_v1';
 
 interface AiInterviewQuestion {
   id: 'garment' | 'fit' | 'fabric' | 'decor' | 'inside';
@@ -112,6 +127,10 @@ interface DesignHistoryEntry {
   garmentType: CreateGarmentType;
   details: CreateGarmentDetails;
   placedDetails: PlacedGarmentDetail[];
+  fabricId?: string;
+  studioImageUrl?: string | null;
+  label?: string;
+  timestamp?: string;
 }
 
 interface ChatMessage {
@@ -282,6 +301,16 @@ export function CreateWizardPage() {
   // Unified workspace state
   const [projectId] = useState(() => `design-${Date.now().toString(36)}`);
   const [activePanel, setActivePanel] = useState<SidePanel>('none');
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('graphic');
+  const [studioImageUrl, setStudioImageUrl] = useState<string | null>(null);
+  const [originalStudioImageUrl, setOriginalStudioImageUrl] = useState<string | null>(null);
+  const [studioGenerating, setStudioGenerating] = useState(false);
+  const [studioGenNote, setStudioGenNote] = useState<string | null>(null);
+  const [selectedZoneId, setSelectedZoneId] = useState<StudioZoneId | null>(null);
+  const [libraryTab, setLibraryTab] = useState<StudioLibraryTab>('garment_parts');
+  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
+  const [mobileSheet, setMobileSheet] = useState<'none' | 'library' | 'chat'>('none');
+  const [autoSavedAt, setAutoSavedAt] = useState<string | null>(null);
   const [detailsFullScreen, setDetailsFullScreen] = useState(false);
   const [detailsStudioTab, setDetailsStudioTab] = useState<'elements' | 'cut'>('elements');
   const [detailCategory, setDetailCategory] = useState<DetailCategoryId>('all');
@@ -310,6 +339,37 @@ export function CreateWizardPage() {
     if (activeDesignToEdit.referenceImageUrl) setReferenceImageUrl(activeDesignToEdit.referenceImageUrl);
     setActiveDesignToEdit(null);
   }, [activeDesignToEdit, setActiveDesignToEdit]);
+
+  // Restore auto-saved draft on mount (so accidental tab close never loses progress)
+  useEffect(() => {
+    if (activeDesignToEdit) return;
+    try {
+      const raw = window.localStorage.getItem(AUTOSAVE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        garmentType?: CreateGarmentType;
+        projectTitle?: string;
+        fabricId?: string;
+        details?: CreateGarmentDetails;
+        placedDetails?: PlacedGarmentDetail[];
+        hasCreatedGarment?: boolean;
+        activeDesignPrompt?: string;
+      };
+      if (parsed.garmentType && parsed.details) {
+        setGarmentType(parsed.garmentType);
+        setDetails(parsed.details);
+        if (parsed.projectTitle) setProjectTitle(parsed.projectTitle);
+        if (parsed.fabricId) setFabricId(parsed.fabricId);
+        if (parsed.placedDetails) setPlacedDetails(parsed.placedDetails);
+        if (parsed.hasCreatedGarment) setHasCreatedGarment(true);
+        if (parsed.activeDesignPrompt) setActiveDesignPrompt(parsed.activeDesignPrompt);
+        setAutoSavedAt('восстановлено');
+      }
+    } catch {
+      // ignore corrupted autosave
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [hasCreatedGarment, setHasCreatedGarment] = useState(false);
   const [garmentType, setGarmentType] = useState<CreateGarmentType>('tshirt');
   const [projectTitle, setProjectTitle] = useState('Мой дизайн SAMMI');
@@ -763,36 +823,327 @@ export function CreateWizardPage() {
     );
   }
 
-  function pushHistory(nextGarment: CreateGarmentType, nextDetails: CreateGarmentDetails, nextPlaced: PlacedGarmentDetail[]) {
+  function pushHistory(
+    nextGarment: CreateGarmentType,
+    nextDetails: CreateGarmentDetails,
+    nextPlaced: PlacedGarmentDetail[],
+    meta?: { fabricId?: string; studioImageUrl?: string | null; label?: string },
+  ) {
+    const timeLabel = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
     setHistory((prev) => {
       const sliced = prev.slice(0, historyIdx + 1);
-      return [...sliced, { garmentType: nextGarment, details: nextDetails, placedDetails: nextPlaced }].slice(-40);
+      return [
+        ...sliced,
+        {
+          garmentType: nextGarment,
+          details: nextDetails,
+          placedDetails: nextPlaced,
+          fabricId: meta?.fabricId ?? fabricId,
+          studioImageUrl: meta?.studioImageUrl !== undefined ? meta.studioImageUrl : studioImageUrl,
+          label: meta?.label ?? `Версия ${sliced.length + 1}`,
+          timestamp: timeLabel,
+        },
+      ].slice(-40);
     });
     setHistoryIdx((idx) => Math.min(idx + 1, 39));
+    try {
+      window.localStorage.setItem(
+        AUTOSAVE_KEY,
+        JSON.stringify({
+          garmentType: nextGarment,
+          projectTitle,
+          fabricId: meta?.fabricId ?? fabricId,
+          details: nextDetails,
+          placedDetails: nextPlaced,
+          hasCreatedGarment: true,
+          activeDesignPrompt,
+        }),
+      );
+      setAutoSavedAt(timeLabel);
+    } catch {
+      // storage quota full — non-blocking
+    }
+  }
+
+  function handleRestoreHistory(idx: number) {
+    const entry = history[idx];
+    if (!entry) return;
+    setHistoryIdx(idx);
+    setGarmentType(entry.garmentType);
+    setDetails(entry.details);
+    setPlacedDetails(entry.placedDetails);
+    if (entry.fabricId) setFabricId(entry.fabricId);
+    if (entry.studioImageUrl !== undefined) setStudioImageUrl(entry.studioImageUrl);
+    setDraftDetail(null);
   }
 
   function handleUndo() {
     if (historyIdx <= 0) return;
-    const nextIdx = historyIdx - 1;
-    const entry = history[nextIdx];
-    if (!entry) return;
-    setHistoryIdx(nextIdx);
-    setGarmentType(entry.garmentType);
-    setDetails(entry.details);
-    setPlacedDetails(entry.placedDetails);
-    setDraftDetail(null);
+    handleRestoreHistory(historyIdx - 1);
   }
 
   function handleRedo() {
     if (historyIdx >= history.length - 1) return;
-    const nextIdx = historyIdx + 1;
-    const entry = history[nextIdx];
-    if (!entry) return;
-    setHistoryIdx(nextIdx);
-    setGarmentType(entry.garmentType);
-    setDetails(entry.details);
-    setPlacedDetails(entry.placedDetails);
-    setDraftDetail(null);
+    handleRestoreHistory(historyIdx + 1);
+  }
+
+  async function triggerStudioRender(opts: {
+    nextGarment: CreateGarmentType;
+    nextFabric: FabricItem;
+    nextDetails: CreateGarmentDetails;
+    nextPlaced?: PlacedGarmentDetail[];
+    promptText?: string;
+    note?: string;
+    editInstruction?: { zone: string; action: 'add' | 'remove' | 'replace'; detail: string };
+    stepLabel?: string;
+  }) {
+    setStudioGenerating(true);
+    setStudioGenNote(opts.note ?? 'ИИ генерирует студийную графику изделия…');
+    try {
+      const rendered = await generatePhotorealisticLookbook({
+        garmentType: opts.nextGarment,
+        fabric: opts.nextFabric,
+        details: opts.nextDetails,
+        bodyType,
+        heightCm,
+        weightKg,
+        placedDetails: opts.nextPlaced ?? placedDetails,
+        directionIndex,
+        renderMode: 'studio_garment',
+        editInstruction: opts.editInstruction,
+        userPrompt: opts.promptText || activeDesignPrompt,
+        referenceImageDataUrl: opts.editInstruction ? studioImageUrl || referenceImageUrl : referenceImageUrl,
+      });
+      setStudioImageUrl(rendered.imageDataUrl);
+      if (!originalStudioImageUrl) {
+        setOriginalStudioImageUrl(rendered.imageDataUrl);
+      }
+      setHistory((prev) =>
+        prev.map((h, i) =>
+          i === prev.length - 1
+            ? { ...h, studioImageUrl: rendered.imageDataUrl, label: opts.stepLabel ?? h.label }
+            : h,
+        ),
+      );
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `studio-${Date.now()}`,
+          sender: 'assistant',
+          text: opts.editInstruction
+            ? `Обновил только выбранную область (${opts.stepLabel ?? opts.editInstruction.zone}). Остальные детали сохранены.`
+            : 'Вот ваш дизайн. Вы можете приблизить любую зону, нажать на деталь и добавить, убрать или заменить её.',
+          imageUrl: rendered.imageDataUrl,
+        },
+      ]);
+    } catch {
+      // Keep structured specs & 3D model cleanly intact even if image API temporarily spikes
+    } finally {
+      setStudioGenerating(false);
+      setStudioGenNote(null);
+    }
+  }
+
+  function handleZoneAdd(zone: StudioGarmentZone) {
+    setSelectedZoneId(zone.id);
+    if (zone.id === 'lining') setLibraryTab('construction');
+    else if (zone.id === 'pockets') setLibraryTab('garment_parts');
+    else setLibraryTab('garment_parts');
+    setMobileSheet('library');
+  }
+
+  function handleZoneRemove(zone: StudioGarmentZone) {
+    if (detailsLocked) {
+      setSavedNotice(t('create_locked_notice'));
+      return;
+    }
+    const nextDetails: CreateGarmentDetails = {
+      ...details,
+      ...(zone.removeAction.detailsPatch ?? {}),
+      ...(zone.removeAction.insidePatch
+        ? { insideSpecs: { ...(details.insideSpecs ?? {}), ...zone.removeAction.insidePatch } }
+        : {}),
+    };
+    setHasCreatedGarment(true);
+    setDetails(nextDetails);
+    pushHistory(garmentType, nextDetails, placedDetails, { label: `− ${zone.removeAction.label}` });
+    if (workspaceMode === 'graphic') {
+      void triggerStudioRender({
+        nextGarment: garmentType,
+        nextFabric: selectedFabric,
+        nextDetails,
+        note: `Убираем деталь в зоне «${zone.labelRu}»…`,
+        stepLabel: `Убрано: ${zone.labelRu}`,
+        editInstruction: { zone: zone.labelEn, action: 'remove', detail: zone.removeAction.promptEn },
+      });
+    }
+  }
+
+  function handleZoneReplace(
+    zone: StudioGarmentZone,
+    option: StudioGarmentZone['replaceOptions'][number],
+  ) {
+    if (detailsLocked) {
+      setSavedNotice(t('create_locked_notice'));
+      return;
+    }
+    const nextDetails: CreateGarmentDetails = {
+      ...details,
+      ...(option.detailsPatch ?? {}),
+      ...(option.insidePatch
+        ? { insideSpecs: { ...(details.insideSpecs ?? {}), ...option.insidePatch } }
+        : {}),
+    };
+    setHasCreatedGarment(true);
+    setDetails(nextDetails);
+    pushHistory(garmentType, nextDetails, placedDetails, { label: `↻ ${option.label}` });
+    if (workspaceMode === 'graphic') {
+      void triggerStudioRender({
+        nextGarment: garmentType,
+        nextFabric: selectedFabric,
+        nextDetails,
+        note: `Заменяем «${zone.labelRu}» → ${option.label}…`,
+        stepLabel: `${zone.labelRu}: ${option.label}`,
+        editInstruction: { zone: zone.labelEn, action: 'replace', detail: option.promptEn },
+      });
+    }
+  }
+
+  function handleZoneCustomPrompt(zone: StudioGarmentZone, promptText: string) {
+    const parsed = interpretDesignPrompt(promptText, garmentType, details);
+    const nextDetails: CreateGarmentDetails = { ...details, ...(parsed.detailsPatch ?? {}) };
+    setHasCreatedGarment(true);
+    setDetails(nextDetails);
+    pushHistory(garmentType, nextDetails, placedDetails, { label: `${zone.labelRu}: ${promptText.slice(0, 22)}` });
+    setMessages((prev) => [...prev, { id: `zu-${Date.now()}`, sender: 'user', text: `[${zone.labelRu}] ${promptText}` }]);
+    void triggerStudioRender({
+      nextGarment: garmentType,
+      nextFabric: selectedFabric,
+      nextDetails,
+      promptText,
+      note: `Редактируем «${zone.labelRu}»…`,
+      stepLabel: `${zone.labelRu}: ${promptText.slice(0, 22)}`,
+      editInstruction: { zone: zone.labelEn, action: 'replace', detail: promptText },
+    });
+  }
+
+  function handleApplyStudioElement(item: StudioElementItem) {
+    if (detailsLocked) {
+      setSavedNotice(t('create_locked_notice'));
+      return;
+    }
+    const nextDetails: CreateGarmentDetails = {
+      ...details,
+      ...(item.detailsPatch ?? {}),
+      ...(item.insidePatch
+        ? { insideSpecs: { ...(details.insideSpecs ?? {}), ...item.insidePatch } }
+        : {}),
+    };
+    setHasCreatedGarment(true);
+    setDetails(nextDetails);
+    setMobileSheet('none');
+    pushHistory(garmentType, nextDetails, placedDetails, { label: `+ ${item.label}` });
+    if (workspaceMode === 'graphic') {
+      const zoneTarget = selectedZoneId ?? item.defaultZone;
+      void triggerStudioRender({
+        nextGarment: garmentType,
+        nextFabric: selectedFabric,
+        nextDetails,
+        note: `Добавляем «${item.label}»…`,
+        stepLabel: `+ ${item.label}`,
+        editInstruction: { zone: zoneTarget, action: 'add', detail: item.promptEn },
+      });
+    }
+  }
+
+  function handleSelectStudioFabricType(item: StudioFabricTypeItem) {
+    const matched =
+      fabrics.find((f) => f.materialType === item.mappedMaterial && f.colorFamily === selectedFabric.colorFamily) ??
+      fabrics.find((f) => f.materialType === item.mappedMaterial) ??
+      selectedFabric;
+    setFabricId(matched.id);
+    setHasCreatedGarment(true);
+    setMobileSheet('none');
+    pushHistory(garmentType, details, placedDetails, { fabricId: matched.id, label: `Ткань: ${item.label}` });
+    if (workspaceMode === 'graphic' && studioImageUrl) {
+      void triggerStudioRender({
+        nextGarment: garmentType,
+        nextFabric: matched,
+        nextDetails: details,
+        note: `Применяем ткань «${item.label}»…`,
+        stepLabel: `Ткань: ${item.label}`,
+        editInstruction: { zone: 'entire garment material', action: 'replace', detail: `${item.en} fabric texture while keeping exact garment shape` },
+      });
+    }
+  }
+
+  function handleSelectStudioTexture(item: StudioTextureFinishItem) {
+    const nextDetails: CreateGarmentDetails = {
+      ...details,
+      surfaceFinish: item.surfaceFinish ?? details.surfaceFinish,
+    };
+    setDetails(nextDetails);
+    setHasCreatedGarment(true);
+    setMobileSheet('none');
+    pushHistory(garmentType, nextDetails, placedDetails, { label: `Текстура: ${item.label}` });
+    if (workspaceMode === 'graphic' && studioImageUrl) {
+      void triggerStudioRender({
+        nextGarment: garmentType,
+        nextFabric: selectedFabric,
+        nextDetails,
+        note: `Применяем текстуру «${item.label}»…`,
+        stepLabel: `Текстура: ${item.label}`,
+        editInstruction: { zone: 'fabric surface texture', action: 'replace', detail: `${item.en} finish keeping exact silhouette` },
+      });
+    }
+  }
+
+  function handleSelectStudioColorOrPrint(item: StudioColorOrPrintItem) {
+    const nextFabric = item.colorFamily
+      ? pickMatchingFabric(fabrics, item.colorFamily, selectedFabric.materialType) ?? selectedFabric
+      : selectedFabric;
+    const nextDetails: CreateGarmentDetails = item.pattern
+      ? { ...details, pattern: item.pattern }
+      : details;
+    setFabricId(nextFabric.id);
+    if (item.pattern) setDetails(nextDetails);
+    setHasCreatedGarment(true);
+    setMobileSheet('none');
+    pushHistory(garmentType, nextDetails, placedDetails, { fabricId: nextFabric.id, label: `Цвет/принт: ${item.label}` });
+    if (workspaceMode === 'graphic' && studioImageUrl) {
+      void triggerStudioRender({
+        nextGarment: garmentType,
+        nextFabric,
+        nextDetails,
+        note: `Меняем цвет/принт: ${item.label} (форма сохранена)…`,
+        stepLabel: `Цвет: ${item.label}`,
+        editInstruction: {
+          zone: 'color and print only',
+          action: 'replace',
+          detail: `${item.promptEn}, strictly keeping the exact same garment shape, sleeves, collar, and seams`,
+        },
+      });
+    }
+  }
+
+  function handleRequestAtelierCatalogQuick() {
+    const approved = allAteliers.filter((a) => a.verificationStatus === 'approved');
+    const targetAtelier = approved[0];
+    if (targetAtelier) {
+      requestAtelierMaterialCatalog({
+        atelierId: targetAtelier.id,
+        atelierName: targetAtelier.name,
+        city: targetAtelier.city,
+        buyerContact: registeredUser?.contact || buyerProfile.phone || buyerProfile.email || 'Клиент SAMMI',
+        garmentTitle: projectTitle,
+        note: `Интересует ткань: ${selectedFabric.name} (${selectedFabric.shadeName})`,
+      });
+      setCatalogReqNotice(`Запрос каталога материалов отправлен в ателье «${targetAtelier.name}» (${targetAtelier.city}).`);
+    } else {
+      setCatalogReqNotice(
+        'Заявка на каталог материалов зафиксирована — как только ателье-партнёр подключится в вашем городе, вы получите список доступных тканей.',
+      );
+    }
   }
 
   function handleRotateClockwise() {
@@ -1203,6 +1554,24 @@ export function CreateWizardPage() {
           ...prev,
           { id: `a-${Date.now()}`, sender: 'assistant', text: `${res.reply}${notesText}` },
         ]);
+        if (workspaceMode === 'graphic') {
+          void triggerStudioRender({
+            nextGarment,
+            nextFabric: matchedFabric ?? selectedFabric,
+            nextDetails: nextDetailsFinal,
+            promptText: text,
+            stepLabel: res.suggestedTitle || text.slice(0, 28),
+            ...(studioImageUrl && (!resolvedGarmentType || resolvedGarmentType === garmentType)
+              ? {
+                  editInstruction: {
+                    zone: selectedZoneId ?? 'requested garment detail',
+                    action: 'replace' as const,
+                    detail: text,
+                  },
+                }
+              : {}),
+          });
+        }
       } catch (err) {
         // Honest fallback if Gemini upstream has a temporary 503/429 spike: still apply local keyword updates cleanly!
         const parsed = text ? interpretDesignPrompt(text, garmentType, details) : null;
@@ -1220,10 +1589,19 @@ export function CreateWizardPage() {
           }
           setDetails(nextDetailsFallback);
           setHasCreatedGarment(true);
-          pushHistory(nextGarmentFallback, nextDetailsFallback, placedDetails);
+          pushHistory(nextGarmentFallback, nextDetailsFallback, placedDetails, { label: text.slice(0, 28) });
           if (parsed.colorFamily) setSelectedColorFamily(parsed.colorFamily);
           const matchedFabric = pickMatchingFabric(fabrics, parsed.colorFamily, parsed.materialType);
           if (matchedFabric) setFabricId(matchedFabric.id);
+          if (workspaceMode === 'graphic') {
+            void triggerStudioRender({
+              nextGarment: nextGarmentFallback,
+              nextFabric: matchedFabric ?? selectedFabric,
+              nextDetails: nextDetailsFallback,
+              promptText: text,
+              stepLabel: text.slice(0, 28),
+            });
+          }
         }
         setMessages((prev) => [
           ...prev,
@@ -2072,96 +2450,112 @@ export function CreateWizardPage() {
         </div>
       ) : null}
 
-      {/* Top Single-Canvas Control Bar: "Фасоны (468)", "Ткани", "Фигура", "Размеры", PINK "Готово" */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border border-gray-200 bg-paper px-3.5 py-2.5 sm:px-4 sm:py-3">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* TOP STUDIO MODE SWITCHER (Графика 2D | 3D Физика | Эскиз) + Quick Tools */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#E5DDD5] bg-[#FCFBF9] px-3.5 py-2.5 shadow-xs sm:px-4">
+        <div className="flex items-center gap-1 rounded-full border border-[#DFD6CC] bg-[#F4F0EA] p-1">
           <button
             type="button"
-            onClick={() => setActivePanel((p) => (p === 'styles' ? 'none' : 'styles'))}
-            aria-expanded={activePanel === 'styles'}
-            className={`border px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 sm:py-2.5 sm:text-sm ${
-              activePanel === 'styles'
-                ? 'border-ink bg-ink text-paper'
-                : 'border-ink/80 bg-paper text-ink hover:bg-ink hover:text-paper'
+            onClick={() => {
+              setWorkspaceMode('graphic');
+              if (activePanel === 'sketch') setActivePanel('none');
+            }}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              workspaceMode === 'graphic'
+                ? 'bg-[#2B1419] text-white shadow-xs'
+                : 'text-[#4C3B3F] hover:text-[#2B1419]'
             }`}
           >
-            {lang === 'en' ? 'Styles' : lang === 'kz' ? 'Үлгілер' : 'Фасоны'} ({GARMENT_STYLE_CATALOG.length})
+            ✦ Графика (2D)
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setWorkspaceMode('3d');
+              if (activePanel === 'sketch') setActivePanel('none');
+            }}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              workspaceMode === '3d'
+                ? 'bg-[#2B1419] text-white shadow-xs'
+                : 'text-[#4C3B3F] hover:text-[#2B1419]'
+            }`}
+          >
+            3D Физика
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setWorkspaceMode('sketch');
+              setActivePanel('sketch');
+            }}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              workspaceMode === 'sketch'
+                ? 'bg-[#2B1419] text-white shadow-xs'
+                : 'text-[#4C3B3F] hover:text-[#2B1419]'
+            }`}
+          >
+            📐 Эскиз / Изнанка
+          </button>
+        </div>
 
-          <button
-            type="button"
-            onClick={() => setActivePanel((p) => (p === 'elements' ? 'none' : 'elements'))}
-            aria-expanded={activePanel === 'elements'}
-            className={`border px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 sm:py-2.5 sm:text-sm ${
-              activePanel === 'elements'
-                ? 'border-emerald-700 bg-emerald-700 text-paper'
-                : 'border-emerald-700/70 bg-emerald-50 text-emerald-800 hover:bg-emerald-700 hover:text-paper'
-            }`}
-          >
-            {lang === 'en' ? 'Elements' : lang === 'kz' ? 'Элементтер' : 'Элементы'} ({CONSTRUCTIVE_ELEMENT_CATALOG.length})
-            {activeConstructionIds.length > 0 ? ` · ${activeConstructionIds.length}` : ''}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActivePanel((p) => (p === 'fabrics' ? 'none' : 'fabrics'))}
-            aria-expanded={activePanel === 'fabrics'}
-            className={`border px-4 py-2 text-xs font-semibold transition-colors sm:px-5 sm:py-2.5 sm:text-sm ${
-              activePanel === 'fabrics'
-                ? 'border-brand-600 bg-brand-500 text-paper'
-                : 'border-brand-500 bg-brand-50 text-brand-600 hover:bg-brand-100'
-            }`}
-          >
-            {t('create_fabrics')} ({fabrics.length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActivePanel((p) => (p === 'sketch' ? 'none' : 'sketch'))}
-            aria-expanded={activePanel === 'sketch'}
-            className={`border px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 sm:py-2.5 sm:text-sm ${
-              activePanel === 'sketch'
-                ? 'border-ink bg-ink text-paper'
-                : 'border-gray-300 bg-paper text-ink hover:border-ink'
-            }`}
-          >
-            📐 {lang === 'en' ? 'Tech Sketch' : lang === 'kz' ? 'Эскиз / Ішкі жағы' : 'Эскиз / Изнанка'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActivePanel((p) => (p === 'body' ? 'none' : 'body'))}
-            aria-expanded={activePanel === 'body'}
-            className={`border px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 sm:py-2.5 ${
-              activePanel === 'body'
-                ? 'border-ink bg-ink text-paper'
-                : 'border-gray-200 bg-milk text-gray-800 hover:border-ink'
-            }`}
-          >
-            {t('create_body')} · {heightCm} {t('cm')} / {weightKg} {t('kg')}
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {workspaceMode !== 'graphic' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setActivePanel((p) => (p === 'styles' ? 'none' : 'styles'))}
+                aria-expanded={activePanel === 'styles'}
+                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  activePanel === 'styles'
+                    ? 'border-ink bg-ink text-paper'
+                    : 'border-gray-300 bg-paper text-ink hover:border-ink'
+                }`}
+              >
+                {lang === 'en' ? 'Styles' : lang === 'kz' ? 'Үлгілер' : 'Фасоны'} ({GARMENT_STYLE_CATALOG.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePanel((p) => (p === 'elements' ? 'none' : 'elements'))}
+                aria-expanded={activePanel === 'elements'}
+                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  activePanel === 'elements'
+                    ? 'border-emerald-700 bg-emerald-700 text-paper'
+                    : 'border-emerald-700/60 bg-emerald-50 text-emerald-800 hover:bg-emerald-700 hover:text-paper'
+                }`}
+              >
+                {lang === 'en' ? 'Elements' : lang === 'kz' ? 'Элементтер' : 'Элементы'} ({CONSTRUCTIVE_ELEMENT_CATALOG.length})
+                {activeConstructionIds.length > 0 ? ` · ${activeConstructionIds.length}` : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePanel((p) => (p === 'fabrics' ? 'none' : 'fabrics'))}
+                aria-expanded={activePanel === 'fabrics'}
+                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  activePanel === 'fabrics'
+                    ? 'border-brand-600 bg-brand-500 text-paper'
+                    : 'border-brand-500 bg-brand-50 text-brand-600 hover:bg-brand-100'
+                }`}
+              >
+                {t('create_fabrics')} ({fabrics.length})
+              </button>
+            </>
+          ) : null}
 
           <button
             type="button"
             onClick={() => setShowSizeModal(true)}
-            className="border border-gray-200 bg-milk px-3 py-2 text-xs font-medium text-gray-800 hover:border-ink sm:px-3.5 sm:py-2.5"
+            className="rounded-full border border-[#DFD6CC] bg-[#F4F0EA] px-3 py-1.5 text-xs font-medium text-[#2B1D20] hover:border-[#2B1419]"
           >
             {filledMeasurementsCount > 0
               ? `${t('create_measurements')} (${filledMeasurementsCount}/8)`
               : t('create_measurements')}
           </button>
-        </div>
 
-        <div className="flex items-center gap-3">
-          <span className="hidden text-xs text-gray-600 md:inline">
-            {t('create_profile')}: <strong className="text-ink">{registeredUser.nickname}</strong>
-          </span>
           <button
             type="button"
             onClick={handleOpenDonePanel}
-            className="bg-pink-600 px-5 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-white transition-colors hover:bg-pink-700 sm:px-6 sm:py-2.5 sm:text-sm"
+            className="rounded-full bg-[#2B1419] px-5 py-1.5 text-xs font-semibold tracking-wider text-white transition-colors hover:bg-[#5A1A26]"
           >
-            {t('done')}
+            Далее →
           </button>
         </div>
       </div>
@@ -2170,8 +2564,369 @@ export function CreateWizardPage() {
         <div className="mt-3"><Notice kind="success">{savedNotice}</Notice></div>
       ) : null}
 
-      {/* UNIFIED SINGLE CANVAS: 3D Model (with Green "Детали" button in top-right) + Inline Active Drawer */}
-      <div className="mt-4 grid gap-4 lg:grid-cols-12">
+      {/* ====================================================================
+          NEW PRIMARY MODE: INTERACTIVE GRAPHIC STUDIO (3-Column Desktop + Mobile Adaptive)
+          ==================================================================== */}
+      {workspaceMode === 'graphic' && activePanel !== 'done' ? (
+        <div className="mt-4 space-y-3 pb-16 lg:pb-0">
+          <div className="grid gap-4 lg:grid-cols-12">
+            {/* LEFT PANEL (Desktop): AI Chat & Reference + Inline Generated Thumbnails */}
+            <aside className="hidden h-[560px] flex-col rounded-2xl border border-[#E5DDD5] bg-[#FCFBF9] shadow-xs lg:col-span-3 lg:flex">
+              <div className="flex items-center justify-between gap-2 border-b border-[#ECE5DD] px-3.5 py-2.5 text-xs">
+                <span className="font-semibold text-[#2B1419]">AI-ассистент</span>
+                <button
+                  type="button"
+                  onClick={() => setInterviewOpen((v) => !v)}
+                  className="rounded-full border border-[#DFD6CC] bg-[#F4F0EA] px-2.5 py-0.5 text-[10px] font-semibold text-[#5A1A26] hover:border-[#5A1A26]"
+                >
+                  🎯 {interviewOpen ? 'Скрыть' : 'Интервью'}
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-3 text-xs">
+                {messages.map((m) => (
+                  <div key={m.id} className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
+                    <div
+                      className={`max-w-[92%] space-y-2 rounded-2xl px-3 py-2 text-[11px] leading-relaxed whitespace-pre-line ${
+                        m.sender === 'user'
+                          ? 'bg-[#2B1419] text-white'
+                          : 'border border-[#EAE3DB] bg-[#F6F2EC] text-[#2B1D20]'
+                      }`}
+                    >
+                      <p>{m.id === 'welcome' ? 'Опишите идею текстом или загрузите референс — я создам графику изделия, а затем вы сможете редактировать каждую деталь.' : m.text}</p>
+                      {m.imageUrl ? (
+                        <img
+                          src={m.imageUrl}
+                          alt="Превью дизайна"
+                          className="max-h-36 w-full rounded-xl border border-black/10 bg-white object-contain"
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {pendingPhotoUrl ? (
+                <div className="flex items-center gap-2 border-t border-[#ECE5DD] bg-[#F6F2EC] px-3 py-1.5 text-[11px]">
+                  <img src={pendingPhotoUrl} alt="Референс" className="h-9 w-8 rounded object-cover" />
+                  <span className="truncate text-[#4C3B3F]">Фото прикреплено</span>
+                  <button type="button" onClick={() => setPendingPhotoUrl(null)} className="ml-auto text-red-600">✕</button>
+                </div>
+              ) : null}
+              <form
+                onSubmit={(e) => void handleSendChat(e)}
+                className="flex items-center gap-1.5 border-t border-[#ECE5DD] p-2.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Загрузить фото / референс"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#DFD6CC] bg-[#F4F0EA] text-sm hover:border-[#2B1419]"
+                >
+                  📎
+                </button>
+                <input
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Написать запрос…"
+                  className="min-w-0 flex-1 rounded-xl border border-[#DFD6CC] bg-white px-3 py-2 text-xs text-[#2B1D20] outline-none focus:border-[#5A1A26]"
+                />
+                <button
+                  type="submit"
+                  disabled={aiBusy || studioGenerating || (!chatInput.trim() && !pendingPhotoUrl)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2B1419] text-xs font-bold text-white hover:bg-[#5A1A26] disabled:opacity-40"
+                >
+                  →
+                </button>
+              </form>
+            </aside>
+
+            {/* CENTER PANEL: INTERACTIVE GRAPHIC CANVAS */}
+            <div className="lg:col-span-5">
+              <InteractiveGraphicCanvas
+                garmentType={garmentType}
+                fabric={selectedFabric}
+                details={details}
+                currentImageUrl={studioImageUrl}
+                originalImageUrl={originalStudioImageUrl}
+                generating={studioGenerating}
+                generationNote={studioGenNote}
+                selectedZoneId={selectedZoneId}
+                onSelectZone={setSelectedZoneId}
+                onZoneAdd={handleZoneAdd}
+                onZoneRemove={handleZoneRemove}
+                onZoneReplace={handleZoneReplace}
+                onZoneCustomPrompt={handleZoneCustomPrompt}
+                onGenerateStudioImage={() => {
+                  void triggerStudioRender({
+                    nextGarment: garmentType,
+                    nextFabric: selectedFabric,
+                    nextDetails: details,
+                    stepLabel: projectTitle,
+                  });
+                }}
+                onQuickStarterPrompt={(prompt) => {
+                  setChatInput(prompt);
+                  const parsed = interpretDesignPrompt(prompt, garmentType, details);
+                  const nextG = parsed.garmentType ?? garmentType;
+                  const nextD: CreateGarmentDetails = {
+                    ...DEFAULT_GARMENT_DETAILS[nextG],
+                    ...parsed.detailsPatch,
+                  };
+                  const nextF = pickMatchingFabric(fabrics, parsed.colorFamily, parsed.materialType) ?? selectedFabric;
+                  setHasCreatedGarment(true);
+                  setGarmentType(nextG);
+                  setDetails(nextD);
+                  setFabricId(nextF.id);
+                  setActiveDesignPrompt(prompt);
+                  setProjectTitle(parsed.detailsPatch.styleName || prompt.slice(0, 32));
+                  pushHistory(nextG, nextD, placedDetails, { fabricId: nextF.id, label: 'v1: Исходный дизайн' });
+                  setMessages((prev) => [...prev, { id: `u-${Date.now()}`, sender: 'user', text: prompt }]);
+                  setChatInput('');
+                  void triggerStudioRender({
+                    nextGarment: nextG,
+                    nextFabric: nextF,
+                    nextDetails: nextD,
+                    promptText: prompt,
+                    stepLabel: 'v1: Исходный дизайн',
+                  });
+                }}
+              />
+            </div>
+
+            {/* RIGHT PANEL (Desktop): 6-Category Visual Element Library */}
+            <aside className="hidden h-[560px] lg:col-span-4 lg:block">
+              <StudioElementLibrary
+                activeTab={libraryTab}
+                onChangeTab={setLibraryTab}
+                selectedZoneId={selectedZoneId}
+                selectedFabric={selectedFabric}
+                ateliers={allAteliers}
+                materialCatalogRequestsCount={materialCatalogRequests.length}
+                onApplyElement={handleApplyStudioElement}
+                onSelectFabricType={handleSelectStudioFabricType}
+                onSelectTexture={handleSelectStudioTexture}
+                onSelectColorOrPrint={handleSelectStudioColorOrPrint}
+                onRequestAtelierCatalog={handleRequestAtelierCatalogQuick}
+                catalogNotice={catalogReqNotice}
+              />
+            </aside>
+          </div>
+
+          {/* EXPANDABLE VISUAL VERSION HISTORY STRIP (Restore any previous version in 1 click) */}
+          {historyDrawerOpen ? (
+            <div className="rounded-2xl border border-[#E5DDD5] bg-[#FCFBF9] p-3.5 shadow-xs">
+              <div className="mb-2 flex items-center justify-between text-xs">
+                <span className="font-semibold text-[#2B1419]">
+                  🕒 История изменений ({history.length}) — нажмите на версию для восстановления
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setHistoryDrawerOpen(false)}
+                  className="text-[#6E5C60] hover:text-[#2B1419]"
+                >
+                  Свернуть ✕
+                </button>
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {history.map((h, idx) => {
+                  const isCurrent = idx === historyIdx;
+                  return (
+                    <button
+                      key={`${idx}-${h.timestamp ?? idx}`}
+                      type="button"
+                      onClick={() => handleRestoreHistory(idx)}
+                      className={`flex w-28 shrink-0 flex-col rounded-xl border p-2 text-left transition-colors ${
+                        isCurrent
+                          ? 'border-[#5A1A26] bg-[#5A1A26]/8 ring-1 ring-[#5A1A26]'
+                          : 'border-[#E5DDD5] bg-white hover:border-[#2B1419]'
+                      }`}
+                    >
+                      <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded-lg bg-[#F4F0EA]">
+                        {h.studioImageUrl ? (
+                          <img src={h.studioImageUrl} alt={h.label ?? `v${idx + 1}`} className="h-full w-full object-contain" />
+                        ) : (
+                          <span className="text-[11px] font-bold text-[#6E5C60]">v{idx + 1}</span>
+                        )}
+                      </div>
+                      <p className="mt-1 truncate text-[10px] font-semibold text-[#2B1419]">
+                        {h.label || `Версия ${idx + 1}`}
+                      </p>
+                      <p className="text-[9px] text-[#7A686C]">{h.timestamp || 'шаг'}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {/* BOTTOM STUDIO ACTION BAR (Desktop — matching mockup!) */}
+          <div className="hidden flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E5DDD5] bg-[#FCFBF9] px-4 py-2.5 text-xs shadow-xs lg:flex">
+            <div className="flex items-center gap-3">
+              <span className="text-[11px] text-emerald-700">
+                ✓ {autoSavedAt ? `Автосохранено (${autoSavedAt})` : 'Автосохранение активно'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setHistoryDrawerOpen((v) => !v)}
+                className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                  historyDrawerOpen
+                    ? 'border-[#2B1419] bg-[#2B1419] text-white'
+                    : 'border-[#DFD6CC] bg-[#F4F0EA] text-[#2B1D20] hover:border-[#2B1419]'
+                }`}
+              >
+                🕒 История ({history.length})
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={historyIdx <= 0}
+                className="rounded-full border border-[#DFD6CC] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#2B1419] hover:border-[#2B1419] disabled:opacity-35"
+              >
+                ↶ Отменить
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={historyIdx >= history.length - 1}
+                className="rounded-full border border-[#DFD6CC] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#2B1419] hover:border-[#2B1419] disabled:opacity-35"
+              >
+                ↷ Повторить
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSaveOnlyDesign}
+                className="rounded-full border border-[#DFD6CC] bg-white px-4 py-1.5 text-xs font-semibold text-[#2B1419] hover:border-[#2B1419]"
+              >
+                🔖 Сохранить проект
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenDonePanel}
+                className="rounded-full bg-[#2B1419] px-5 py-1.5 text-xs font-semibold text-white hover:bg-[#5A1A26]"
+              >
+                Далее →
+              </button>
+            </div>
+          </div>
+
+          {/* MOBILE TOUCH-FIRST SLIDE-UP SHEET (Library or Chat) */}
+          {mobileSheet !== 'none' ? (
+            <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/40 lg:hidden">
+              <div className="max-h-[72dvh] overflow-y-auto rounded-t-3xl bg-[#FCFBF9] p-3 shadow-2xl">
+                {mobileSheet === 'library' ? (
+                  <StudioElementLibrary
+                    activeTab={libraryTab}
+                    onChangeTab={setLibraryTab}
+                    selectedZoneId={selectedZoneId}
+                    selectedFabric={selectedFabric}
+                    ateliers={allAteliers}
+                    materialCatalogRequestsCount={materialCatalogRequests.length}
+                    onApplyElement={handleApplyStudioElement}
+                    onSelectFabricType={handleSelectStudioFabricType}
+                    onSelectTexture={handleSelectStudioTexture}
+                    onSelectColorOrPrint={handleSelectStudioColorOrPrint}
+                    onRequestAtelierCatalog={handleRequestAtelierCatalogQuick}
+                    catalogNotice={catalogReqNotice}
+                    onClose={() => setMobileSheet('none')}
+                  />
+                ) : (
+                  <div className="space-y-2.5 p-1">
+                    <div className="flex items-center justify-between border-b border-[#ECE5DD] pb-2">
+                      <span className="font-display text-base font-bold text-[#2B1419]">AI-чат дизайна</span>
+                      <button type="button" onClick={() => setMobileSheet('none')} className="text-sm text-[#6E5C60]">✕</button>
+                    </div>
+                    <div className="max-h-56 space-y-2 overflow-y-auto text-xs">
+                      {messages.map((m) => (
+                        <div key={m.id} className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
+                          <div className={`max-w-[90%] rounded-2xl px-3 py-2 text-xs ${m.sender === 'user' ? 'bg-[#2B1419] text-white' : 'bg-[#F4F0EA] text-[#2B1D20]'}`}>
+                            {m.text}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <form
+                      onSubmit={(e) => {
+                        void handleSendChat(e);
+                        setMobileSheet('none');
+                      }}
+                      className="flex gap-1.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#DFD6CC] bg-[#F4F0EA]"
+                      >
+                        📎
+                      </button>
+                      <input
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        placeholder="Опишите идею или изменение…"
+                        className="min-w-0 flex-1 rounded-xl border border-[#DFD6CC] bg-white px-3 py-2.5 text-sm"
+                      />
+                      <button type="submit" className="rounded-xl bg-[#2B1419] px-4 text-xs font-semibold text-white">
+                        →
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {/* MOBILE STICKY BOTTOM DOCK (< 1024px) */}
+          <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-around gap-1 border-t border-[#E5DDD5] bg-[#FCFBF9]/95 px-2 py-2 shadow-lg backdrop-blur-md lg:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileSheet('chat')}
+              className="flex flex-1 flex-col items-center rounded-xl py-1.5 text-[11px] font-semibold text-[#2B1419] active:bg-[#F4F0EA]"
+            >
+              <span>💬</span>
+              <span>AI Чат</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileSheet('library')}
+              className="flex flex-1 flex-col items-center rounded-xl py-1.5 text-[11px] font-semibold text-[#5A1A26] active:bg-[#F4F0EA]"
+            >
+              <span>＋</span>
+              <span>Добавить</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={historyIdx <= 0}
+              className="flex flex-1 flex-col items-center rounded-xl py-1.5 text-[11px] font-semibold text-[#2B1419] disabled:opacity-35"
+            >
+              <span>↶</span>
+              <span>Назад</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryDrawerOpen((v) => !v)}
+              className="flex flex-1 flex-col items-center rounded-xl py-1.5 text-[11px] font-semibold text-[#2B1419]"
+            >
+              <span>🕒</span>
+              <span>История</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenDonePanel}
+              className="rounded-xl bg-[#2B1419] px-3.5 py-2 text-xs font-semibold text-white"
+            >
+              Далее →
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* UNIFIED 3D / SKETCH / DONE CANVAS (when user switches to 3D Физика, Эскиз, or clicks Далее →) */}
+      <div className={workspaceMode === 'graphic' && activePanel !== 'done' ? 'hidden' : 'mt-4 grid gap-4 lg:grid-cols-12'}>
         <div className={activePanel === 'none' ? 'lg:col-span-12' : 'lg:col-span-7'}>
           <div className="relative">
             <ThreeGarmentViewer
@@ -3081,8 +3836,11 @@ export function CreateWizardPage() {
         ) : null}
       </div>
 
-      {/* BOTTOM CHAT AREA ON THE SAME CANVAS (matching wireframe sketch!) */}
-      <section aria-label="Диалог с AI и загрузка фото" className="mt-4 border border-gray-200 bg-paper">
+      {/* BOTTOM CHAT AREA ON THE SAME CANVAS (visible in 3D/Sketch mode or when AI Interview is open) */}
+      <section
+        aria-label="Диалог с AI и загрузка фото"
+        className={workspaceMode === 'graphic' && activePanel !== 'done' && !interviewOpen ? 'hidden' : 'mt-4 border border-gray-200 bg-paper'}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-ink">{t('create_chat_title')}</span>
