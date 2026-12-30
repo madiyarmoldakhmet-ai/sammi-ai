@@ -523,19 +523,19 @@ export function buildClientPrompt(input: {
   const frameBounds =
     input.directionIndex === 2
       ? isFullLength
-        ? 'tight editorial crop from mid-neck and shoulders down to the ankle hem (top border slicing cleanly across the neck so neck reaches the very top edge)'
-        : 'tight editorial crop from mid-neck and shoulders down to mid-thigh (top border slicing cleanly across the neck so neck reaches the very top edge)'
+        ? 'tight neck-down cropped studio frame from the lower neck and shoulders down to the ankle hem (top border slicing straight across the lower neck so neck exits off the very top edge)'
+        : 'tight neck-down cropped studio frame from the lower neck and shoulders down to mid-thigh (top border slicing straight across the lower neck so neck exits off the very top edge)'
       : isFullLength
-        ? 'tight editorial crop from mid-neck and collarbone down to the ankle hem (top border slicing cleanly across the neck so neck reaches the very top edge)'
-        : 'tight editorial crop from mid-neck and collarbone down to mid-thigh (top border slicing cleanly across the neck so neck reaches the very top edge)';
+        ? 'tight neck-down cropped studio frame from the lower neck and collarbone down to the ankle hem (top border slicing straight across the lower neck so neck exits off the very top edge)'
+        : 'tight neck-down cropped studio frame from the lower neck and collarbone down to mid-thigh (top border slicing straight across the lower neck so neck exits off the very top edge)';
 
   const placedClause =
     placedPhrases.length > 0 ? ` decorated with clearly visible ${placedPhrases.slice(0, 10).join(', ')}` : '';
   return [
-    `Zara/COS fashion lookbook studio photo, ${angleMap[input.directionIndex]}, ${frameBounds}.`,
+    `Cropped neck-down fashion e-commerce studio photograph, ${angleMap[input.directionIndex]}, ${frameBounds}.`,
     `A ${input.bodyType === 'male' ? 'athletic male body' : 'slim female body'} (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing ${topPrefixForBottom}${garmentHero}${placedClause}.`,
     detailBits.length > 0 ? `Featuring ${detailBits.slice(0, 6).join(', ')}.` : '',
-    `${companion}. The model's neck continues seamlessly off the very top border of the frame (natural top-edge editorial crop, never a severed neck floating in empty space). Straight upright posture, natural full arms, feet together, seamless warm alabaster studio background, crisp ${materialEn} texture, soft studio lighting.`,
+    `${companion}. Tightly cropped at the very top border across the lower neck so the neck exits seamlessly off the top edge of the frame and only the collarbone and body downward appear in frame. Straight upright posture, natural full arms, feet together, uniform warm cream studio background (#F3EFE8), crisp ${materialEn} texture, soft studio lighting.`,
   ]
     .filter(Boolean)
     .join(' ');

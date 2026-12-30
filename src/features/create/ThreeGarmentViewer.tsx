@@ -426,9 +426,14 @@ export function ThreeGarmentViewer({
     const captureSnapshot = (dir: ViewDirectionIndex): string | null => {
       try {
         const prevRotY = pivot.rotation.y;
+        const prevPedestalVis = pedestal.visible;
+        const prevShadowVis = shadowDisc.visible;
         const targetRotY = -(dir * (Math.PI / 2));
         pivot.rotation.y = targetRotY;
         figureRoot.scale.copy(targetScaleRef.current);
+        // Hide 3D pedestal ring during snapshot so FLUX.2 renders a clean seamless studio floor under the model's feet
+        pedestal.visible = false;
+        shadowDisc.visible = false;
         scene.updateMatrixWorld(true);
 
         if (renderer instanceof Software3DRenderer) {
@@ -440,24 +445,34 @@ export function ThreeGarmentViewer({
         const src = renderer.domElement;
         const sw = src.width;
         const sh = src.height;
-        if (!sw || !sh) return null;
+        if (!sw || !sh) {
+          pedestal.visible = prevPedestalVis;
+          shadowDisc.visible = prevShadowVis;
+          pivot.rotation.y = prevRotY;
+          return null;
+        }
 
         const out = document.createElement('canvas');
         out.width = 512;
         out.height = 682;
         const ctx = out.getContext('2d');
-        if (!ctx) return null;
-        ctx.fillStyle = '#F5F2EC';
+        if (!ctx) {
+          pedestal.visible = prevPedestalVis;
+          shadowDisc.visible = prevShadowVis;
+          pivot.rotation.y = prevRotY;
+          return null;
+        }
+        ctx.fillStyle = '#F3EFE8';
         ctx.fillRect(0, 0, out.width, out.height);
 
-        // Project exact mid-neck (y = 1.445 * scaleY) through the live camera so pixel row y=0
-        // slices cleanly across the solid neck (ZERO head pixels AND ZERO empty space above a severed neck!).
+        // Project lower neck (y = 1.425 * scaleY) through the live camera so pixel row y=0
+        // slices tightly across the solid lower neck (ZERO room for a generated face AND ZERO empty space above a severed neck!).
         const scaleY = figureRoot.scale.y || 1;
-        const neckNdc = new THREE.Vector3(0, 1.445 * scaleY, 0).project(camera);
-        const botTargetY = isFullLengthSnapshotRef.current ? 0.02 : 0.56 * scaleY;
+        const neckNdc = new THREE.Vector3(0, 1.425 * scaleY, 0).project(camera);
+        const botTargetY = isFullLengthSnapshotRef.current ? 0.01 : 0.56 * scaleY;
         const botNdc = new THREE.Vector3(0, botTargetY, 0).project(camera);
-        const vNeck = THREE.MathUtils.clamp((1 - neckNdc.y) / 2, 0.16, 0.36);
-        const vBot = THREE.MathUtils.clamp((1 - botNdc.y) / 2, vNeck + 0.42, 0.97);
+        const vNeck = THREE.MathUtils.clamp((1 - neckNdc.y) / 2, 0.17, 0.37);
+        const vBot = THREE.MathUtils.clamp((1 - botNdc.y) / 2, vNeck + 0.42, 0.98);
         const cropTop = Math.round(sh * vNeck);
         const cropBot = Math.round(sh * vBot);
         const cropH = Math.max(1, cropBot - cropTop);
@@ -471,7 +486,9 @@ export function ThreeGarmentViewer({
         ctx.drawImage(src, sx, cropTop, sWidth, cropH, 0, 0, out.width, out.height);
         const dataUrl = out.toDataURL('image/jpeg', 0.86);
 
-        // Restore live 3D mannequin angle cleanly without flicker
+        // Restore live 3D mannequin angle & pedestal cleanly without flicker
+        pedestal.visible = prevPedestalVis;
+        shadowDisc.visible = prevShadowVis;
         pivot.rotation.y = prevRotY;
         scene.updateMatrixWorld(true);
         if (renderer instanceof Software3DRenderer) {

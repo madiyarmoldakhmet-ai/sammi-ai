@@ -602,11 +602,11 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
   const frameBounds =
     req.angle === 'back'
       ? isFullLengthBottom
-        ? 'tight editorial crop from mid-neck and shoulders down to the ankle hem (top border of image slicing across the neck so the neck reaches the very top edge of the frame)'
-        : 'tight editorial crop from mid-neck and shoulders down to mid-thigh (top border of image slicing across the neck so the neck reaches the very top edge of the frame)'
+        ? 'tight neck-down cropped studio frame from the lower neck and shoulders down to the ankle hem and minimalist shoes (top border of image slicing straight across the lower neck so the neck exits off the very top pixel edge)'
+        : 'tight neck-down cropped studio frame from the lower neck and shoulders down to mid-thigh (top border of image slicing straight across the lower neck so the neck exits off the very top pixel edge)'
       : isFullLengthBottom
-        ? 'tight editorial crop from mid-neck and collarbone down to the ankle hem (top border of image slicing across the neck so the neck reaches the very top edge of the frame)'
-        : 'tight editorial crop from mid-neck and collarbone down to mid-thigh (top border of image slicing across the neck so the neck reaches the very top edge of the frame)';
+        ? 'tight neck-down cropped studio frame from the lower neck and collarbone down to the ankle hem and minimalist shoes (top border of image slicing straight across the lower neck so the neck exits off the very top pixel edge)'
+        : 'tight neck-down cropped studio frame from the lower neck and collarbone down to mid-thigh (top border of image slicing straight across the lower neck so the neck exits off the very top pixel edge)';
 
   const bodyPhrase =
     req.bodyType === 'male'
@@ -738,17 +738,17 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
         ? 'STRICTLY preserve the exact rear back-facing orientation of the input 3D mannequin.'
         : 'Preserve the exact upright front-facing posture of the input 3D mannequin.';
     return [
-      `Photorealistic Zara/COS e-commerce fashion lookbook studio photograph (${angle}, ${frameBounds}).`,
-      `Replace the white plastic mannequin completely with a real ${bodyPhrase} (natural realistic human skin, natural realistic hands, straight upright posture, feet together). The upper neck continues seamlessly straight off the very top border of the photograph — natural editorial top-edge crop, solid alabaster studio backdrop only to the left and right of the body, never empty space above the neck.`,
+      `Cropped neck-down fashion e-commerce studio photograph (${angle}, ${frameBounds}).`,
+      `Replace the white plastic mannequin completely with a real ${bodyPhrase} (natural realistic human skin, natural realistic hands, straight upright posture, feet together). Strictly keep the exact top-border crop of the input image: the top frame edge slices straight across the lower neck so only the collarbone and body downward appear inside the frame — continuous neck touching the very top border, solid uniform warm cream studio backdrop (#F3EFE8) only to the left and right of the body, flat seamless studio floor with soft natural shadow.`,
       `${sideLockClause} Transform the 3D clothing into real tailored woven ${materialEn} fabric: ${topPrefixForBottom}${garmentHero}${placedClause}.${secondarySentence}`,
-      `Preserve the exact garment silhouette, exact length, and every visible detail in the exact position shown on the 3D garment. ${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, soft diffused catalog lighting.`,
+      `Preserve the exact garment silhouette, exact length, and every visible detail in the exact position shown on the 3D garment. ${companion}. Consistent warm cream alabaster studio background, crisp ${materialEn} texture, soft diffused catalog lighting.`,
     ].join(' ');
   }
 
   return [
-    `Zara/COS fashion lookbook studio photo, ${angle}, ${frameBounds}.`,
+    `Cropped neck-down fashion e-commerce studio photograph, ${angle}, ${frameBounds}.`,
     `A ${bodyPhrase} wearing ${topPrefixForBottom}${garmentHero}${placedClause}.${secondarySentence}`,
-    `${companion}. The model's neck continues seamlessly off the very top border of the frame (natural top-edge editorial crop, never floating neck in empty space). Straight upright posture, natural full arms, feet together, seamless warm alabaster studio background, crisp ${materialEn} texture, soft studio lighting.`,
+    `${companion}. Tightly cropped at the very top border across the lower neck so the neck exits seamlessly off the top edge of the frame and only the collarbone and body downward appear in frame. Straight upright posture, natural full arms, feet together, uniform warm cream studio background (#F3EFE8), crisp ${materialEn} texture, soft studio lighting.`,
   ].join(' ');
 }
 

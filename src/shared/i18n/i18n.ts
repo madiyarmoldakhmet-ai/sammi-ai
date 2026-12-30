@@ -11,6 +11,8 @@ const DICT: Record<SammiLang, Record<string, string>> = {
     hero_desc:
       'Fashion-tech платформа: покупайте готовые вещи у брендов без регистрации или создавайте собственный дизайн с AI, настраивайте детали и заказывайте пошив в ателье.',
     menu_home: 'Главная страница',
+    menu_open: 'Открыть меню',
+    menu_close: 'Закрыть меню',
     menu_create: 'CREATE — Создать одежду',
     menu_buy: 'BUY — Готовая одежда',
     menu_account: 'Личный кабинет',
@@ -392,6 +394,8 @@ const DICT: Record<SammiLang, Record<string, string>> = {
     hero_desc:
       'Fashion-tech платформа: брендтерден дайын киімді тіркелусіз сатып алыңыз немесе AI көмегімен өз дизайныңызды жасап, ательеде тіктіріңіз.',
     menu_home: 'Басты бет',
+    menu_open: 'Мәзірді ашу',
+    menu_close: 'Мәзірді жабу',
     menu_create: 'CREATE — Киім жасау',
     menu_buy: 'BUY — Дайын киім',
     menu_account: 'Жеке кабинет',
@@ -773,6 +777,8 @@ const DICT: Record<SammiLang, Record<string, string>> = {
     hero_desc:
       'Fashion-tech ecosystem: shop ready-made clothing from real brands without signing up, or design custom garments with AI and order tailoring from partner ateliers.',
     menu_home: 'Home',
+    menu_open: 'Open menu',
+    menu_close: 'Close menu',
     menu_create: 'CREATE — Design Clothing',
     menu_buy: 'BUY — Ready-Made Shop',
     menu_account: 'My Account',

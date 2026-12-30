@@ -90,7 +90,7 @@ export function Layout() {
 
             <button
               type="button"
-              aria-label={menuOpen ? 'Закрыть меню' : 'Открыть меню'}
+              aria-label={menuOpen ? t('menu_close') : t('menu_open')}
               aria-expanded={menuOpen}
               aria-controls={menuId}
               onClick={() => setMenuOpen((v) => !v)}
