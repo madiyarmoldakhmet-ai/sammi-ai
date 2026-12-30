@@ -1,19 +1,69 @@
 import { Link, Navigate, useLocation } from 'react-router-dom';
 
-const KNOWN_ROUTES = ['/create', '/buy', '/atelier', '/account', '/cart', '/admin', '/library'] as const;
+const KNOWN_ROUTES = [
+  '/create',
+  '/buy',
+  '/atelier',
+  '/account',
+  '/cart',
+  '/support',
+  '/brand-studio',
+  '/admin',
+  '/library',
+  '/studio',
+  '/designs',
+] as const;
+
+const ROUTE_ALIASES: Record<string, string> = {
+  '/home': '/',
+  '/main': '/',
+  '/index': '/',
+  '/index.html': '/',
+  '/shop': '/buy',
+  '/shops': '/buy',
+  '/catalog': '/buy',
+  '/store': '/buy',
+  '/products': '/buy',
+  '/marketplace': '/buy',
+  '/ateliers': '/atelier',
+  '/tailor': '/atelier',
+  '/partner': '/atelier',
+  '/partners': '/atelier',
+  '/profile': '/account',
+  '/cabinet': '/account',
+  '/orders': '/account',
+  '/help': '/support',
+  '/contact': '/support',
+  '/contacts': '/support',
+  '/checkout': '/cart',
+  '/basket': '/cart',
+  '/creator': '/create',
+  '/designer': '/create',
+  '/editor': '/create',
+};
 
 export function NotFound() {
   const { pathname, search } = useLocation();
 
-  // Telegram/chat auto-linkers often attach trailing punctuation like ")", ".", ",", "]", or whitespace
-  const cleaned = decodeURIComponent(pathname)
+  // Telegram/WhatsApp/ChatGPT auto-linkers often attach trailing punctuation, quotes, or whitespace
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    decoded = pathname;
+  }
+  const cleaned = decoded
     .trim()
     .toLowerCase()
     .replace(/[)\]}.,!?;:'"«»\s]+$/g, '')
     .replace(/\/+$/g, '');
 
-  if (cleaned === '' || cleaned === '/index.html') {
+  if (cleaned === '' || cleaned === '/') {
     return <Navigate to={`/${search}`} replace />;
+  }
+
+  if (ROUTE_ALIASES[cleaned]) {
+    return <Navigate to={`${ROUTE_ALIASES[cleaned]}${search}`} replace />;
   }
 
   for (const route of KNOWN_ROUTES) {
@@ -31,7 +81,7 @@ export function NotFound() {
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         <Link to="/create" className="bg-brand-500 px-6 py-3 text-sm font-semibold text-paper hover:bg-brand-600">
-          CREATE — 3D-конструктор
+          CREATE — AI-студия
         </Link>
         <Link to="/buy" className="border border-ink bg-paper px-6 py-3 text-sm font-semibold text-ink hover:bg-ink hover:text-paper">
           BUY — Магазин
