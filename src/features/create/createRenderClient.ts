@@ -262,10 +262,10 @@ export function buildClientPrompt(input: {
           : '';
 
   const angleMap: Record<ViewDirectionIndex, string> = {
-    0: 'straight-on front view facing the camera',
-    1: 'right-side profile view (body turned 90 degrees facing right)',
-    2: 'straight-on back view from behind (showing rear back and shoulders)',
-    3: 'left-side profile view (body turned 90 degrees facing left)',
+    0: 'straight-on front view, model standing straight upright vertically facing camera with feet together and both arms relaxed straight down at sides',
+    1: 'right-side profile view, model standing straight upright vertically facing right with straight legs together and arm relaxed straight down at side',
+    2: 'straight-on rear back view, model standing straight upright vertically facing away from camera with feet together and both arms relaxed straight down at sides',
+    3: 'left-side profile view, model standing straight upright vertically facing left with straight legs together and arm relaxed straight down at side',
   };
 
   const styleNameClean = input.details.styleName?.trim();
@@ -367,15 +367,22 @@ export function buildClientPrompt(input: {
     const z = p.zone.toLowerCase();
     if (angleName === 'front') return !z.startsWith('back');
     if (angleName === 'back') return !z.startsWith('front');
+    if (angleName === 'right') return !z.includes('left');
+    if (angleName === 'left') return !z.includes('right');
     return true;
   });
 
+  const isBottomGarment =
+    input.garmentType === 'jeans' || input.garmentType === 'trousers' || input.garmentType === 'skirt';
   const placedPhrases: string[] = [];
   const hasCustomButtons = placedSummary.some(
     (p) => p.kind.startsWith('button_') || p.kind === 'toggle_horn' || p.kind === 'snap_button',
   );
   const hasCustomPockets = placedSummary.some((p) => p.kind.startsWith('pocket_'));
-  const grouped = new Map<string, { kind: string; count: number; desc: string; face: string; zones: string[]; col: string }>();
+  const grouped = new Map<
+    string,
+    { kind: string; count: number; desc: string; face: string; sideBucket: string; zones: string[]; col: string }
+  >();
   for (const p of placedSummary) {
     const desc = PLACED_DETAIL_EN[p.kind] ?? 'decorative couture detail';
     const rawCol = p.colorHex && p.colorHex !== 'fabric' ? describeHexEn(p.colorHex) : '';
@@ -396,13 +403,15 @@ export function buildClientPrompt(input: {
         : p.zone.startsWith('right side')
           ? 'right side'
           : 'front';
-    const key = `${p.kind}|${col}|${face}`;
+    const zLow = p.zone.toLowerCase();
+    const sideBucket = zLow.includes('left') ? 'left' : zLow.includes('right') ? 'right' : 'center';
+    const key = `${p.kind}|${col}|${face}|${sideBucket}`;
     const ex = grouped.get(key);
     if (ex) {
       ex.count += 1;
       if (!ex.zones.includes(p.zone)) ex.zones.push(p.zone);
     } else {
-      grouped.set(key, { kind: p.kind, count: 1, desc, face, zones: [p.zone], col });
+      grouped.set(key, { kind: p.kind, count: 1, desc, face, sideBucket, zones: [p.zone], col });
     }
   }
   for (const g of grouped.values()) {
@@ -410,13 +419,20 @@ export function buildClientPrompt(input: {
     const isBtn = g.kind.startsWith('button_') || g.kind === 'toggle_horn' || g.kind === 'snap_button';
     if (g.count > 1) {
       const plural = /brooch$|patch$/i.test(g.desc) ? `${g.desc}es` : /s$/i.test(g.desc) ? g.desc : `${g.desc}s`;
-      placedPhrases.push(
-        isBtn && g.zones.length > 1
-          ? `${g.count} prominent ${colPrefix}${plural} sewn vertically down the ${g.face}`
-          : `${g.count} prominent ${colPrefix}${plural} on the ${g.zones.length === 1 ? g.zones[0] : g.face}`,
-      );
+      if (isBtn && !isBottomGarment && g.sideBucket === 'center' && g.zones.length > 1) {
+        placedPhrases.push(`${g.count} prominent ${colPrefix}${plural} sewn vertically down the ${g.face}`);
+      } else if (isBtn && isBottomGarment) {
+        const loc = g.zones.length === 1 ? g.zones[0]! : `${g.face} ${g.sideBucket} outer leg thigh`;
+        placedPhrases.push(
+          `${g.count} large bold ornamental ${colPrefix}${plural} visibly stitched in a vertical row onto the ${loc}`,
+        );
+      } else {
+        placedPhrases.push(
+          `${g.count} large prominent ${colPrefix}${plural} visibly sewn onto the ${g.zones.length === 1 ? g.zones[0] : `${g.face} ${g.sideBucket}`}`,
+        );
+      }
     } else {
-      placedPhrases.push(`a prominent ${colPrefix}${g.desc} sewn on the ${g.zones[0]}`);
+      placedPhrases.push(`a large prominent ${colPrefix}${g.desc} visibly sewn onto the ${g.zones[0]}`);
     }
   }
 
@@ -499,24 +515,20 @@ export function buildClientPrompt(input: {
         : 'paired with completely plain solid black fitted athletic shorts (zero prints, zero graphics, zero logos on the shorts)';
   const frameBounds =
     input.directionIndex === 2
-      ? isBottom
-        ? 'tightly cropped from the upper back below the shoulders down to the ankle hem'
-        : isFullLength
-          ? 'headless cropped from the shoulders down to the ankle hem (upper frame edge cuts across the shoulder line)'
-          : 'headless torso-only crop from the shoulders down to mid-thigh (upper frame edge cuts across the shoulder line)'
-      : isBottom
-        ? 'tightly cropped from the upper chest below the collarbone down to the ankle hem (waist-and-legs fashion catalog crop)'
-        : isFullLength
-          ? 'headless cropped from the collarbone down to the ankle hem (upper frame edge cuts right across the collarbone)'
-          : 'headless torso-only crop from the collarbone down to mid-thigh (upper frame edge cuts straight across the collarbone)';
+      ? isFullLength
+        ? 'headless crop from the neck down to the ankle hem'
+        : 'headless crop from the neck down to mid-thigh'
+      : isFullLength
+        ? 'headless crop from the collarbone down to the ankle hem'
+        : 'headless crop from the collarbone down to mid-thigh';
 
   const placedClause =
-    placedPhrases.length > 0 ? ` customized with clearly visible ${placedPhrases.slice(0, 10).join(', ')}` : '';
+    placedPhrases.length > 0 ? ` decorated with clearly visible ${placedPhrases.slice(0, 10).join(', ')}` : '';
   return [
-    `Headless fashion lookbook studio photograph, ${angleMap[input.directionIndex]}, ${frameBounds}.`,
-    `A ${input.bodyType === 'male' ? 'athletic male' : 'slim female'} body (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing a ${garmentHero}${placedClause}.`,
+    `E-commerce fashion catalog studio photograph, ${frameBounds}.`,
+    `A ${input.bodyType === 'male' ? 'athletic male model' : 'slim female model'} (${Math.round(input.heightCm)}cm, ${Math.round(input.weightKg)}kg) wearing ${garmentHero}${placedClause}, ${angleMap[input.directionIndex]}.`,
     detailBits.length > 0 ? `Featuring ${detailBits.slice(0, 6).join(', ')}.` : '',
-    `${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, realistic tailored seams, soft diffused studio lighting.`,
+    `${companion}. Neutral upright posture, natural full arms, straight standing legs, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
   ]
     .filter(Boolean)
     .join(' ');

@@ -188,40 +188,46 @@ function extractZoneFace(zone: string): string {
 function compactPlacedDetailsForFlux(
   placedDetails: NonNullable<RenderRequest['placedDetails']>,
   angle: RenderRequest['angle'],
+  garmentType: RenderRequest['garmentType'],
 ): { phrases: string[]; hasCustomButtons: boolean; hasCustomPockets: boolean } {
   const visible = placedDetails.filter((d) => {
     const z = d.zone.toLowerCase();
     if (angle === 'front') return !z.startsWith('back');
     if (angle === 'back') return !z.startsWith('front');
+    if (angle === 'right') return !z.includes('left');
+    if (angle === 'left') return !z.includes('right');
     return true;
   });
   if (visible.length === 0) {
     return { phrases: [], hasCustomButtons: false, hasCustomPockets: false };
   }
 
+  const isBottom = garmentType === 'jeans' || garmentType === 'trousers' || garmentType === 'skirt';
   const hasCustomButtons = visible.some(
     (d) => d.kind.startsWith('button_') || d.kind === 'toggle_horn' || d.kind === 'snap_button',
   );
   const hasCustomPockets = visible.some((d) => d.kind.startsWith('pocket_'));
 
-  // Group identical (kind + color + face) so 4 pearl buttons down the front become ONE crisp 9-word phrase
-  // instead of 70 redundant words that starve CLIP-77 and push out bows/pockets/flowers!
+  // Group identical (kind + color + face + horizontal side) so buttons down the center collapse cleanly,
+  // while buttons placed on a specific leg/thigh/pocket KEEP their exact thigh/hip location!
   const grouped = new Map<
     string,
-    { kind: string; desc: string; colorPrefix: string; face: string; zones: string[]; count: number }
+    { kind: string; desc: string; colorPrefix: string; face: string; sideBucket: string; zones: string[]; count: number }
   >();
   for (const d of visible) {
     const desc = PLACED_DETAIL_EN[d.kind] ?? 'decorative couture detail';
     const rawColor = d.colorHex && d.colorHex !== 'fabric' ? describeColorEn(d.colorHex, '') : '';
     const colorPrefix = smartColorPrefix(rawColor, desc);
     const face = extractZoneFace(d.zone);
-    const key = `${d.kind}|${colorPrefix}|${face}`;
+    const zLow = d.zone.toLowerCase();
+    const sideBucket = zLow.includes('left') ? 'left' : zLow.includes('right') ? 'right' : 'center';
+    const key = `${d.kind}|${colorPrefix}|${face}|${sideBucket}`;
     const existing = grouped.get(key);
     if (existing) {
       existing.count += 1;
       if (!existing.zones.includes(d.zone)) existing.zones.push(d.zone);
     } else {
-      grouped.set(key, { kind: d.kind, desc, colorPrefix, face, zones: [d.zone], count: 1 });
+      grouped.set(key, { kind: d.kind, desc, colorPrefix, face, sideBucket, zones: [d.zone], count: 1 });
     }
   }
 
@@ -230,15 +236,18 @@ function compactPlacedDetailsForFlux(
     const isButton = g.kind.startsWith('button_') || g.kind === 'toggle_horn' || g.kind === 'snap_button';
     if (g.count > 1) {
       const noun = pluralizeDetailEn(g.desc);
-      if (isButton && g.zones.length > 1) {
+      if (isButton && !isBottom && g.sideBucket === 'center' && g.zones.length > 1) {
         phrases.push(`${g.count} prominent ${g.colorPrefix}${noun} sewn vertically down the ${g.face}`);
+      } else if (isButton && isBottom) {
+        const loc = g.zones.length === 1 ? g.zones[0]! : `${g.face} ${g.sideBucket} outer leg thigh`;
+        phrases.push(`${g.count} large bold ornamental ${g.colorPrefix}${noun} visibly stitched in a vertical row onto the ${loc}`);
       } else if (g.zones.length === 1) {
-        phrases.push(`${g.count} prominent ${g.colorPrefix}${noun} on the ${g.zones[0]}`);
+        phrases.push(`${g.count} large prominent ${g.colorPrefix}${noun} visibly sewn onto the ${g.zones[0]}`);
       } else {
-        phrases.push(`${g.count} prominent ${g.colorPrefix}${noun} across the ${g.face}`);
+        phrases.push(`${g.count} large prominent ${g.colorPrefix}${noun} visibly sewn along the ${g.face} ${g.sideBucket}`);
       }
     } else {
-      phrases.push(`a prominent ${g.colorPrefix}${g.desc} sewn on the ${g.zones[0]}`);
+      phrases.push(`a large prominent ${g.colorPrefix}${g.desc} visibly sewn onto the ${g.zones[0]}`);
     }
   }
 
@@ -246,10 +255,10 @@ function compactPlacedDetailsForFlux(
 }
 
 const ANGLE_EN: Record<RenderRequest['angle'], string> = {
-  front: 'straight-on front view facing the camera',
-  right: 'right-side profile view (body turned 90 degrees facing right)',
-  back: 'straight-on back view from behind (showing rear back and shoulders)',
-  left: 'left-side profile view (body turned 90 degrees facing left)',
+  front: 'straight-on front view, model standing straight upright vertically facing camera with feet together and both arms relaxed straight down at sides',
+  right: 'right-side profile view, model standing straight upright vertically facing right with straight legs together and arm relaxed straight down at side',
+  back: 'straight-on rear back view, model standing straight upright vertically facing away from camera with feet together and both arms relaxed straight down at sides',
+  left: 'left-side profile view, model standing straight upright vertically facing left with straight legs together and arm relaxed straight down at side',
 };
 
 function describeColorEn(hex: string, fallback = 'classic'): string {
@@ -503,23 +512,23 @@ function buildGarmentHeroPhrase(req: RenderRequest, colorEn: string, materialEn:
   }
   if (req.garmentType === 'jeans') {
     const rise = isLowRise
-      ? 'ultra low-rise (waistband sitting low on the hip bones exposing bare midriff/navel)'
+      ? 'ultra low-rise'
       : isHighRise
         ? 'high-waisted'
         : 'mid-rise';
     const cut =
       leg === 'barrel'
-        ? 'sculptural curved barrel-leg denim jeans'
+        ? 'curved barrel-leg denim jeans'
         : leg === 'bootcut'
-          ? 'tailored bootcut denim jeans subtly flaring over the ankle'
+          ? 'bootcut denim jeans'
           : leg === 'baggy'
-            ? 'loose slouchy baggy denim jeans'
+            ? 'baggy denim jeans'
             : isFlare
-              ? 'dramatic wide bell-bottom flare jeans fitted to the knee and flaring wide to the floor'
+              ? 'bell-bottom flare jeans'
               : isWide
-                ? 'wide-leg palazzo denim jeans'
+                ? 'wide-leg denim jeans'
                 : isSkinny
-                  ? 'skinny fitted denim jeans'
+                  ? 'skinny denim jeans'
                   : 'straight-leg denim jeans';
     return `${rise} ${colorEn} ${patternAdj}${cut}`;
   }
@@ -589,21 +598,17 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
     req.details.length === 'midi';
   const frameBounds =
     req.angle === 'back'
-      ? isBottom
-        ? 'tightly cropped from the upper back below the shoulders down to the ankle hem'
-        : isFullLengthBottom
-          ? 'headless cropped from the shoulders down to the ankle hem (upper frame edge cuts across the shoulder line)'
-          : 'headless torso-only crop from the shoulders down to mid-thigh (upper frame edge cuts across the shoulder line)'
-      : isBottom
-        ? 'tightly cropped from the upper chest below the collarbone down to the ankle hem (waist-and-legs fashion catalog crop)'
-        : isFullLengthBottom
-          ? 'headless cropped from the collarbone down to the ankle hem (upper frame edge cuts right across the collarbone)'
-          : 'headless torso-only crop from the collarbone down to mid-thigh (upper frame edge cuts straight across the collarbone)';
+      ? isFullLengthBottom
+        ? 'headless crop from the neck down to the ankle hem'
+        : 'headless crop from the neck down to mid-thigh'
+      : isFullLengthBottom
+        ? 'headless crop from the collarbone down to the ankle hem'
+        : 'headless crop from the collarbone down to mid-thigh';
 
   const bodyPhrase =
     req.bodyType === 'male'
-      ? `athletic male body (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`
-      : `slim female body (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`;
+      ? `athletic male model (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`
+      : `slim female model (${Math.round(req.heightCm)}cm, ${Math.round(req.weightKg)}kg)`;
 
   const isLowRise = req.details.waistRise === 'low' || req.details.waistRise === 'ultra_low';
   const companion = isOnePiece
@@ -612,14 +617,14 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
       ? req.bodyType === 'male'
         ? 'bare torso'
         : isLowRise
-          ? 'paired with a completely plain solid black cropped ribbed tank top showing bare waist above the low waistband'
-          : 'paired with a completely plain solid black ribbed tank top'
-      : 'paired with completely plain solid black fitted athletic shorts (zero prints, zero graphics, zero logos on the shorts)';
+          ? 'paired with a plain black cropped tank top showing bare waist above the low waistband'
+          : 'paired with a plain black fitted tank top'
+      : 'paired with plain solid black fitted athletic shorts (zero prints, zero graphics, zero logos on the shorts)';
 
   // Build crisp, spatially aggregated placed detail phrases (TOP CLIP-77 PRIORITY — NEVER truncated!)
   const placedAgg =
     req.placedDetails && req.placedDetails.length > 0
-      ? compactPlacedDetailsForFlux(req.placedDetails, req.angle)
+      ? compactPlacedDetailsForFlux(req.placedDetails, req.angle, req.garmentType)
       : { phrases: [], hasCustomButtons: false, hasCustomPockets: false };
 
   // Structural details (buttons, lace, patterns, pockets) — front-only hardware excluded on back angle!
@@ -701,18 +706,19 @@ export function buildEditorialRenderPrompt(req: RenderRequest): string {
     }
   }
 
-  // Front-load user-placed details DIRECTLY onto the garment hero phrase (tokens 20-60 in CLIP-L!)
+  // Front-load garment + user-placed details at the VERY START (tokens 1-55 in CLIP-L!) so buttons/bows/pockets NEVER get truncated,
+  // followed immediately by the strict upright standing e-commerce catalog pose so arms and legs are ALWAYS straight and natural!
   const placedClause =
     placedAgg.phrases.length > 0
-      ? ` customized with clearly visible ${placedAgg.phrases.join(', ')}`
+      ? ` decorated with clearly visible ${placedAgg.phrases.join(', ')}`
       : '';
   const secondarySentence =
     secondaryPhrases.length > 0 ? ` Featuring ${secondaryPhrases.slice(0, 6).join(', ')}.` : '';
 
   return [
-    `Headless fashion lookbook studio photograph, ${angle}, ${frameBounds}.`,
-    `A ${bodyPhrase} wearing a ${garmentHero}${placedClause}.${secondarySentence}`,
-    `${companion}. Seamless warm alabaster studio background, crisp ${materialEn} texture, realistic tailored seams, soft diffused studio lighting.`,
+    `E-commerce fashion catalog studio photograph, ${frameBounds}.`,
+    `A ${bodyPhrase} wearing ${garmentHero}${placedClause}, ${angle}.${secondarySentence}`,
+    `${companion}. Neutral upright posture, natural full arms, straight standing legs, seamless warm studio background, crisp ${materialEn} texture, soft studio lighting.`,
   ].join(' ');
 }
 
@@ -772,7 +778,7 @@ async function runCloudflareRender(
         signal: controller.signal,
         body: JSON.stringify({
           prompt,
-          steps: 4,
+          steps: 6,
           seed,
           ...(refInline
             ? { referenceImageBase64: refInline.data, referenceMimeType: refInline.mime_type }
